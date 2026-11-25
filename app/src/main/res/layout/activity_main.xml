@@ -8,6 +8,7 @@
         <Button android:id="@+id/notificationPermission" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/notification_permission" />
         <Switch android:id="@+id/soundEnabled" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/sound_enabled" />
         <Button android:id="@+id/testPopup" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/test_popup" />
+        <Button android:id="@+id/cloudSetup" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/cloud_setup" />
         <Button android:id="@+id/testSound" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/test_sound" />
     </LinearLayout>
 </ScrollView>

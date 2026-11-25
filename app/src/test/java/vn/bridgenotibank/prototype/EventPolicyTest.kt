@@ -14,6 +14,10 @@ class EventPolicyTest {
             assertEquals("2026-11-26", DayPolicy.key(1795626000000L))
         } finally { TimeZone.setDefault(previous) }
     }
+    @Test fun pendingPopupExpiresAtCalendarRollover() {
+        assertEquals(1L, DayPolicy.millisUntilNextDay(1795625999999L))
+        assertEquals(86400000L, DayPolicy.millisUntilNextDay(1795626000000L))
+    }
     @Test fun invalidOrAmbiguousTransactionCannotBeDisplayed() {
         assertTrue(event.isValid())
         assertFalse(event.copy(amountMinor = 0).isValid())

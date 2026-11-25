@@ -1,0 +1,107 @@
+package vn.bridgenotibank.prototype
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONObject
+import java.util.UUID
+
+/** Manual secret entry; screen capture/autofill/saved-state disabled for credential fields. */
+class CloudSettingsActivity : Activity() {
+    private val app get() = application as BridgeApp
+    private lateinit var layout: LinearLayout
+    private lateinit var status: TextView
+    private fun field(label: Int, secret: Boolean = false, multiline: Boolean = false): EditText {
+        layout.addView(TextView(this).apply { setText(label) })
+        return EditText(this).apply {
+            isSaveEnabled = false
+            inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
+            if (multiline) { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; maxLines = 5 }
+            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+    private fun button(label: Int, action: () -> Unit) { layout.addView(Button(this).apply { setText(label); setOnClickListener { action() } }) }
+    private fun work(action: () -> String) {
+        app.io.execute {
+            val result = runCatching(action).getOrElse { getString(R.string.setup_failed) }
+            runOnUiThread { if (!isDestroyed) status.text = result }
+        }
+    }
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 64, 24, 40) }
+        setContentView(ScrollView(this).apply { addView(layout) })
+        status = TextView(this); layout.addView(status)
+        val endpoint = field(R.string.worker_url)
+        val recipient = field(R.string.recipient_credential, true)
+        val project = field(R.string.firebase_project)
+        val appId = field(R.string.firebase_app_id)
+        val apiKey = field(R.string.firebase_api_key, true)
+        val sender = field(R.string.firebase_sender_id)
+        button(R.string.save_receiver) {
+            val value = JSONObject().put("url", endpoint.text.toString()).put("credential", recipient.text.toString())
+                .put("projectId", project.text.toString()).put("appId", appId.text.toString()).put("apiKey", apiKey.text.toString()).put("senderId", sender.text.toString())
+            work {
+                value.put("url", CloudApi.base(value.getString("url")))
+                require(value.getString("credential").length in 32..256)
+                require(listOf("projectId", "appId", "apiKey", "senderId").all { value.getString(it).isNotBlank() })
+                app.vault.put("receiver", value.toString())
+                FirebaseRuntime.register(app) { ok -> runOnUiThread { if (!isDestroyed) status.setText(if (ok) R.string.registered else R.string.setup_failed) } }
+                getString(R.string.registering)
+            }
+        }
+        button(R.string.sync_history) {
+            val intent = Intent(this, ReceiveService::class.java).putExtra("kind", "sync")
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        }
+        layout.addView(TextView(this).apply { setText(R.string.admin_section) })
+        val account = field(R.string.cloudflare_account)
+        val script = field(R.string.worker_name)
+        val cloudflareToken = field(R.string.cloudflare_api_token, true)
+        val admin = field(R.string.admin_credential, true)
+        val serviceAccount = field(R.string.service_account_json, true, true)
+        button(R.string.install_server_secrets) {
+            val accountValue = account.text.toString(); val scriptValue = script.text.toString()
+            val cfValue = cloudflareToken.text.toString(); val adminValue = admin.text.toString(); val saValue = serviceAccount.text.toString()
+            work {
+                require(accountValue.matches(Regex("[a-f0-9]{32}")) && scriptValue.matches(Regex("[a-z0-9-]{3,63}")) && adminValue.length >= 32)
+                val sa = JSONObject(saValue); require(sa.has("private_key") && sa.has("client_email") && sa.has("project_id"))
+                val url = "https://api.cloudflare.com/client/v4/accounts/$accountValue/workers/scripts/$scriptValue/secrets"
+                for ((name, text) in listOf("ADMIN_TOKEN" to adminValue, "FCM_SERVICE_ACCOUNT" to saValue)) {
+                    val result = CloudApi.request(url, cfValue, "PUT", JSONObject().put("name", name).put("text", text).put("type", "secret_text"))
+                    check(result.optBoolean("success"))
+                }
+                runOnUiThread { if (!isDestroyed) { cloudflareToken.text.clear(); serviceAccount.text.clear() } }
+                getString(R.string.server_configured)
+            }
+        }
+        val deviceId = field(R.string.device_id)
+        button(R.string.create_recipient) {
+            val url = endpoint.text.toString(); val token = admin.text.toString(); val id = deviceId.text.toString(); val credential = recipient.text.toString()
+            work {
+                CloudApi.request(CloudApi.base(url) + "/v0/admin/devices", token, "POST", JSONObject().put("id", id).put("credential", credential))
+                getString(R.string.device_created)
+            }
+        }
+        button(R.string.send_a) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "A") }
+        button(R.string.send_b) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "B") }
+    }
+    private fun sendSynthetic(url: String, admin: String, variant: String) {
+        work {
+            val event = JSONObject().put("eventId", UUID.randomUUID().toString()).put("bankLabel", "TEST bank")
+                .put("amountMinor", "150000").put("currency", "VND").put("scale", 0).put("direction", "credit")
+            val result = CloudApi.request(CloudApi.base(url) + "/v0/admin/events", admin, "POST", JSONObject().put("event", event).put("variant", variant).put("priority", "high"))
+            if (result.optBoolean("stored")) getString(R.string.cloud_stored) else getString(R.string.setup_failed)
+        }
+    }
+}

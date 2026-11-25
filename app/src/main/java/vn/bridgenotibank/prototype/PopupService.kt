@@ -52,7 +52,7 @@ class PopupService : Service() {
             manager.addView(binding.root, params)
             card = binding
             shownDay = DayPolicy.key(System.currentTimeMillis())
-            handler.postDelayed(next, 10_000)
+            handler.postDelayed(next, minOf(10_000L, DayPolicy.millisUntilNextDay(System.currentTimeMillis())))
         } catch (_: RuntimeException) { stopSelf() }
     }
     private fun removeCard() { card?.let { runCatching { manager.removeView(it.root) } }; card = null }

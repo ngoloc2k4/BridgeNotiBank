@@ -17,8 +17,8 @@ Ngày: 26/11/2026. Tài liệu sản phẩm: [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
 - [x] Chốt sản phẩm: ba mode, POS không TTS, Ting Ting, D1 tháng/Telegram dài hạn, local chỉ trong ngày.
 - [x] Khởi tạo repo private mới, push tài liệu, CI `6a9bae5` xanh.
-- [ ] Scaffold Kotlin/XML, minSdk 24, wrapper và dependency ghim phiên bản.
-- [ ] Actions build/test/lint release APK, upload artifact/checksum; kiểm cache dùng lại ở run kế tiếp.
+- [x] Scaffold Kotlin/XML, minSdk 24, wrapper/dependency ghim; CI build `6e28517` xanh.
+- [x] Actions test/lint/release APK có ký và checksum; cache repo được restore ở run tiếp theo.
 
 Qua khi repo riêng, CI đúng SHA xanh và tải được APK release thử; không build local.
 

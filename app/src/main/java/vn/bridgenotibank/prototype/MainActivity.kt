@@ -27,6 +27,7 @@ class MainActivity : Activity() {
         binding.overlayPermission.setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         binding.notificationPermission.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
         binding.notificationPermission.setOnClickListener { if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+        binding.cloudSetup.setOnClickListener { startActivity(Intent(this, CloudSettingsActivity::class.java)) }
         binding.testSound.setOnClickListener { Chime.play() }
         binding.testPopup.setOnClickListener {
             val event = BridgeEvent(UUID.randomUUID().toString(), getString(R.string.fake_bank), 150000, "VND", 0, "credit", System.currentTimeMillis())
@@ -42,7 +43,7 @@ class MainActivity : Activity() {
         val overlay = getString(if (Settings.canDrawOverlays(this)) R.string.allowed else R.string.missing)
         val notify = getString(if (Notifications.allowed(this)) R.string.allowed else R.string.missing)
         app.io.execute {
-            val count = runCatching { app.receipts.count(System.currentTimeMillis()) }.getOrDefault(0)
+            val count = runCatching { app.checkDay(); app.receipts.count(System.currentTimeMillis()) }.getOrDefault(0)
             runOnUiThread { if (!isDestroyed) binding.status.text = getString(R.string.status, overlay, notify, count, DayPolicy.key(System.currentTimeMillis()), BuildConfig.VERSION_NAME) }
         }
     }
