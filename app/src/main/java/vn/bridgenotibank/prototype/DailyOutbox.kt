@@ -11,7 +11,7 @@ class DailyOutbox(private val app: BridgeApp, private val clock: () -> Long = { 
         val today = DayPolicy.key(clock())
         if (day != today) { db?.close(); db = null; day = today }
         val opened = db ?: app.openOrCreateDatabase(filename, 0, null).also { db = it }
-        opened.execSQL("PRAGMA secure_delete=ON")
+        opened.rawQuery("PRAGMA secure_delete=ON", null).close()
         opened.execSQL("CREATE TABLE IF NOT EXISTS meta(day TEXT)")
         val stored = opened.rawQuery("SELECT day FROM meta LIMIT 1", null).use { if (it.moveToFirst()) it.getString(0) else "" }
         if (stored != today) {

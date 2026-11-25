@@ -22,7 +22,7 @@ class DailyReceipts(private val context: Context) {
         openedDay = day
         // The file stores its day too, so process restart in the same day keeps receipt IDs.
         val database = context.openOrCreateDatabase("daily-receipts.db", Context.MODE_PRIVATE, null)
-        database.execSQL("PRAGMA secure_delete=ON")
+        database.rawQuery("PRAGMA secure_delete=ON", null).close()
         database.execSQL("CREATE TABLE IF NOT EXISTS metadata(day TEXT NOT NULL)")
         val storedDay = database.rawQuery("SELECT day FROM metadata LIMIT 1", null).use { if (it.moveToFirst()) it.getString(0) else null }
         if (storedDay != day) {
