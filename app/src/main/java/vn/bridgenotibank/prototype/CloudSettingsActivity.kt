@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Switch
 import org.json.JSONObject
 import java.util.UUID
 
@@ -93,14 +94,15 @@ class CloudSettingsActivity : Activity() {
                 getString(R.string.device_created)
             }
         }
-        button(R.string.send_a) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "A") }
-        button(R.string.send_b) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "B") }
+        val priority = Switch(this).apply { setText(R.string.high_priority); isChecked = true; this@CloudSettingsActivity.layout.addView(this) }
+        button(R.string.send_a) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "A", priority.isChecked) }
+        button(R.string.send_b) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "B", priority.isChecked) }
     }
-    private fun sendSynthetic(url: String, admin: String, variant: String) {
+    private fun sendSynthetic(url: String, admin: String, variant: String, high: Boolean) {
         work {
             val event = JSONObject().put("eventId", UUID.randomUUID().toString()).put("bankLabel", "TEST bank")
                 .put("amountMinor", "150000").put("currency", "VND").put("scale", 0).put("direction", "credit")
-            val result = CloudApi.request(CloudApi.base(url) + "/v0/admin/events", admin, "POST", JSONObject().put("event", event).put("variant", variant).put("priority", "high"))
+            val result = CloudApi.request(CloudApi.base(url) + "/v0/admin/events", admin, "POST", JSONObject().put("event", event).put("variant", variant).put("priority", if (high) "high" else "normal"))
             if (result.optBoolean("stored")) getString(R.string.cloud_stored) else getString(R.string.setup_failed)
         }
     }

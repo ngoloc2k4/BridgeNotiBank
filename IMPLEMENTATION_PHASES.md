@@ -24,15 +24,15 @@ Qua khi repo riêng, CI đúng SHA xanh và tải được APK release thử; kh
 
 ## P0b — Prototype POS tối thiểu
 
-- [ ] Nhận payload giả có schema/ID/amount/currency/direction, không có ngân hàng thật/OTP.
-- [ ] Daily receipt metadata, rollover giờ VN trước truy cập, không local history payload; settings/credential riêng không bị dọn.
-- [ ] Notification → một card overlay không lấy focus → tự đóng; Ting Ting độc lập và không sound trùng.
-- [ ] Firebase runtime config cho project mới; FCM token/callback, payload A và B fetch D1; request mạng có lifecycle hữu hạn.
-- [ ] Worker + D1 thử: bootstrap thử có auth, đăng ký thiết bị, ingest idempotent, FCM, fetch/replay, ACK từng đích.
-- [ ] Màn hình test bằng dữ liệu giả, chẩn đoán quyền/token/daily store, không raw notification logs.
-- [ ] Test tự động validation/receipt rollover/dedup/API idempotency; tất cả build/test Android qua Actions.
+- [x] Nhận payload giả có schema/ID/amount/currency/direction, không có ngân hàng thật/OTP.
+- [x] Daily receipt metadata, rollover giờ VN trước truy cập, không local history payload; settings/credential riêng không bị dọn.
+- [x] Notification → một card overlay không lấy focus → tự đóng; Ting Ting độc lập và không sound trùng.
+- [x] Firebase runtime config cho project mới; FCM token/callback, payload A và B fetch D1; request mạng có lifecycle hữu hạn.
+- [x] Worker + D1 thử: bootstrap thử có auth, đăng ký thiết bị, ingest idempotent, FCM, fetch/replay, ACK từng đích.
+- [x] Màn hình test bằng dữ liệu giả, chẩn đoán quyền/token/daily store, không raw notification logs.
+- [x] Test tự động validation/receipt rollover/dedup/API idempotency; tất cả build/test Android qua Actions.
 
-Qua khi CI release xanh và luồng giả triển khai được bằng cấu hình project mới. Đây chưa phải qua phần cứng.
+Mã prototype và CI cho lát cắt này đã có; deploy cloud/FCM thật chưa chạy vì chưa có resource/cấu hình mới. Tick phía trên xác nhận mã và kiểm tra tự động, không xác nhận luồng Internet hoặc phần cứng. Không qua P0c bằng CI.
 
 ## P0c — Go/No-Go trên POS thật (cửa bắt buộc)
 

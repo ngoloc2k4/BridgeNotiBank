@@ -15,3 +15,5 @@ node_modules/
 google-services.json
 .DS_Store
 .idea/
+
+/artifacts/

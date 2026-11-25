@@ -16,8 +16,16 @@ class ReceiveService : Service() {
         val app = application as BridgeApp
         val kind = intent?.getStringExtra("kind")
         val content = intent?.getStringExtra("content")
+        val requestDay = DayPolicy.key(System.currentTimeMillis())
         app.io.execute {
             try {
+                app.checkDay()
+                check(DayPolicy.key(System.currentTimeMillis()) == requestDay)
+                if (kind == "token") {
+                    require(content != null && content.length in 20..4096)
+                    FirebaseRuntime.registerToken(app, content)
+                    return@execute
+                }
                 val config = JSONObject(app.vault.get("receiver"))
                 val url = config.getString("url"); val credential = config.getString("credential")
                 if (kind == "sync") {
@@ -26,7 +34,7 @@ class ReceiveService : Service() {
                     for (page in 0 until 4) {
                         val result = CloudApi.request("$url/v0/device/replay?after=$cursor", credential)
                         val events = result.getJSONArray("events")
-                        for (i in 0 until events.length()) process(app, EventCodec.decode(events.getJSONObject(i).toString()), url, credential)
+                        for (i in 0 until events.length()) process(app, EventCodec.decode(events.getJSONObject(i).toString()), url, credential, requestDay)
                         val next = result.getLong("cursor")
                         if (events.length() < 25 || next <= cursor) break
                         cursor = next
@@ -36,7 +44,7 @@ class ReceiveService : Service() {
                         require(content != null && content.matches(Regex("[A-Za-z0-9_-]{8,80}")))
                         EventCodec.decode(CloudApi.request("$url/v0/device/event?id=$content", credential).toString())
                     } else EventCodec.decode(content ?: "")
-                    process(app, event, url, credential)
+                    process(app, event, url, credential, requestDay)
                 }
                 app.settings.edit().putString("cloudStatus", "receive_ack_complete").apply()
             } catch (_: Exception) { app.settings.edit().putString("cloudStatus", "receive_failed_sync_required").apply() }
@@ -44,9 +52,11 @@ class ReceiveService : Service() {
         }
         return START_NOT_STICKY
     }
-    private fun process(app: BridgeApp, event: BridgeEvent, url: String, credential: String) {
+    private fun process(app: BridgeApp, event: BridgeEvent, url: String, credential: String, requestDay: String) {
+        check(DayPolicy.key(System.currentTimeMillis()) == requestDay)
         EventReceiver.receive(app, event)
+        check(DayPolicy.key(System.currentTimeMillis()) == requestDay)
         CloudApi.request("$url/v0/device/ack", credential, "POST", JSONObject().put("eventId", event.eventId))
-        app.receipts.markAcknowledged(event.eventId, System.currentTimeMillis())
+        if (DayPolicy.key(System.currentTimeMillis()) == requestDay) app.receipts.markAcknowledged(event.eventId, System.currentTimeMillis())
     }
 }

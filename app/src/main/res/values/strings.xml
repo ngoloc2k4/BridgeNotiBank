@@ -46,4 +46,5 @@
     <string name="server_configured">Đã chuyển secret sang Cloudflare. Chưa kiểm chứng FCM/POS thực tế.</string>
     <string name="device_created">D1 đã tạo máy nhận. Bấm lưu cấu hình nhận để đăng ký token.</string>
     <string name="cloud_stored">D1 đã lưu event giả. Xem thiết bị đích/ACK để biết trạng thái nhận.</string>
+    <string name="high_priority">Push high priority (tắt để thử normal)</string>
 </resources>

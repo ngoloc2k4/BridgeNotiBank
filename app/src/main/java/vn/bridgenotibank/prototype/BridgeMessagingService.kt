@@ -19,10 +19,9 @@ class BridgeMessagingService : FirebaseMessagingService() {
         if (!started) (application as BridgeApp).settings.edit().putString("cloudStatus", "background_start_blocked_sync_required").apply()
     }
     override fun onNewToken(token: String) {
-        val app = application as BridgeApp
-        app.io.execute {
-            if (app.vault.get("receiver").isNotBlank()) runCatching { FirebaseRuntime.registerToken(app, token) }
-                .onFailure { app.settings.edit().putString("cloudStatus", "token_registration_failed").apply() }
-        }
+        if (token.length !in 20..4096) return
+        val intent = Intent(this, ReceiveService::class.java).putExtra("kind", "token").putExtra("content", token)
+        runCatching { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) }
+            .onFailure { (application as BridgeApp).settings.edit().putString("cloudStatus", "token_sync_required").apply() }
     }
 }
