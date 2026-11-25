@@ -19,9 +19,9 @@ class BridgeApp : Application() {
         val day = DayPolicy.key(now)
         val previous = activeDay ?: settings.getString("lastActiveDay", null)
         if (previous != null && previous != day) {
+            Notifications.clearEvent(this)
             main.post {
                 stopService(Intent(this, PopupService::class.java))
-                Notifications.clearEvent(this)
                 Chime.stop()
             }
         }

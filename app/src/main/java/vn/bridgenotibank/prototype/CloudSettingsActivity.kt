@@ -25,8 +25,8 @@ class CloudSettingsActivity : Activity() {
             isSaveEnabled = false
             inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
             if (multiline) { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; maxLines = 5 }
-            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            layout.addView(this, LinearLayout.LayoutParams(-1, -2))
+            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            this@CloudSettingsActivity.layout.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
     }
     private fun button(label: Int, action: () -> Unit) { layout.addView(Button(this).apply { setText(label); setOnClickListener { action() } }) }
