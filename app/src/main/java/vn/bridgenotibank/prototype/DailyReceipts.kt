@@ -44,6 +44,7 @@ class DailyReceipts(private val context: Context) {
         check(database.insertOrThrow("receipts", null, values) != -1L)
         return true
     }
+    @Synchronized fun close() { db?.close(); db = null }
     @Synchronized fun count(now: Long): Int = current(now).rawQuery("SELECT COUNT(*) FROM receipts", null).use { it.moveToFirst(); it.getInt(0) }
     @Synchronized fun markAcknowledged(id: String, now: Long) {
         current(now).execSQL("UPDATE receipts SET acknowledged=1 WHERE event_id=?", arrayOf(id))

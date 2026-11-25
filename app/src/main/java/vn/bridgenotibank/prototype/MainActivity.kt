@@ -46,7 +46,7 @@ class MainActivity : Activity() {
         val notify = getString(if (Notifications.allowed(this)) R.string.allowed else R.string.missing)
         app.io.execute {
             val count = runCatching { app.checkDay(); app.receipts.count(System.currentTimeMillis()) }.getOrDefault(0)
-            runOnUiThread { if (!isDestroyed) binding.status.text = getString(R.string.status, overlay, notify, count, DayPolicy.key(System.currentTimeMillis()), BuildConfig.VERSION_NAME) }
+            runOnUiThread { if (!isDestroyed) binding.status.text = "${app.modes.mode().name} / ${if (app.modes.enabled()) "Đang bật" else "Tạm dừng"}\n" + getString(R.string.status, overlay, notify, count, DayPolicy.key(System.currentTimeMillis()), BuildConfig.VERSION_NAME) + "\n" + app.settings.getString("cloudStatus", "") }
         }
     }
 }

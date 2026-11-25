@@ -5,6 +5,7 @@ android {
     defaultConfig {
         applicationId = "vn.bridgenotibank"
         minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 36
         versionCode = 2
         versionName = "0.1.0-dev"
@@ -36,5 +37,7 @@ android {
 dependencies {
     implementation("com.google.re2j:re2j:1.8")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
 }

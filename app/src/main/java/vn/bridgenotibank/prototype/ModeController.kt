@@ -18,7 +18,8 @@ class ModeController(private val app: BridgeApp) {
     private val policy = ModeEpoch(runCatching { Mode.valueOf(app.settings.getString("mode", "POS")!!) }.getOrDefault(Mode.POS))
     @Synchronized fun mode() = policy.mode
     @Synchronized fun epoch() = policy.generation
-    @Synchronized fun active(epoch: Long) = policy.generation == epoch
+    fun enabled() = !app.settings.getBoolean("paused", false)
+    @Synchronized fun active(epoch: Long) = policy.generation == epoch && enabled()
     @Synchronized fun runIf(epoch: Long, action: () -> Unit): Boolean {
         if (!active(epoch)) return false
         action(); return true
@@ -34,13 +35,13 @@ class ModeController(private val app: BridgeApp) {
         configure()
     }
     fun configure() {
-        val sending = mode() == Mode.SEND
+        val sending = enabled() && mode() == Mode.SEND
         app.packageManager.setComponentEnabledSetting(ComponentName(app, BankListener::class.java),
             if (sending) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
             PackageManager.DONT_KILL_APP)
-        if (sending) {
+        if (sending || !enabled()) {
             if (FirebaseApp.getApps(app).any { it.name == FirebaseApp.DEFAULT_APP_NAME }) FirebaseMessaging.getInstance().isAutoInitEnabled = false
         } else app.io.execute { runCatching { FirebaseRuntime.initialize(app) } }
-        Recovery.schedule(app)
+        if (enabled()) Recovery.schedule(app) else app.getSystemService(android.app.job.JobScheduler::class.java).cancel(700)
     }
 }

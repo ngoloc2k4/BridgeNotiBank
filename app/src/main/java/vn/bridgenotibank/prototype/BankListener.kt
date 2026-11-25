@@ -7,7 +7,7 @@ import java.util.UUID
 class BankListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val app = application as BridgeApp
-        if (sbn == null || app.modes.mode() != Mode.SEND) return
+        if (sbn == null || !app.modes.enabled() || app.modes.mode() != Mode.SEND) return
         val epoch = app.modes.epoch()
         val rules = runCatching { RuleStore.load(app).filter { it.packageName == sbn.packageName } }.getOrDefault(emptyList())
         if (rules.isEmpty() || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return

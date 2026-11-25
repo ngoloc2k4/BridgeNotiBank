@@ -14,6 +14,7 @@ export default {
     const run = async () => {
       await retryPush(env); await relayTick(env).catch(() => {}); await archiveTick(env).catch(() => {});
       await env.DB.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(Date.now()).run();
+      await env.DB.prepare('DELETE FROM event_tombstones WHERE expires_at<?').bind(Date.now()).run();
       await env.DB.prepare('DELETE FROM pair_codes WHERE expires_at<?').bind(Date.now()).run();
     };
     ctx.waitUntil(run());

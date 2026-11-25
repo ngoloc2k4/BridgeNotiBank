@@ -20,7 +20,8 @@ object Recovery {
 }
 class RecoveryJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        val app = application as BridgeApp; val epoch = app.modes.epoch()
+        val app = application as BridgeApp; if (!app.modes.enabled()) return false
+        val epoch = app.modes.epoch()
         app.io.execute {
             runCatching { if (app.modes.mode() == Mode.SEND) SenderService.flush(app, epoch) else ReceiveService.sync(app, epoch) }
             jobFinished(params, false)
@@ -30,5 +31,5 @@ class RecoveryJob : JobService() {
     override fun onStopJob(params: JobParameters) = true
 }
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) { Recovery.schedule(context.applicationContext as BridgeApp) }
+    override fun onReceive(context: Context, intent: Intent) { (context.applicationContext as BridgeApp).let { if (it.modes.enabled()) Recovery.schedule(it) } }
 }

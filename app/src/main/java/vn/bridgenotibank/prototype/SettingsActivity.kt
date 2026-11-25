@@ -31,6 +31,9 @@ class SettingsActivity : Activity() {
         layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 64, 20, 32) }
         setContentView(ScrollView(this).apply { addView(layout) }); status = TextView(this); layout.addView(status)
         text("Chỉ một chế độ hoạt động. POS không tạo TTS. Lịch sử giao dịch chỉ trên cloud.")
+        button(if (app.modes.enabled()) "Tạm dừng toàn bộ" else "Tiếp tục chế độ đã chọn") {
+            app.settings.edit().putBoolean("paused", app.modes.enabled()).commit(); app.modes.switch(app.modes.mode()); recreate()
+        }
         val modes = RadioGroup(this)
         Mode.entries.forEach { mode -> modes.addView(RadioButton(this).apply { id = mode.ordinal + 100; text = when(mode) { Mode.SEND -> "Gửi"; Mode.RECEIVE -> "Nhận"; Mode.POS -> "POS" }; isChecked = app.modes.mode() == mode }) }
         layout.addView(modes)
@@ -68,11 +71,14 @@ class SettingsActivity : Activity() {
         button("Kiểm tra và lưu rule") { val raw = rules.text.toString(); work { RuleStore.decode(raw); app.settings.edit().putString("rules", raw).apply(); "Đã lưu rule và allowlist." } }
         val sample = field("Thử notification trong RAM (không lưu)", multi = true)
         button("Thử parser, không gửi") { val input = sample.text.toString(); val raw = rules.text.toString(); work {
+            require(input.length <= 8192)
             if (BankParser.sensitive(input)) "Đã loại nội dung xác thực."
             else "Số rule match hợp lệ: " + RuleStore.decode(raw).count { BankParser.parse(it, input) != null }
         } }
     }
+    private var historyCursor = 0L
     private fun receiver() {
+        button("Về đầu lịch sử cloud") { historyCursor = 0L; status.text = "Đã đặt lại trang." }
         button("Đồng bộ event thiếu (không đọc lại âm)") { Recovery.sync(app) }
         text("Ghép máy: quản trị tạo mã trên máy Gửi/cấu hình cloud. Credential riêng được sinh trên máy này.")
         val url = field("Worker HTTPS để ghép"); val code = field("Mã ghép một lần", secret = true)
@@ -83,9 +89,10 @@ class SettingsActivity : Activity() {
             old.put("url", CloudApi.base(u)).put("credential", credential); app.vault.put("receiver", old.toString()); app.settings.edit().remove("cursor").apply()
             "Ghép yêu cầu: ${result.optString("state")}. Cần quản trị xác nhận; sau đó nhập Firebase trong cấu hình cloud."
         } }
-        button("Lịch sử D1 trực tuyến — tối đa 25 event, chỉ RAM") { work {
-            val config = JSONObject(app.vault.get("receiver")); val response = CloudApi.request(config.getString("url") + "/v1/device/history", config.getString("credential"))
+        button("Lịch sử D1: trang kế tiếp 25 event, chỉ RAM") { work {
+            val config = JSONObject(app.vault.get("receiver")); val response = CloudApi.request(config.getString("url") + "/v1/device/history?after=$historyCursor", config.getString("credential"))
             val events = response.getJSONArray("events")
+            historyCursor = response.getLong("cursor")
             (0 until events.length()).joinToString("\n") { val event = EventCodec.decode(events.getJSONObject(it).toString()); "${event.bankLabel}: ${event.displayAmount()}" }.ifEmpty { "Chưa có giao dịch." }
         } }
     }

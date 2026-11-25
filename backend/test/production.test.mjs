@@ -63,6 +63,9 @@ test('archive verify failure preserves D1; resume verifies files, then deletes o
     for (let i = 1; i < 10; i++) await archiveTick(env, now + i * 1000);
     assert.equal((await env.DB.prepare('SELECT state FROM archives').first()).state, 'verified');
     assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM events').first()).n, 1);
+    assert.equal(await ingest(env, core, 'sender'), true);
+    assert.equal(await ingest(env, { ...core, amountMinor: '300000' }, 'sender'), false);
+    assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM events').first()).n, 1);
     assert.equal(uploads, 4); // CSV, JSON, report, manifest; corrupt download reuses file_id.
     const jsonPart = [...files.values()].map(b => new TextDecoder().decode(b)).find(s => { try { return Array.isArray(JSON.parse(s).events); } catch { return false; } });
     const restoredEnv = { DB: database() };

@@ -1,11 +1,14 @@
 import { hash, validateEvent } from './common.mjs';
 import { push } from './push.mjs';
-export async function ingest(env, input, sourceId, now = Date.now()) {
+export async function ingest(env, input, sourceId, now = null) {
   const core = validateEvent(input); const fingerprint = await hash(JSON.stringify(core));
-  const event = { ...core, acceptedAt: now, replay: false };
+  const tombstone = await env.DB.prepare('SELECT fingerprint,source_id FROM event_tombstones WHERE event_id=?').bind(core.eventId).first();
+  if (tombstone) return tombstone.fingerprint === fingerprint && tombstone.source_id === sourceId;
+  const event = { ...core, acceptedAt: 1, replay: false };
+  const dbNow = "COALESCE(?,CAST((julianday('now')-2440587.5)*86400000 AS INTEGER))";
   // A conflicting ID cannot create deliveries. Batch is atomic, including sender scope checks.
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO events(event_id,fingerprint,payload,accepted_at,source_id) VALUES (?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING').bind(core.eventId, fingerprint, JSON.stringify(event), now, sourceId),
+    env.DB.prepare(`INSERT INTO events(event_id,fingerprint,payload,accepted_at,source_id) VALUES (?,?,json_set(?,'$.acceptedAt',${dbNow}),${dbNow},?) ON CONFLICT(event_id) DO NOTHING`).bind(core.eventId, fingerprint, JSON.stringify(event), now, now, sourceId),
     env.DB.prepare("INSERT OR IGNORE INTO deliveries(event_id,device_id,expires_at) SELECT e.event_id,d.id,e.accepted_at+86400000 FROM events e CROSS JOIN devices d WHERE e.event_id=? AND e.fingerprint=? AND e.source_id=? AND e.restored=0 AND d.enabled=1 AND d.role='receive'").bind(core.eventId, fingerprint, sourceId),
     env.DB.prepare("INSERT OR IGNORE INTO relay(event_id) SELECT event_id FROM events WHERE event_id=? AND fingerprint=? AND source_id=? AND restored=0").bind(core.eventId, fingerprint, sourceId),
   ]);

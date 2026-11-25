@@ -4,7 +4,7 @@ const pageSize = 50;
 const csv = value => '"' + String(value).replace(/^[\s]*[=+@-]/, "'$&").replaceAll('"', '""') + '"';
 function totals(events) {
   const result = {};
-  for (const e of events) { const key = `${e.currency}:${e.scale}:${e.direction}`; result[key] = (BigInt(result[key] || '0') + BigInt(e.amountMinor)).toString(); }
+  for (const e of events) { const key = JSON.stringify([e.bankLabel, e.currency, e.scale, e.direction]); result[key] = (BigInt(result[key] || '0') + BigInt(e.amountMinor)).toString(); }
   return result;
 }
 export function renderPart(kind, month, rows) {
@@ -23,7 +23,10 @@ async function metadata(env, a) {
   const sums = {}; let count = 0;
   for (const stat of stats) { count += stat.event_count; for (const [key, amount] of Object.entries(JSON.parse(stat.totals))) sums[key] = (BigInt(sums[key] || '0') + BigInt(amount)).toString(); }
   if (count !== a.event_count || parts.some(p => !p.file_id)) throw new Error('archive_count_mismatch');
-  return { format: 1, month: a.month, watermark: a.watermark, count, totalsMinorByCurrencyScaleDirection: sums, parts };
+  const [start, end] = monthRange(a.month);
+  const first = await env.DB.prepare('SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? ORDER BY sequence LIMIT 1').bind(start, end, a.watermark).first();
+  const last = await env.DB.prepare('SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? ORDER BY sequence DESC LIMIT 1').bind(start, end, a.watermark).first();
+  return { format: 1, archiveId: `${a.month}:${a.watermark}:1`, month: a.month, rangeUtcMs: [start, end], watermark: a.watermark, firstEventId: first?.event_id, lastEventId: last?.event_id, count, totalsMinorByCurrencyScaleDirection: sums, totalKeyFields: ['bankLabel','currency','scale','direction'], parts };
 }
 async function contentFor(env, a, part) {
   if (part.kind === 'json' || part.kind === 'csv') return renderPart(part.kind, a.month, await rowsFor(env, a, part.from_sequence, part.to_sequence));
@@ -45,6 +48,7 @@ export async function cleanup(env, a, now) {
   if (!rows.length) return 0;
   const marks = rows.map(() => '?').join(','); const ids = rows.map(r => r.event_id);
   await env.DB.batch([
+    env.DB.prepare(`INSERT OR IGNORE INTO event_tombstones(event_id,fingerprint,source_id,expires_at) SELECT event_id,fingerprint,source_id,? FROM events WHERE event_id IN (${marks})`).bind(now + 60 * 86400000, ...ids),
     env.DB.prepare(`DELETE FROM deliveries WHERE event_id IN (${marks})`).bind(...ids),
     env.DB.prepare(`DELETE FROM relay WHERE event_id IN (${marks})`).bind(...ids),
     env.DB.prepare(`DELETE FROM events WHERE event_id IN (${marks})`).bind(...ids),

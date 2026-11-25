@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** Runtime options are entered in UI; no google-services.json or build-time keys. */
 object FirebaseRuntime {
     @Synchronized fun initialize(app: BridgeApp): Boolean {
-        if (app.modes.mode() == Mode.SEND) return false
+        if (!app.modes.enabled() || app.modes.mode() == Mode.SEND) return false
         val raw = app.vault.get("receiver")
         if (raw.isBlank()) return false
         val config = JSONObject(raw)
