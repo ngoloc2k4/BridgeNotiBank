@@ -10,8 +10,8 @@ class EventPolicyTest {
         val previous = TimeZone.getDefault()
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
-            assertEquals("1970-01-01", DayPolicy.key(61_199_999))
-            assertEquals("1970-01-02", DayPolicy.key(61_200_000))
+            assertEquals("2026-11-25", DayPolicy.key(1795625999999L))
+            assertEquals("2026-11-26", DayPolicy.key(1795626000000L))
         } finally { TimeZone.setDefault(previous) }
     }
     @Test fun invalidOrAmbiguousTransactionCannotBeDisplayed() {
