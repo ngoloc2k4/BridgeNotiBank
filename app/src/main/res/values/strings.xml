@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">BridgeNotiBank</string>
+    <string name="prototype">Phase 0 · POS prototype</string>
+    <string name="intro">Kiểm tra popup và âm báo bằng dữ liệu giả. Chưa đọc notification ngân hàng, chưa có TTS hoặc lịch sử local.</string>
+    <string name="permissions">Cấp quyền hiển thị trên ứng dụng khác</string>
+    <string name="notification_permission">Cấp quyền thông báo</string>
+    <string name="test_popup">Thử popup bằng giao dịch giả</string>
+    <string name="test_sound">Thử Ting Ting</string>
+    <string name="sound_enabled">Ting Ting khi nhận tin mới</string>
+    <string name="close">Đóng</string>
+    <string name="fake_bank">Ngân hàng mẫu · DỮ LIỆU GIẢ</string>
+    <string name="incoming">Nhận %1$s</string>
+    <string name="outgoing">Trừ %1$s</string>
+    <string name="channel_events">Tin chuyển tiếp</string>
+    <string name="channel_service">Popup đang hiển thị</string>
+    <string name="popup_running">Đang hiển thị tin chuyển tiếp</string>
+    <string name="status">Overlay: %1$s\nThông báo: %2$s\nReceipt trong ngày: %3$d\nNgày VN: %4$s\nBuild: %5$s</string>
+    <string name="allowed">Đã cấp</string>
+    <string name="missing">Chưa cấp</string>
+    <string name="received">Đã tiếp nhận · %1$s</string>
+    <string name="duplicate">Đã bỏ callback trùng</string>
+    <string name="receive_error">Không tiếp nhận được; kiểm tra quyền và dung lượng.</string>
+</resources>

@@ -1,8 +1,11 @@
 # Trạng thái triển khai
 
-- P0a: đang khởi tạo repo riêng và CI.
-- P0b: chưa triển khai prototype.
-- P0c: chưa kiểm chứng. ADB hiện không có thiết bị kết nối; chưa có cấu hình Firebase/Cloudflare mới.
-- P1–P5: chưa bắt đầu, phụ thuộc Go/No-Go POS.
+- Repo mới private: https://github.com/ngoloc2k4/BridgeNotiBank ; không sửa repo cũ.
+- P0a tài liệu: commit `6a9bae5391c5ab8690b69110e10233f88265e56a`, [CI xanh](https://github.com/ngoloc2k4/BridgeNotiBank/actions/runs/45671920066).
+- Khóa ký dev: đã tạo riêng, đưa vào bốn Actions Secrets và xóa file tạm local; không trong repo/cache, chưa phải APK production.
+- P0a Android: đang xây prototype release CI-only, shared Gradle cache, test policy ngày VN và validation sự kiện.
+- P0b: popup/notification/Ting Ting local test dữ liệu giả đang triển khai; FCM/Worker/D1 và UI credential tiếp theo sau CI xanh.
+- P0c: chưa kiểm chứng. ADB không có thiết bị; người dùng xác nhận chưa có POS kết nối/cloud mới. Chưa có số đo RAM/latency thực.
+- P1–P5: pending, phụ thuộc Go/No-Go POS.
 
-Chưa có APK, benchmark RAM hoặc kết quả FCM trên thiết bị. Các mục hoàn tất cần URL CI/SHA/artifact và biên bản thiết bị tương ứng.
+Không build APK/Gradle/test Android ở local. Artifact chỉ sinh trong GitHub Actions, không dùng CI xanh làm kết luận POS đạt.

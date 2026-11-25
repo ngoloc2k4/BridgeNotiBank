@@ -16,6 +16,8 @@ Ngày lập/cập nhật: 26/11/2026. Bản sửa sau review và quyết định
 - **Đã chốt Cloudflare D1 là nơi lưu dữ liệu giao dịch trên cloud**, theo tháng; chuyển tháng export/kiểm chứng backup Telegram rồi dọn đúng tháng cũ. Không dùng Durable Objects SQLite làm event store song song.
 - **Local không lưu lịch sử giao dịch.** Chỉ giữ hàng đợi/metadata kỹ thuật thật sự cần trong ngày; qua ngày mới dọn trước khi xử lý tiếp. Cấu hình, regex và credential ghép máy được giữ, không xóa hàng ngày.
 - Telegram Group lưu archive dài hạn; dữ liệu tháng mới tiếp tục vào D1, không reset toàn bộ database/tài khoản.
+- Credential bot/API/Firebase/Cloudflare được nhập thủ công qua UI, không nhúng mã nguồn hoặc APK; repo dự kiến public sau khi hoàn tất. UI phải tách thiết lập quản trị và credential máy nhận.
+- Khóa ký dev chỉ giữ Base64 trong GitHub Actions Secrets đã mã hóa bởi GitHub; không commit/cache hoặc giữ keystore local. Base64 tự nó không phải mã hóa bảo mật.
 - Máy Nhận hiển thị bản tin máy Gửi đã chuyển đi.
 - POS hiện popup đè lên app khác bằng quyền hiển thị trên ứng dụng khác.
 - POS: Android 7, RAM 1 GB, chỉ khoảng **75 MB RAM khả dụng thêm**, ROM 4 GB, có Google Play services, luôn sáng màn hình.

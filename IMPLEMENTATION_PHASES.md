@@ -8,15 +8,15 @@ Ngày: 26/11/2026. Tài liệu sản phẩm: [PROJECT_PLAN.md](PROJECT_PLAN.md).
 - Không chạy Gradle, Android build, APK signing hoặc emulator build ở local. Mọi APK/test Android/lint chạy GitHub Actions.
 - Mỗi lát cắt: code → commit → push → mở run đúng SHA → xem CI đến kết luận → sửa nếu lỗi → code tiếp. Không lấy run SHA cũ làm bằng chứng bản mới.
 - Một workflow CI trung tâm. `gradle/actions/setup-gradle` là chủ cache Gradle duy nhất; các push trên main và workflow_dispatch dùng chung cache repository/default branch. Không thêm cache Gradle trùng trong setup-java/actions-cache.
-- Bật Gradle build cache, ghim wrapper/dependency và checksum. Cache không chứa keystore, Google credentials, token hoặc local.properties. PR không tin cậy chỉ đọc cache, không nhận secret ký/deploy.
-- APK release tối ưu có artifact/checksum theo SHA. APK thử ký bằng test key ổn định do CI tạo/cache riêng; phải ghi rõ chưa là khóa production. Khóa production chỉ dùng qua GitHub secrets ở bước release được cấu hình.
+- Bật Gradle build cache, ghim wrapper/dependency và checksum. Cache không chứa keystore, Google credentials, token hoặc local.properties. Credential cloud/bot/Firebase do người dùng nhập UI; không nhúng code/Gradle/APK. PR không tin cậy chỉ đọc cache, không nhận secret ký/deploy.
+- APK release tối ưu có artifact/checksum theo SHA. Khóa ký dev được lưu Base64 trong GitHub Actions Secrets (GitHub mã hóa khi lưu), không trong cache hoặc repo; bản tạm local đã xóa. Runner dựng file tạm chỉ lúc ký rồi xóa bằng bước always. Không gọi Base64 là mã hóa bảo mật.
 - CI xanh chứng minh build/test tự động, không chứng minh RAM/overlay/FCM trên POS thật. Không bỏ cửa Phase 0.
 - Chưa có cloud/device thì tạo mã và hướng dẫn cấu hình trong repo; không dùng credential cũ, không tự deploy vào project khác.
 
 ## P0a — Repo, quy trình CI và đặc tả
 
 - [x] Chốt sản phẩm: ba mode, POS không TTS, Ting Ting, D1 tháng/Telegram dài hạn, local chỉ trong ngày.
-- [ ] Khởi tạo repo private mới, push tài liệu, xem CI đúng commit.
+- [x] Khởi tạo repo private mới, push tài liệu, CI `6a9bae5` xanh.
 - [ ] Scaffold Kotlin/XML, minSdk 24, wrapper và dependency ghim phiên bản.
 - [ ] Actions build/test/lint release APK, upload artifact/checksum; kiểm cache dùng lại ở run kế tiếp.
 
