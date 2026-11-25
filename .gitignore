@@ -1,0 +1,17 @@
+.gradle/
+**/build/
+local.properties
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+node_modules/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.log
+google-services.json
+.DS_Store
+.idea/
