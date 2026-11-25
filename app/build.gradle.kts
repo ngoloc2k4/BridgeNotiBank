@@ -6,8 +6,8 @@ android {
         applicationId = "vn.bridgenotibank"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.1-phase0"
+        versionCode = 2
+        versionName = "0.1.0-dev"
     }
     signingConfigs {
         create("ci") {
@@ -34,6 +34,7 @@ android {
     lint { abortOnError = true }
 }
 dependencies {
+    implementation("com.google.re2j:re2j:1.8")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     testImplementation("junit:junit:4.13.2")
 }

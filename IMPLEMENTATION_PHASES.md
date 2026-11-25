@@ -43,7 +43,7 @@ Mã prototype và CI cho lát cắt này đã có; deploy cloud/FCM thật chưa
 - [ ] Đo baseline app bán hàng, PSS/cold/burst/CPU/storage/latency và ảnh hưởng focus/lag/kill.
 - [ ] Ghi biên bản kết quả thật, chọn transport/payload; nếu FCM trượt thì thử phương án thay thế có số đo.
 
-**Chưa đạt P0c thì không xây app đầy đủ P1–P5.** Có thể hoàn thiện prototype, test và tài liệu độc lập; không tự đánh dấu Go vì CI xanh.
+**Cập nhật theo yêu cầu tiếp tục toàn bộ của người dùng:** triển khai code P1–P5 ngay; P0c vẫn là cửa nghiệm thu thiết bị trước khi tuyên bố vận hành đạt. CI xanh không thay thế số đo POS.
 
 ## P1 — Core Android ba mode
 
@@ -103,4 +103,4 @@ Qua khi archive/restore thật đã kiểm, chạy lại an toàn và không xó
 
 ## Cách cập nhật trạng thái
 
-Mỗi mục chỉ tick khi có code/bằng chứng tương ứng. Ghi SHA, URL CI, artifact và kết quả thiết bị trong `docs/STATUS.md`; ca chưa có phần cứng/credential ghi “chưa kiểm chứng”, không “pass”. Các phase phụ thuộc cửa P0c giữ pending nếu chưa đo được.
+Mỗi mục chỉ tick khi có code/bằng chứng tương ứng. Ghi SHA, URL CI, artifact và kết quả thiết bị trong `docs/STATUS.md`; ca chưa có phần cứng/credential ghi “chưa kiểm chứng”, không “pass”. Tách trạng thái code/CI khỏi nghiệm thu thực tế; phần thiết bị/cloud chưa chạy luôn giữ chưa kiểm chứng.

@@ -57,6 +57,7 @@ class CloudSettingsActivity : Activity() {
                 require(value.getString("credential").length in 32..256)
                 require(listOf("projectId", "appId", "apiKey", "senderId").all { value.getString(it).isNotBlank() })
                 app.vault.put("receiver", value.toString())
+                app.settings.edit().remove("cursor").apply()
                 FirebaseRuntime.register(app) { ok -> runOnUiThread { if (!isDestroyed) status.setText(if (ok) R.string.registered else R.string.setup_failed) } }
                 getString(R.string.registering)
             }

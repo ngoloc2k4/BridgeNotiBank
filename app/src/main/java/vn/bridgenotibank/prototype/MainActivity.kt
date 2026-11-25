@@ -22,8 +22,10 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 35) binding.root.setOnApplyWindowInsetsListener { view, insets ->
             view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom); insets
         }
-        binding.soundEnabled.isChecked = app.settings.getBoolean("sound", true)
-        binding.soundEnabled.setOnCheckedChangeListener { _, enabled -> app.settings.edit().putBoolean("sound", enabled).apply() }
+        val controls = android.widget.Button(this).apply { text = "Chế độ, ngân hàng, âm thanh và ghép máy"; setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) } }
+        (binding.root.getChildAt(0) as android.widget.LinearLayout).addView(controls, 1)
+        binding.soundEnabled.isChecked = app.settings.getBoolean("sound_${app.modes.mode().name}", true)
+        binding.soundEnabled.setOnCheckedChangeListener { _, enabled -> app.settings.edit().putBoolean("sound_${app.modes.mode().name}", enabled).apply() }
         binding.overlayPermission.setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         binding.notificationPermission.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
         binding.notificationPermission.setOnClickListener { if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }

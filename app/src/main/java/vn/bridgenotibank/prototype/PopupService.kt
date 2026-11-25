@@ -26,6 +26,8 @@ class PopupService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (Build.VERSION.SDK_INT >= 34) startForeground(101, Notifications.service(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         else startForeground(101, Notifications.service(this))
+        val app = application as BridgeApp
+        if (app.modes.mode() != Mode.POS || !app.modes.active(intent?.getLongExtra("epoch", -1) ?: -1)) { stopSelf(); return START_NOT_STICKY }
         val event = runCatching { EventCodec.decode(intent?.getStringExtra("event") ?: "") }.getOrNull()
         if (event == null || !Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (shownDay != null && shownDay != DayPolicy.key(System.currentTimeMillis())) { queue.clear(); handler.removeCallbacks(next); removeCard() }
@@ -46,13 +48,13 @@ class PopupService : Service() {
         val width = (resources.displayMetrics.widthPixels - 24 * resources.displayMetrics.density).toInt().coerceAtMost((340 * resources.displayMetrics.density).toInt())
         val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT)
-        params.gravity = Gravity.TOP or Gravity.END
+        params.gravity = (if ((application as BridgeApp).settings.getBoolean("popupBottom", false)) Gravity.BOTTOM else Gravity.TOP) or Gravity.END
         params.y = (32 * resources.displayMetrics.density).toInt()
         try {
             manager.addView(binding.root, params)
             card = binding
             shownDay = DayPolicy.key(System.currentTimeMillis())
-            handler.postDelayed(next, minOf(10_000L, DayPolicy.millisUntilNextDay(System.currentTimeMillis())))
+            handler.postDelayed(next, minOf((application as BridgeApp).settings.getInt("popupSeconds", 5).coerceIn(2, 15) * 1000L, DayPolicy.millisUntilNextDay(System.currentTimeMillis())))
         } catch (_: RuntimeException) { stopSelf() }
     }
     private fun removeCard() { card?.let { runCatching { manager.removeView(it.root) } }; card = null }
