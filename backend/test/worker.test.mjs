@@ -1,18 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { database } from './database.mjs';
 import worker, { hash, validateEvent } from '../worker.mjs';
 const core = { eventId: 'test-event-1234', bankLabel: 'TEST bank', amountMinor: '150000', currency: 'VND', scale: 0, direction: 'credit' };
-function database() {
-  const db = new DatabaseSync(':memory:'); db.exec(readFileSync(new URL('../migrations/0001_phase0.sql', import.meta.url), 'utf8'));
-  const prepare = sql => {
-    let params = [];
-    const query = { bind(...p) { params = p; return query; }, async first() { return db.prepare(sql).get(...params) || null; }, async all() { return { results: db.prepare(sql).all(...params) }; }, async run() { return { meta: db.prepare(sql).run(...params) }; } };
-    return query;
-  };
-  return { prepare, async batch(statements) { db.exec('BEGIN'); try { const result = []; for (const s of statements) result.push(await s.run()); db.exec('COMMIT'); return result; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
-}
 test('schema refuses raw content, OTP, ambiguous or overflowing money', () => {
   assert.deepEqual(validateEvent(core), core);
   for (const value of [{ ...core, memo: 'secret' }, { ...core, bankLabel: 'TEST OTP' }, { ...core, scale: 2 }, { ...core, amountMinor: '9000000000000001' }, { ...core, direction: 'unknown' }]) assert.throws(() => validateEvent(value));

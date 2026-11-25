@@ -1,0 +1,19 @@
+name = "bridgenotibank-new"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+[observability]
+enabled = false
+[vars]
+PUSH_VARIANT = "B"
+PUSH_PRIORITY = "high"
+TELEGRAM_REALTIME = "false"
+[[d1_databases]]
+binding = "DB"
+database_name = "bridgenotibank-new"
+database_id = "REPLACE_WITH_NEW_D1_ID"
+migrations_dir = "migrations"
+[triggers]
+crons = ["*/5 * * * *"]
+# ADMIN_TOKEN / FCM_SERVICE_ACCOUNT / TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID:
+# configure using the app UI; never add secrets here.

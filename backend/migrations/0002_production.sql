@@ -1,0 +1,16 @@
+ALTER TABLE devices ADD COLUMN role TEXT NOT NULL DEFAULT 'receive';
+ALTER TABLE devices ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN source_id TEXT NOT NULL DEFAULT 'admin';
+ALTER TABLE events ADD COLUMN restored INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE deliveries ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE deliveries ADD COLUMN next_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE deliveries ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE deliveries ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE pair_codes(code_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, used_by TEXT);
+CREATE TABLE rate_limits(bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE relay(event_id TEXT PRIMARY KEY REFERENCES events(event_id), state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE archives(month TEXT PRIMARY KEY, watermark INTEGER NOT NULL, event_count INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'building', lease_until INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE archive_parts(month TEXT NOT NULL REFERENCES archives(month), name TEXT NOT NULL, kind TEXT NOT NULL, from_sequence INTEGER NOT NULL, to_sequence INTEGER NOT NULL, sha256 TEXT NOT NULL, byte_count INTEGER NOT NULL, file_id TEXT, message_id INTEGER, verified INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(month,name));
+CREATE INDEX events_time ON events(accepted_at,sequence);
+CREATE INDEX deliveries_retry ON deliveries(next_at,acknowledged_at,lease_until);
+CREATE TABLE archive_totals(month TEXT NOT NULL, part TEXT NOT NULL, totals TEXT NOT NULL, event_count INTEGER NOT NULL, PRIMARY KEY(month,part));
