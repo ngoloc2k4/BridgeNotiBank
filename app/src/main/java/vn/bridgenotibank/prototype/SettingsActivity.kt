@@ -21,7 +21,7 @@ class SettingsActivity : Activity() {
             setText(value); isSaveEnabled = false
             inputType = InputType.TYPE_CLASS_TEXT or (if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            if (multi) { minLines = 4; maxLines = 10 }; layout.addView(this)
+            if (multi) { minLines = 4; maxLines = 10 }; this@SettingsActivity.layout.addView(this)
         }
     }
     private fun button(label: String, action: () -> Unit) { layout.addView(Button(this).apply { text = label; setOnClickListener { action() } }) }
