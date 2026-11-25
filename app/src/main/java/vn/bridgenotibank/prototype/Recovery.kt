@@ -16,7 +16,7 @@ object Recovery {
         app.getSystemService(JobScheduler::class.java).schedule(job)
     }
     fun startSender(app: BridgeApp) { runCatching { val i = Intent(app, SenderService::class.java); if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i) else app.startService(i) } }
-    fun sync(app: BridgeApp) { runCatching { val i = Intent(app, ReceiveService::class.java).putExtra("kind", "sync"); if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i) else app.startService(i) } }
+    fun sync(app: BridgeApp) { runCatching { val i = Intent(app, ReceiveService::class.java).putExtra("kind", "sync").putExtra("epoch", app.modes.epoch()); if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i) else app.startService(i) } }
 }
 class RecoveryJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {

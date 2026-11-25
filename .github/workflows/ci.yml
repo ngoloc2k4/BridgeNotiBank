@@ -42,6 +42,10 @@ jobs:
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Package public backend source for manual UI provisioning
+        run: |
+          mkdir -p app/src/main/assets/backend
+          cp backend/*.mjs backend/migrations/*.sql app/src/main/assets/backend/
       - name: Validate and test Android
         run: bash gradlew testReleaseUnitTest lintRelease --build-cache --stacktrace
       - name: Materialize signing key from encrypted Actions Secrets
@@ -62,12 +66,12 @@ jobs:
         run: |
           bash gradlew assembleRelease --build-cache --stacktrace
           sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/SHA256SUMS
-          printf '## APK Phase 0\n\nCommit: `%s`\n\nDevelopment signature; not a hardware Go/No-Go result.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf '## APK development\n\nCommit: `%s`\n\nDevelopment signature; not a hardware Go/No-Go result.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload APK and checksum
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BridgeNotiBank-phase0-${{ github.sha }}
+          name: BridgeNotiBank-dev-${{ github.sha }}
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/release/SHA256SUMS

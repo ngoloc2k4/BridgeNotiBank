@@ -25,6 +25,7 @@ class ModeController(private val app: BridgeApp) {
     }
     @Synchronized fun switch(next: Mode) {
         policy.switch(next)
+        CloudApi.cancelAll()
         app.settings.edit().putString("mode", next.name).apply()
         app.stopService(Intent(app, ReceiveService::class.java))
         app.stopService(Intent(app, SenderService::class.java))

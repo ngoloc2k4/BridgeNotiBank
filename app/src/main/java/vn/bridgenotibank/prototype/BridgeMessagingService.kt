@@ -13,7 +13,7 @@ class BridgeMessagingService : FirebaseMessagingService() {
         if (kind !in listOf("hint", "event")) return
         val content = message.data[if (kind == "hint") "eventId" else "event"] ?: return
         if (content.length > 2048) return
-        val intent = Intent(this, ReceiveService::class.java).putExtra("kind", kind).putExtra("content", content)
+        val intent = Intent(this, ReceiveService::class.java).putExtra("epoch", (application as BridgeApp).modes.epoch()).putExtra("kind", kind).putExtra("content", content)
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         }.isSuccess
@@ -22,7 +22,7 @@ class BridgeMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         if ((application as BridgeApp).modes.mode() == Mode.SEND) return
         if (token.length !in 20..4096) return
-        val intent = Intent(this, ReceiveService::class.java).putExtra("kind", "token").putExtra("content", token)
+        val intent = Intent(this, ReceiveService::class.java).putExtra("epoch", (application as BridgeApp).modes.epoch()).putExtra("kind", "token").putExtra("content", token)
         runCatching { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) }
             .onFailure { (application as BridgeApp).settings.edit().putString("cloudStatus", "token_sync_required").apply() }
     }

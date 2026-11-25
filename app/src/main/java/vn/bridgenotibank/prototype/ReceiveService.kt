@@ -13,7 +13,7 @@ class ReceiveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (Build.VERSION.SDK_INT >= 34) startForeground(102, Notifications.service(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         else startForeground(102, Notifications.service(this))
-        val app = application as BridgeApp; val epoch = app.modes.epoch()
+        val app = application as BridgeApp; val epoch = intent?.getLongExtra("epoch", -1) ?: -1
         val kind = intent?.getStringExtra("kind"); val content = intent?.getStringExtra("content")
         val requestDay = DayPolicy.key(System.currentTimeMillis())
         app.io.execute {

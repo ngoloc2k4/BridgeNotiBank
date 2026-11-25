@@ -48,6 +48,7 @@ class SettingsActivity : Activity() {
         else receiver()
         button("Xuất profile không có credential") { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "bridge-profile.json"), 10) }
         button("Nhập profile không có credential") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE), 11) }
+        button("Quản trị: cấp máy, Telegram backup và phục hồi") { startActivity(Intent(this, AdminActivity::class.java)) }
         button("Cấu hình Firebase/Cloudflare thủ công") { startActivity(Intent(this, CloudSettingsActivity::class.java)) }
     }
     private fun sender() {

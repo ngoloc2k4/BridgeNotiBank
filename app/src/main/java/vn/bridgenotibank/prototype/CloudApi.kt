@@ -6,10 +6,17 @@ import java.net.URL
 
 /** Bounded HTTPS, no disk cache, no redirects carrying bearer credentials. */
 object CloudApi {
+    private val connections = java.util.Collections.synchronizedSet(mutableSetOf<HttpURLConnection>())
+    fun cancelAll() { synchronized(connections) { connections.forEach { it.disconnect() }; connections.clear() } }
+    fun requestArray(url: String, token: String, method: String, array: org.json.JSONArray): JSONObject = exchange(url, token, method, array.toString())
     fun request(url: String, token: String, method: String = "GET", body: JSONObject? = null): JSONObject {
+        return exchange(url, token, method, body?.toString())
+    }
+    private fun exchange(url: String, token: String, method: String, body: String?): JSONObject {
         val target = URL(url)
         require(target.protocol == "https" && target.userInfo == null && target.port in listOf(-1, 443))
         val connection = target.openConnection() as HttpURLConnection
+        connections.add(connection)
         try {
             connection.requestMethod = method
             connection.connectTimeout = 8000; connection.readTimeout = 8000
@@ -17,7 +24,7 @@ object CloudApi {
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Cache-Control", "no-store")
             if (body != null) {
-                val bytes = body.toString().toByteArray(Charsets.UTF_8)
+                val bytes = body.toByteArray(Charsets.UTF_8)
                 require(bytes.size <= 32768)
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
@@ -37,7 +44,7 @@ object CloudApi {
                 String(buffer, 0, read, Charsets.UTF_8)
             }
             return JSONObject(output)
-        } finally { connection.disconnect() }
+        } finally { connections.remove(connection); connection.disconnect() }
     }
     fun base(value: String): String {
         val url = URL(value.trim().trimEnd('/'))

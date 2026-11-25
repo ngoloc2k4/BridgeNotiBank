@@ -63,7 +63,7 @@ class CloudSettingsActivity : Activity() {
             }
         }
         button(R.string.sync_history) {
-            val intent = Intent(this, ReceiveService::class.java).putExtra("kind", "sync")
+            val intent = Intent(this, ReceiveService::class.java).putExtra("kind", "sync").putExtra("epoch", app.modes.epoch())
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         }
         layout.addView(TextView(this).apply { setText(R.string.admin_section) })
@@ -72,18 +72,28 @@ class CloudSettingsActivity : Activity() {
         val cloudflareToken = field(R.string.cloudflare_api_token, true)
         val admin = field(R.string.admin_credential, true)
         val serviceAccount = field(R.string.service_account_json, true, true)
+        layout.addView(android.widget.TextView(this).apply { text = "Telegram: nhập bot token và ID Group để backup tháng. Bot cần quyền gửi file trong Group." })
+        val botToken = android.widget.EditText(this).apply { hint = "Telegram bot token"; isSaveEnabled = false; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; this@CloudSettingsActivity.layout.addView(this) }
+        val chatId = android.widget.EditText(this).apply { hint = "Telegram Group ID"; isSaveEnabled = false; this@CloudSettingsActivity.layout.addView(this) }
+        val realtime = Switch(this).apply { text = "Gửi Telegram realtime ngoài backup tháng"; this@CloudSettingsActivity.layout.addView(this) }
         button(R.string.install_server_secrets) {
             val accountValue = account.text.toString(); val scriptValue = script.text.toString()
             val cfValue = cloudflareToken.text.toString(); val adminValue = admin.text.toString(); val saValue = serviceAccount.text.toString()
+            val botValue = botToken.text.toString(); val chatValue = chatId.text.toString(); val realtimeValue = realtime.isChecked.toString()
             work {
                 require(accountValue.matches(Regex("[a-f0-9]{32}")) && scriptValue.matches(Regex("[a-z0-9-]{3,63}")) && adminValue.length >= 32)
                 val sa = JSONObject(saValue); require(sa.has("private_key") && sa.has("client_email") && sa.has("project_id"))
                 val url = "https://api.cloudflare.com/client/v4/accounts/$accountValue/workers/scripts/$scriptValue/secrets"
-                for ((name, text) in listOf("ADMIN_TOKEN" to adminValue, "FCM_SERVICE_ACCOUNT" to saValue)) {
+                val secrets = mutableListOf("ADMIN_TOKEN" to adminValue, "FCM_SERVICE_ACCOUNT" to saValue)
+                if (botValue.isNotBlank() || chatValue.isNotBlank()) {
+                    require(botValue.matches(Regex("[0-9]{5,16}:[A-Za-z0-9_-]{20,100}")) && chatValue.matches(Regex("-?[0-9]{1,20}")))
+                    secrets.add("TELEGRAM_BOT_TOKEN" to botValue); secrets.add("TELEGRAM_CHAT_ID" to chatValue); secrets.add("TELEGRAM_REALTIME" to realtimeValue)
+                }
+                for ((name, text) in secrets) {
                     val result = CloudApi.request(url, cfValue, "PUT", JSONObject().put("name", name).put("text", text).put("type", "secret_text"))
                     check(result.optBoolean("success"))
                 }
-                runOnUiThread { if (!isDestroyed) { cloudflareToken.text.clear(); serviceAccount.text.clear() } }
+                runOnUiThread { if (!isDestroyed) { cloudflareToken.text.clear(); serviceAccount.text.clear(); botToken.text.clear() } }
                 getString(R.string.server_configured)
             }
         }
