@@ -27,6 +27,7 @@ class MainActivity : Activity() {
         binding.soundEnabled.isChecked = app.settings.getBoolean("sound_${app.modes.mode().name}", true)
         binding.soundEnabled.setOnCheckedChangeListener { _, enabled -> app.settings.edit().putBoolean("sound_${app.modes.mode().name}", enabled).apply() }
         binding.overlayPermission.setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        binding.notificationAccess.setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         binding.notificationPermission.visibility = if (Build.VERSION.SDK_INT >= 33) View.VISIBLE else View.GONE
         binding.notificationPermission.setOnClickListener { if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
         binding.cloudSetup.setOnClickListener { startActivity(Intent(this, CloudSettingsActivity::class.java)) }
@@ -44,9 +45,10 @@ class MainActivity : Activity() {
     private fun refresh() {
         val overlay = getString(if (Settings.canDrawOverlays(this)) R.string.allowed else R.string.missing)
         val notify = getString(if (Notifications.allowed(this)) R.string.allowed else R.string.missing)
+        val listener = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty().split(':').any { it.startsWith("$packageName/") }
         app.io.execute {
             val count = runCatching { app.checkDay(); app.receipts.count(System.currentTimeMillis()) }.getOrDefault(0)
-            runOnUiThread { if (!isDestroyed) binding.status.text = "${app.modes.mode().name} / ${if (app.modes.enabled()) "Đang bật" else "Tạm dừng"}\n" + getString(R.string.status, overlay, notify, count, DayPolicy.key(System.currentTimeMillis()), BuildConfig.VERSION_NAME) + "\n" + app.settings.getString("cloudStatus", "") }
+            runOnUiThread { if (!isDestroyed) binding.status.text = "${app.modes.mode().name} / ${if (app.modes.enabled()) "Đang bật" else "Tạm dừng"}\n" + getString(R.string.status, overlay, notify, count, DayPolicy.key(System.currentTimeMillis()), BuildConfig.VERSION_NAME) + "\n" + getString(R.string.notification_access_status, getString(if (listener) R.string.allowed else R.string.missing)) + "\n" + app.settings.getString("cloudStatus", "") }
         }
     }
 }

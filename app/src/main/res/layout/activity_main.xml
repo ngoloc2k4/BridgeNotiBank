@@ -5,6 +5,8 @@
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/intro" android:textSize="16sp" android:layout_marginTop="16dp" />
         <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" android:layout_marginTop="20dp" android:textIsSelectable="true" />
         <Button android:id="@+id/overlayPermission" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/permissions" android:layout_marginTop="16dp" />
+        <Button android:id="@+id/notificationAccess" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/notification_access_permission" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/notification_access_help" android:layout_marginTop="4dp" />
         <Button android:id="@+id/notificationPermission" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/notification_permission" />
         <Switch android:id="@+id/soundEnabled" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/sound_enabled" />
         <Button android:id="@+id/testPopup" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/test_popup" />

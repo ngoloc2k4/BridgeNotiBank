@@ -32,6 +32,7 @@ class CloudSettingsActivity : Activity() {
         }
     }
     private fun button(label: Int, action: () -> Unit) { layout.addView(Button(this).apply { setText(label); setOnClickListener { action() } }) }
+    private fun button(label: String, action: () -> Unit) { layout.addView(Button(this).apply { text = label; setOnClickListener { action() } }) }
     private fun work(action: () -> String) {
         app.io.execute {
             val result = runCatching(action).getOrElse { getString(R.string.setup_failed) }
@@ -66,6 +67,15 @@ class CloudSettingsActivity : Activity() {
         button(R.string.sync_history) {
             val intent = Intent(this, ReceiveService::class.java).putExtra("kind", "sync").putExtra("epoch", app.modes.epoch())
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        }
+        layout.addView(TextView(this).apply { text = "/health chỉ kiểm tra Worker và sự hiện diện cấu hình; không xác minh FCM/Telegram hoặc gửi event." })
+        button("Kiểm tra kết nối Worker") {
+            val workerUrl = endpoint.text.toString()
+            work {
+                val health = CloudApi.request(CloudApi.base(workerUrl) + "/health", "")
+                require(health.optInt("version") == 1)
+                "Worker online · có cấu hình FCM=${health.optBoolean("configured")} · có cấu hình Telegram archive=${health.optBoolean("archiveConfigured")}"
+            }
         }
         layout.addView(TextView(this).apply { setText(R.string.admin_section) })
         val account = field(R.string.cloudflare_account)
@@ -112,6 +122,7 @@ class CloudSettingsActivity : Activity() {
                 getString(R.string.device_created)
             }
         }
+        layout.addView(TextView(this).apply { text = "Ca A/B chỉ gửi event TEST giả: TEST bank · 150,000 VND · credit; cần bật endpoint TEST. Event mẫu tự hết hạn và không vào archive ngân hàng." })
         val priority = Switch(this).apply { setText(R.string.high_priority); isChecked = true; this@CloudSettingsActivity.layout.addView(this) }
         button(R.string.send_a) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "A", priority.isChecked) }
         button(R.string.send_b) { sendSynthetic(endpoint.text.toString(), admin.text.toString(), "B", priority.isChecked) }

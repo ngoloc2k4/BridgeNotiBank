@@ -9,13 +9,19 @@ class BankListener : NotificationListenerService() {
         val app = application as BridgeApp
         if (sbn == null || !app.modes.enabled() || app.modes.mode() != Mode.SEND) return
         val epoch = app.modes.epoch()
+        val sampleArmed = NotificationSamples.isArmedFor(sbn.packageName, epoch)
         val rules = runCatching { RuleStore.load(app).filter { it.packageName == sbn.packageName } }.getOrDefault(emptyList())
-        if (rules.isEmpty() || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if ((rules.isEmpty() && !sampleArmed) || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         // Only allowed packages reach content access. Transient strings never enter storage/logs/network.
         val extras = sbn.notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(1024)
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-        if (text.length > 8192 || BankParser.sensitive("$title\n$text")) return
+        if (title.length > 1024 || text.length > 8192) return
+        when (NotificationSamples.offer(sbn.packageName, epoch, title, text)) {
+            EphemeralNotificationBuffer.Offer.CAPTURED, EphemeralNotificationBuffer.Offer.REJECTED -> return
+            EphemeralNotificationBuffer.Offer.NOT_ARMED -> Unit
+        }
+        if (BankParser.sensitive("$title\n$text")) return
         val matches = rules.mapNotNull { r -> BankParser.parse(r, "$title\n$text")?.let { r to it } }
         if (matches.size != 1) return
         val (rule, amount) = matches.single()

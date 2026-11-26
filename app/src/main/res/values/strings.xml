@@ -4,6 +4,9 @@
     <string name="intro">Đọc notification từ ứng dụng đã chọn, lọc OTP trước khi xử lý và chuyển event lên D1. POS chỉ giữ receipt kỹ thuật trong ngày.</string>
     <string name="permissions">Cấp quyền hiển thị trên ứng dụng khác</string>
     <string name="notification_permission">Cấp quyền thông báo</string>
+    <string name="notification_access_permission">Mở cài đặt quyền đọc notification ngân hàng</string>
+    <string name="notification_access_status">Quyền đọc notification ngân hàng: %1$s</string>
+    <string name="notification_access_help">Trong màn hình Android, bật BridgeNotiBank trong danh sách Quyền truy cập thông báo rồi xác nhận Cho phép.</string>
     <string name="test_popup">Thử popup bằng giao dịch giả</string>
     <string name="test_sound">Thử Ting Ting</string>
     <string name="sound_enabled">Ting Ting khi nhận tin mới</string>

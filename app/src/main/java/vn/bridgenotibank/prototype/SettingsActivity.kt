@@ -14,6 +14,12 @@ class SettingsActivity : Activity() {
     private lateinit var layout: LinearLayout
     private lateinit var status: TextView
     private val maximumProfile = 32768
+    private data class BankAppOption(val label: String, val packageName: String) {
+        override fun toString() = "$label ($packageName)"
+    }
+    private var sampleCaptureStatus: TextView? = null
+    private var sampleCaptureList: LinearLayout? = null
+    private var refreshSampleUi: (() -> Unit)? = null
     private fun text(s: String) { layout.addView(TextView(this).apply { text = s }) }
     private fun field(label: String, value: String = "", secret: Boolean = false, multi: Boolean = false): EditText {
         text(label)
@@ -26,6 +32,11 @@ class SettingsActivity : Activity() {
     }
     private fun button(label: String, action: () -> Unit) { layout.addView(Button(this).apply { text = label; setOnClickListener { action() } }) }
     private fun work(action: () -> String) { app.io.execute { val result = runCatching(action).getOrDefault("Không thành công. Kiểm tra cấu hình/kết nối."); runOnUiThread { if (!isDestroyed) status.text = result } } }
+    private fun copyToClipboard(label: String, value: String) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+        Toast.makeText(this, "Đã sao chép vào clipboard.", Toast.LENGTH_SHORT).show()
+    }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state); window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 64, 20, 32) }
@@ -54,8 +65,13 @@ class SettingsActivity : Activity() {
         button("Quản trị: cấp máy, Telegram backup và phục hồi") { startActivity(Intent(this, AdminActivity::class.java)) }
         button("Cấu hình Firebase/Cloudflare thủ công") { startActivity(Intent(this, CloudSettingsActivity::class.java)) }
     }
+    override fun onResume() {
+        super.onResume()
+        refreshSampleUi?.invoke()
+    }
     private fun sender() {
-        button("Cấp quyền đọc notification") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        button("Mở cài đặt quyền đọc notification ngân hàng") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        text("Trong màn hình Android, bật BridgeNotiBank trong danh sách Quyền truy cập thông báo rồi xác nhận Cho phép.")
         text("Âm ngân hàng gốc được quản lý trong cài đặt notification của Android/ngân hàng; app không tự tắt âm đó.")
         val existing = runCatching { JSONObject(app.vault.get("sender")) }.getOrDefault(JSONObject())
         val url = field("Worker HTTPS", existing.optString("url")); val token = field("Credential máy Gửi", secret = true)
@@ -63,20 +79,105 @@ class SettingsActivity : Activity() {
             require(t.length in 32..256); app.vault.put("sender", JSONObject().put("url", CloudApi.base(u)).put("credential", t).toString()); "Đã lưu trong Keystore."
         } }
         button("Gửi lại hàng đợi hôm nay") { Recovery.startSender(app) }
-        val installed = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { "${it.loadLabel(packageManager)}: ${it.activityInfo.packageName}" }.distinct().sorted().take(100)
-        text("App hiện có (chỉ package ghi trong rule mới được đọc):\n" + installed.joinToString("\n"))
-        text("Rule RE2/J: đúng một capture amount; currency/scale/direction cố định, không tự đoán. Chưa có preset ngân hàng được chứng minh bằng mẫu thật.")
-        val rules = field("JSON rule", app.settings.getString("rules", "[]")!!, multi = true)
-        button("Kiểm tra và lưu rule") { val raw = rules.text.toString(); work { RuleStore.decode(raw); app.settings.edit().putString("rules", raw).apply(); "Đã lưu rule và allowlist." } }
-        val sample = field("Thử notification trong RAM (không lưu)", multi = true)
-        button("Thử parser, không gửi") { val input = sample.text.toString(); val raw = rules.text.toString(); work {
-            require(input.length <= 8192)
-            if (BankParser.sensitive(input)) "Đã loại nội dung xác thực."
-            else "Số rule match hợp lệ: " + RuleStore.decode(raw).count { BankParser.parse(it, input) != null }
-        } }
+        notificationSamples()
     }
     private var historyCursor = 0L
+    private fun notificationSamples() {
+        val options = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { BankAppOption(it.loadLabel(packageManager).toString(), it.activityInfo.packageName) }
+            .distinctBy { it.packageName }.sortedBy { it.label.lowercase() }.take(100)
+        text("Chọn app ngân hàng để bắt tối đa 5 mẫu trong RAM. Phiên tự hết hạn sau 10 phút hoặc khi đổi mode/force-stop app. Bộ lọc chặn marker OTP/xác thực thường gặp nhưng không thể nhận diện mọi định dạng; hãy tự kiểm tra kỹ và không copy nếu còn mã nhạy cảm. Trong lúc bắt mẫu, notification đã chọn sẽ không được parse/gửi.")
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_item, options).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            val saved = app.settings.getString("samplePackage", "")
+            val index = options.indexOfFirst { it.packageName == saved }
+            if (index >= 0) setSelection(index)
+        }
+        layout.addView(picker)
+        val bankName = field("Tên ngân hàng dùng trong prompt", options.getOrNull(picker.selectedItemPosition)?.label ?: "")
+        sampleCaptureStatus = TextView(this)
+        layout.addView(sampleCaptureStatus)
+        sampleCaptureList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layout.addView(sampleCaptureList)
+
+        fun refresh() {
+            val snapshot = NotificationSamples.snapshot()
+            sampleCaptureStatus?.text = (if (snapshot.capturing) {
+                "Đang bắt " + snapshot.packageName + "; còn khoảng " + (snapshot.remainingMs / 60_000 + 1) + " phút."
+            } else "Đã dừng bắt mẫu.") + if (snapshot.blockedCount > 0) " Đã bỏ qua " + snapshot.blockedCount + " tin nhạy cảm/quá dài." else ""
+            val list = sampleCaptureList ?: return
+            list.removeAllViews()
+            snapshot.samples.forEach { sample ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 12, 0, 12) }
+                row.addView(TextView(this).apply {
+                    text = sample.packageName + "\n" + sample.content()
+                    setTextIsSelectable(true)
+                })
+                row.addView(Button(this).apply {
+                    text = "Sao chép nội dung"
+                    setOnClickListener { copyToClipboard("Bank notification sample", sample.content()) }
+                })
+                row.addView(Button(this).apply {
+                    text = "Sao chép prompt AI kèm mẫu"
+                    setOnClickListener { copyToClipboard("Regex prompt", BankSampleFixtures.prompt(sample.packageName, bankName.text.toString(), sample.content())) }
+                })
+                list.addView(row)
+            }
+        }
+
+        refreshSampleUi = ::refresh
+
+        button("Bắt notification mẫu của app đang chọn") {
+            if (!app.modes.enabled() || app.modes.mode() != Mode.SEND) status.text = "Hãy chọn và tiếp tục chế độ Gửi trước khi bắt mẫu."
+            else {
+                val selected = picker.selectedItem as? BankAppOption
+                if (selected == null) status.text = "Không có app để chọn."
+                else {
+                    val access = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty().split(':').any { it.startsWith("$packageName/") }
+                    if (access) {
+                        NotificationSamples.arm(selected.packageName, app.modes.epoch())
+                        app.settings.edit().putString("samplePackage", selected.packageName).apply()
+                        status.text = "Bắt đầu 10 phút. Mở app ngân hàng, tạo notification test rồi quay lại."
+                        refresh()
+                    } else status.text = "Cần cấp quyền Notification Access bằng nút ở đầu màn hình Gửi."
+                }
+            }
+        }
+        button("Dừng bắt mẫu") { NotificationSamples.stop(); refresh() }
+        button("Làm mới mẫu") { refresh() }
+        button("Xóa mẫu khỏi RAM") { NotificationSamples.clear(); refresh() }
+        button("Sao chép prompt AI mẫu") {
+            val selected = picker.selectedItem as? BankAppOption
+            if (selected == null) status.text = "Không có app để chọn."
+            else copyToClipboard("Regex prompt", BankSampleFixtures.prompt(selected.packageName, bankName.text.toString(), NotificationSamples.snapshot().samples.lastOrNull()?.content()))
+        }
+
+        text("Fixture dưới đây hoàn toàn giả, chỉ kiểm tra parser; không lưu rule và không gửi cloud.")
+        button("Kiểm tra mẫu TPBank giả") { testFixture(BankSampleFixtures.tpBank) }
+        button("Kiểm tra mẫu Shinhan giả") { testFixture(BankSampleFixtures.shinhan) }
+        val rules = field("JSON rule tùy chỉnh", app.settings.getString("rules", "[]")!!, multi = true)
+        button("Kiểm tra và lưu rule") { val raw = rules.text.toString(); work { RuleStore.decode(raw); app.settings.edit().putString("rules", raw).apply(); "Đã lưu rule và allowlist." } }
+        val sampleText = field("Thử nội dung trong RAM (không lưu)", multi = true)
+        button("Nạp mẫu TPBank giả") { sampleText.setText(BankSampleFixtures.tpBank.content()) }
+        button("Nạp mẫu Shinhan giả") { sampleText.setText(BankSampleFixtures.shinhan.content()) }
+        button("Thử parser tùy chỉnh, không gửi") {
+            val input = sampleText.text.toString()
+            val raw = rules.text.toString()
+            work {
+                require(input.length <= 8192)
+                if (BankParser.sensitive(input)) "Đã loại nội dung xác thực."
+                else "Số rule match hợp lệ: " + RuleStore.decode(raw).count { BankParser.parse(it, input) != null }
+            }
+        }
+    }
+
+    private fun testFixture(fixture: BankSampleFixture) {
+        val parsed = BankParser.parse(fixture.rule, fixture.content())
+        status.text = if (parsed == fixture.expectedAmount) fixture.name + ": PASS · " + parsed + " VND · dữ liệu giả"
+        else fixture.name + ": FAIL · dữ liệu giả"
+    }
     private fun receiver() {
         button("Về đầu lịch sử cloud") { historyCursor = 0L; status.text = "Đã đặt lại trang." }
         button("Đồng bộ event thiếu (không đọc lại âm)") { Recovery.sync(app) }

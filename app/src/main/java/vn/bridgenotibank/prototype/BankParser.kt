@@ -10,7 +10,9 @@ data class BankRule(val packageName: String, val bank: String, val pattern: Stri
 object BankParser {
     fun sensitive(text: String): Boolean {
         val normalized = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
-        return Regex("otp|one.?time|verification|verify|xac.?thuc|mat.?khau|password|passcode|dang.?nhap|login|bao.?mat|security|authentication|authorization|ma.?bi.?mat").containsMatchIn(normalized)
+        val authenticationMarker = Regex("\\b(?:otp|one[\\s-]?time(?:[\\s-]+password)?|verification|verify|passcode|password|dang.?nhap|login|sign[\\s-]?in|authentication|authorization)\\b|ma\\s*(?:xac.?thuc|bao.?mat|otp|pin)")
+        val labeledCode = Regex("(?:\\b(?:code|pin)\\b|\\bma\\s*(?:xac.?thuc|bao.?mat|otp|pin)\\b)[^0-9]{0,24}[0-9]{4,8}\\b|\\b[0-9]{4,8}\\b[^A-Za-z0-9]{0,24}\\b(?:code|pin)\\b|\\b(?:use|enter|provide|nhap|su dung)\\D{0,20}[0-9]{4,8}\\b")
+        return authenticationMarker.containsMatchIn(normalized) || labeledCode.containsMatchIn(normalized)
     }
     fun validate(rule: BankRule) {
         require(rule.packageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")))

@@ -13,10 +13,14 @@ class BankParserTest {
         assertNull(BankParser.parse(incoming, "Số dư: 2,000,000 VND"))
     }
     @Test fun otpAndMixedNotificationsFailClosedBeforeParsing() {
-        for (unsafe in listOf("OTP 123456", "Mã xác thực 123456", "mật khẩu", "verification", "login", "one-time code", "security")) {
+        for (unsafe in listOf("OTP 123456", "Mã xác thực 123456", "Your code is 123456", "Use 123456 to approve this payment", "security code 123456", "mật khẩu", "verification", "login", "one-time code")) {
             assertTrue(BankParser.sensitive(unsafe))
             assertNull(BankParser.parse(incoming, "Nhận: 150,000 VND $unsafe"))
         }
+    }
+    @Test fun transactionReferenceIsNotMistakenForAuthenticationCode() {
+        assertFalse(BankParser.sensitive("Mã giao dịch 987654; nhận 150,000 VND"))
+        assertFalse(BankParser.sensitive("Payment approved: received 150,000 VND"))
     }
     @Test fun explicitCurrencyScaleAndSeparators() {
         val usd = incoming.copy(pattern = "Debit: ([0-9,.]+) USD", currency = "USD", scale = 2, direction = "debit")
