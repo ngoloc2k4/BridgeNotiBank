@@ -26,8 +26,9 @@ class ProvisionActivity : Activity() {
         val worker = field("Tên Worker MỚI, vd bridgenotibank-..."); val database = field("Tên D1 MỚI")
         val dbId = field("D1 ID vừa tạo (chỉ DB mới của project này)")
         val variant = RadioGroup(this)
-        variant.addView(RadioButton(this).apply { id = 201; text = "FCM A: event data"; isChecked = true })
-        variant.addView(RadioButton(this).apply { id = 202; text = "FCM B: hint rồi lấy từ Worker" })
+        val variantA = RadioButton(this).apply { id = android.view.View.generateViewId(); text = "FCM A: event data"; isChecked = true }
+        val variantB = RadioButton(this).apply { id = android.view.View.generateViewId(); text = "FCM B: hint rồi lấy từ Worker" }
+        variant.addView(variantA); variant.addView(variantB)
         form.addView(variant)
         val high = Switch(this).apply { text = "FCM high priority"; isChecked = true; form.addView(this) }
         val testApi = Switch(this).apply { text = "Cho phép gửi event TEST giả (tắt mặc định)"; isChecked = false; form.addView(this) }
@@ -48,11 +49,18 @@ class ProvisionActivity : Activity() {
         }
         deploy.setOnClickListener {
             val a = account.text.toString(); val t = token.text.toString(); val name = worker.text.toString(); val id = dbId.text.toString()
+            val selected = when (variant.checkedRadioButtonId) {
+                variantA.id -> "A"
+                variantB.id -> "B"
+                else -> return@setOnClickListener
+            }
+            val priority = if (high.isChecked) "high" else "normal"
+            val testApiEnabled = testApi.isChecked
+            val telegramRealtimeEnabled = telegramRealtime.isChecked
             app.io.execute { val message = runCatching {
                 require(app.settings.getString("createdD1", "") == "$a/$id")
                 require(name.matches(Regex("[a-z0-9-]{3,63}")))
-                val selected = if (variant.checkedRadioButtonId == 202) "B" else "A"
-                CloudProvision.deploy(app, a, t, name, id, selected, if (high.isChecked) "high" else "normal", testApi.isChecked, telegramRealtime.isChecked)
+                CloudProvision.deploy(app, a, t, name, id, selected, priority, testApiEnabled, telegramRealtimeEnabled)
                 runOnUiThread { if (!isDestroyed) token.text.clear() }
                 "Đã tạo Worker mới. Tiếp tục màn hình Cloud để nhập ADMIN_TOKEN, Firebase service account và bot Telegram."
             }.getOrDefault("Không triển khai được. Worker không do phiên cấu hình này tạo sẽ bị từ chối; không sửa project cũ.")
