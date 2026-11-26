@@ -1,11 +1,16 @@
-name: Phase 0 CI (Worker Tests + Android Prototype APK)
+name: Phase 0 CI & Release (Worker + Android Prototype APK)
 
 on:
   push:
     branches: [ main ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   worker-tests:
@@ -29,7 +34,7 @@ jobs:
           npm test
 
   android-phase0:
-    name: Build & Test Phase 0 Android Prototype APK
+    name: Build, Test & Sign Phase 0 Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -41,43 +46,126 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle
+      # Shared single cache across all CI runs/branches for faster subsequent builds
+      - name: Cache Gradle & Android Build Cache (Shared)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.android/build-cache
+          key: ${{ runner.os }}-gradle-shared-${{ hashFiles('**/*.gradle*', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-shared-
+
+      - name: Setup Gradle (use shared actions/cache)
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
+          cache-disabled: true
 
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Optional Firebase google-services.json from secret
+      - name: Prepare Optional Firebase Config & Release Keystore
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
           fi
 
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > bridgenotibank-release.jks
+          else
+            keytool -genkeypair -v -keystore bridgenotibank-release.jks \
+              -alias "${KEY_ALIAS:-bridgenotibank_key}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "${KEYSTORE_PASSWORD:-bridgenotibank_dev_123}" \
+              -keypass "${KEY_PASSWORD:-bridgenotibank_dev_123}" \
+              -dname "CN=BridgeNotiBank CI, OU=Phase0, O=BridgeNotiBank, L=Hanoi, ST=Hanoi, C=VN"
+          fi
+
+          printf "storeFile=bridgenotibank-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+            "${KEYSTORE_PASSWORD:-bridgenotibank_dev_123}" \
+            "${KEY_ALIAS:-bridgenotibank_key}" \
+            "${KEY_PASSWORD:-bridgenotibank_dev_123}" > keystore.properties
+
       - name: Run Android unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --build-cache --parallel --stacktrace
 
       - name: Run Android lint
-        run: ./gradlew :app:lintDebug --stacktrace
+        run: ./gradlew :app:lintDebug --build-cache --parallel --stacktrace
 
-      - name: Assemble Phase 0 Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Assemble Debug & Signed Release APKs
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --build-cache --parallel --stacktrace
 
-      - name: Package APK & SHA-256 checksum
+      - name: Package APKs & SHA-256 checksums
         run: |
           mkdir -p artifacts
           cp app/build/outputs/apk/debug/app-debug.apk artifacts/bridgenotibank-phase0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk artifacts/bridgenotibank-phase0-release.apk
           cd artifacts
           sha256sum bridgenotibank-phase0-debug.apk > bridgenotibank-phase0-debug.apk.sha256
+          sha256sum bridgenotibank-phase0-release.apk > bridgenotibank-phase0-release.apk.sha256
           cat bridgenotibank-phase0-debug.apk.sha256
+          cat bridgenotibank-phase0-release.apk.sha256
 
-      - name: Upload Phase 0 APK Artifact
+      - name: Upload Phase 0 APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BridgeNotiBank-Phase0-Debug-APK
+          name: BridgeNotiBank-Phase0-APKs
           path: artifacts/*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [worker-tests, android-phase0]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository to update rolling tag
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Point ci-latest tag to green commit
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f ci-latest "${{ github.sha }}"
+          git push -f origin ci-latest
+
+      - name: Download Phase 0 APK Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: BridgeNotiBank-Phase0-APKs
+          path: release-artifacts
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'ci-latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('BridgeNotiBank {0}', github.ref_name) || format('BridgeNotiBank CI Build #{0}', github.run_number) }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          make_latest: ${{ startsWith(github.ref, 'refs/tags/') && 'true' || 'false' }}
+          files: release-artifacts/*
+          body: |
+            Automated CI output from commit `${{ github.sha }}` (all Worker & Android checks passed).
+
+            ### Artifacts
+            - `bridgenotibank-phase0-release.apk` (+ `.sha256`)
+            - `bridgenotibank-phase0-debug.apk` (+ `.sha256`)
+
+            ### Install via ADB alongside TingTing v2.0.0
+            ```bash
+            adb install -r -d -i "com.android.vending" bridgenotibank-phase0-release.apk
+            ```
+          generate_release_notes: true
