@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BridgeNotiBank" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/color_bg_app</item>
+        <item name="android:colorBackground">@color/color_bg_app</item>
+        <item name="android:colorPrimary">@color/color_brand_blue</item>
+        <item name="android:colorPrimaryDark">@color/color_bg_app</item>
+        <item name="android:colorAccent">@color/color_inflow_green</item>
+        <item name="android:statusBarColor">@color/color_bg_app</item>
+        <item name="android:navigationBarColor">@color/color_bg_app</item>
+        <item name="android:textColorPrimary">@color/color_text_primary</item>
+        <item name="android:textColorSecondary">@color/color_text_secondary</item>
+    </style>
+
+    <style name="Widget.BridgeNotiBank.Button.Primary" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/bg_btn_primary</item>
+        <item name="android:textColor">@color/color_white</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:minHeight">46dp</item>
+    </style>
+
+    <style name="Widget.BridgeNotiBank.Button.Secondary" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/bg_btn_secondary</item>
+        <item name="android:textColor">@color/color_text_primary</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:minHeight">44dp</item>
+    </style>
+</resources>

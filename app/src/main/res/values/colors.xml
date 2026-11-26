@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backgrounds & Surfaces (Authentic Banking Navy) -->
+    <color name="color_bg_app">#0B1320</color>
+    <color name="color_surface">#142136</color>
+    <color name="color_surface_secondary">#1B2D4A</color>
+    <color name="color_border">#253B5E</color>
+
+    <!-- Typography (High-contrast WCAG AAA) -->
+    <color name="color_text_primary">#FFFFFF</color>
+    <color name="color_text_secondary">#92A4BE</color>
+    <color name="color_text_tertiary">#647996</color>
+
+    <!-- Financial / Inflow Accent (Authentic Receipt Green) -->
+    <color name="color_inflow_green">#22C55E</color>
+    <color name="color_inflow_green_bg">#0E3321</color>
+    <color name="color_inflow_green_border">#15803D</color>
+
+    <!-- Brand / Primary Action (Trust Blue) -->
+    <color name="color_brand_blue">#2563EB</color>
+    <color name="color_brand_blue_dark">#1D4ED8</color>
+
+    <!-- Status Accents -->
+    <color name="color_warning">#F59E0B</color>
+    <color name="color_danger">#EF4444</color>
+    <color name="color_white">#FFFFFF</color>
+</resources>

@@ -1,4 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">BridgeNotiBank Phase 0</string>
+    <string name="app_name">BridgeNotiBank</string>
+    <string name="app_tagline">Cầu Nối Biến Động Số Dư Ngân Hàng</string>
+
+    <!-- Navigation / Mode Tabs -->
+    <string name="tab_setup">Thiết Lập</string>
+    <string name="tab_sender">SENDER</string>
+    <string name="tab_receiver">RECEIVER</string>
+    <string name="tab_pos">POS</string>
+
+    <!-- Statuses -->
+    <string name="status_ready">Sẵn Sàng</string>
+    <string name="status_running">Đang Chạy Ngầm</string>
+    <string name="status_unpaired">Chưa Ghép Đôi</string>
+    <string name="status_paired">Đã Ghép Đôi</string>
+    <string name="status_sync_ok">Đồng Bộ Bù OK</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_title">Thiết Lập Ban Đầu</string>
+    <string name="setup_step1_title">1. Chọn vai trò thiết bị này</string>
+    <string name="setup_role_sender">SENDER</string>
+    <string name="setup_role_sender_desc">Máy cắm sạc tại quầy, cài app ngân hàng để bắt biến động tiền về</string>
+    <string name="setup_role_receiver">RECEIVER</string>
+    <string name="setup_role_receiver_desc">Điện thoại quản lý, xem biến động từ xa và đọc giọng nói tiếng Việt</string>
+    <string name="setup_role_pos">POS</string>
+    <string name="setup_role_pos_desc">Màn hình thu ngân, hiển thị số tiền to rõ và chuông Ting Ting tại quầy</string>
+
+    <string name="setup_step2_title">2. Cấp quyền hệ thống</string>
+    <string name="perm_notification_listener">Quyền đọc thông báo ngân hàng</string>
+    <string name="perm_notification_listener_desc">Bắt buộc cho máy SENDER để bắt tin tiền về</string>
+    <string name="perm_overlay">Quyền hiển thị cửa sổ nổi (Overlay)</string>
+    <string name="perm_overlay_desc">Hiện banner số tiền đè lên app bán hàng POS</string>
+    <string name="perm_battery">Bỏ qua tối ưu hóa pin</string>
+    <string name="perm_battery_desc">Ngăn Android dừng dịch vụ nền khi máy khóa màn hình</string>
+
+    <string name="setup_step3_title">3. Ghép đôi thiết bị (Mã 6 số)</string>
+    <string name="setup_pair_btn">Xác Nhận Kết Nối</string>
+
+    <!-- SENDER Screen -->
+    <string name="sender_header_title">Máy Trạm SENDER</string>
+    <string name="sender_header_desc">Giám sát chuyển tiếp biến động ngân hàng</string>
+    <string name="sender_outbox_title">Đã chuyển hôm nay</string>
+    <string name="sender_pending_title">Hàng đợi chưa gửi (Outbox)</string>
+    <string name="sender_battery_title">Nguồn điện máy trạm</string>
+    <string name="sender_allowlist_title">Ứng Dụng Ngân Hàng Được Phép</string>
+    <string name="sender_create_pairing_btn">Tạo Mã Ghép Nối 10 Phút</string>
+
+    <!-- RECEIVER Screen -->
+    <string name="receiver_header_title">Hộp Thư Doanh Thu</string>
+    <string name="receiver_search_hint">Tìm số tiền, tên ngân hàng, nội dung...</string>
+    <string name="receiver_quiet_hours_title">Giờ Yên Tĩnh Ban Đêm (23:00 - 07:00)</string>
+    <string name="receiver_quiet_hours_desc">Tự động tắt đọc giọng nói để tránh làm phiền</string>
+
+    <!-- POS Screen -->
+    <string name="pos_header_title">Quầy Thu Ngân</string>
+    <string name="pos_glance_label">GIAO DỊCH VỪA NHẬN</string>
+    <string name="pos_replay_chime">Nghe Lại Chuông</string>
+    <string name="pos_overlay_toggle">Cửa Sổ Nổi</string>
+    <string name="pos_history_title">50 Giao Dịch Ca Trực</string>
+
+    <!-- Floating Bar -->
+    <string name="btn_test_transaction">⚡ Bắn Thử 1 Giao Dịch</string>
+    <string name="sound_on">Chuông: Bật</string>
+    <string name="sound_off">Chuông: Tắt</string>
 </resources>
