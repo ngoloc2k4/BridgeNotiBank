@@ -1,0 +1,42 @@
+# Local scratch & ticket tracking
+.scratch/
+
+# Keystore & local secrets
+*.jks
+*.keystore
+*.base64
+keystore.properties
+secrets.properties
+.env
+.env.*
+.dev.vars
+google-services.json
+*firebase-adminsdk*.json
+
+# Android / Gradle build artifacts
+*.iml
+.gradle/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/workspace.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+*.apk
+*.aab
+*.apk.sha256
+
+# Node / Cloudflare Worker artifacts
+node_modules/
+.wrangler/
+dist/
+
+# OS files
+.DS_Store
+Thumbs.db
