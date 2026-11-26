@@ -1,0 +1,19 @@
+name = "bridgenotibank-phase0-worker"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "PHASE0_DB"
+database_name = "bridgenotibank-phase0"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Required Wrangler secrets (`wrangler secret put ...`):
+# - PHASE0_TEST_TOKEN: Shared bearer/header token for Phase 0 probe endpoints
+# - FCM_ACCESS_TOKEN: OAuth2 bearer token (or test gateway key) for FCM HTTP v1
+#
+# Optional vars:
+# - FCM_PROJECT_ID: Firebase project ID for FCM v1 endpoint
+
+[vars]
+ENVIRONMENT = "phase0"
