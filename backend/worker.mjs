@@ -9,10 +9,22 @@ async function device(request, env) {
   return env.DB.prepare('SELECT id,role,fcm_token FROM devices WHERE token_hash=? AND enabled=1').bind(await hash(bearer(request))).first();
 }
 const cursorValue = url => { const n = Number(url.searchParams.get('after') || '0'); if (!Number.isSafeInteger(n) || n < 0) throw new Error('invalid_cursor'); return n; };
+export async function cleanupTestEvents(env, now = Date.now()) {
+  const rows = (await env.DB.prepare("SELECT e.event_id,e.fingerprint,e.source_id FROM events e WHERE e.source_id LIKE 'test:%' AND e.accepted_at<=? AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.event_id=e.event_id AND x.acknowledged_at IS NULL AND x.expires_at>?) LIMIT 100").bind(now - 86400000, now).all()).results;
+  if (!rows.length) return;
+  const statements = [];
+  for (const row of rows) statements.push(
+    env.DB.prepare('INSERT OR IGNORE INTO event_tombstones(event_id,fingerprint,source_id,expires_at) VALUES (?,?,?,?)').bind(row.event_id,row.fingerprint,row.source_id,now+60*86400000),
+    env.DB.prepare('DELETE FROM deliveries WHERE event_id=?').bind(row.event_id),
+    env.DB.prepare('DELETE FROM relay WHERE event_id=?').bind(row.event_id),
+    env.DB.prepare('DELETE FROM events WHERE event_id=?').bind(row.event_id),
+  );
+  await env.DB.batch(statements);
+}
 export default {
   async scheduled(event, env, ctx) {
     const run = async () => {
-      await retryPush(env); await relayTick(env).catch(() => {}); await archiveTick(env).catch(() => {});
+      await cleanupTestEvents(env); await retryPush(env); await relayTick(env).catch(() => {}); await archiveTick(env).catch(() => {});
       await env.DB.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(Date.now()).run();
       await env.DB.prepare('DELETE FROM event_tombstones WHERE expires_at<?').bind(Date.now()).run();
       await env.DB.prepare('DELETE FROM pair_codes WHERE expires_at<?').bind(Date.now()).run();
@@ -22,7 +34,7 @@ export default {
   async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url); const path = url.pathname; const post = request.method === 'POST';
-      if (path === '/health') return json({ version: 1, configured: Boolean(env.ADMIN_TOKEN && env.FCM_SERVICE_ACCOUNT), archiveConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) });
+      if (path === '/health') return json({ version: 1, configured: Boolean(env.ADMIN_TOKEN && env.FCM_SERVICE_ACCOUNT), archiveConfigured: Boolean(env.TELEGRAM_DISABLED !== 'true' && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) });
       const adminPath = /^\/v[01]\/admin\//.test(path);
       const admin = adminPath && await isAdmin(request, env);
       if (adminPath && !admin) return json({ error: 'unauthorized' }, 401);
@@ -57,9 +69,9 @@ export default {
           return json({ changed: result.meta.changes > 0 });
         }
         if (path === '/v0/admin/events' && post) {
-          const v = await body(request); if (!['A','B'].includes(v.variant) || !['normal','high'].includes(v.priority) || !v.event?.bankLabel?.startsWith('TEST ')) throw new Error('invalid_event');
-          if (!await ingest(env, v.event, 'admin')) return json({ error: 'event_id_conflict' }, 409);
-          return json({ eventId: v.event.eventId, stored: true, states: await retryPush(env, { variant: v.variant, priority: v.priority, limit: 10 }) });
+          const v = await body(request); if (env.ALLOW_TEST_API !== 'true' || !['A','B'].includes(v.variant) || !['normal','high'].includes(v.priority) || !v.event?.bankLabel?.startsWith('TEST ')) throw new Error('invalid_event');
+          if (!await ingest(env, v.event, 'test:admin')) return json({ error: 'event_id_conflict' }, 409);
+          return json({ eventId: v.event.eventId, stored: true, states: await retryPush(env, { eventId: v.event.eventId, variant: v.variant, priority: v.priority, limit: 10 }) });
         }
         if (path === '/v1/admin/status' && request.method === 'GET') {
           return json({ archives: (await env.DB.prepare('SELECT month,event_count,state FROM archives ORDER BY month DESC LIMIT 12').all()).results,

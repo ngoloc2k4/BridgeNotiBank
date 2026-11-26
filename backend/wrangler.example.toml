@@ -5,9 +5,6 @@ workers_dev = true
 [observability]
 enabled = false
 [vars]
-PUSH_VARIANT = "B"
-PUSH_PRIORITY = "high"
-TELEGRAM_REALTIME = "false"
 [[d1_databases]]
 binding = "DB"
 database_name = "bridgenotibank-new"

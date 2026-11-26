@@ -29,6 +29,7 @@ object FirebaseRuntime {
             if (!task.isSuccessful) { result(false); return@addOnCompleteListener }
             app.io.execute {
                 val success = runCatching { check(app.modes.active(epoch)); registerToken(app, task.result) }.isSuccess
+                if (!app.modes.active(epoch) || app.modes.mode() == Mode.SEND) return@execute
                 app.settings.edit().putString("cloudStatus", if (success) "registered" else "registration_failed").apply()
                 result(success)
             }

@@ -2,7 +2,7 @@ import { hash, monthKey, monthRange, validateEvent } from './common.mjs';
 import { upload, download } from './telegram.mjs';
 const pageSize = 50;
 const csv = value => '"' + String(value).replace(/^[\s]*[=+@-]/, "'$&").replaceAll('"', '""') + '"';
-function totals(events) {
+export function totals(events) {
   const result = {};
   for (const e of events) { const key = JSON.stringify([e.bankLabel, e.currency, e.scale, e.direction]); result[key] = (BigInt(result[key] || '0') + BigInt(e.amountMinor)).toString(); }
   return result;
@@ -15,7 +15,7 @@ export function renderPart(kind, month, rows) {
 }
 async function rowsFor(env, a, from, to) {
   const [start, end] = monthRange(a.month);
-  return (await env.DB.prepare('SELECT sequence,payload FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence>? AND sequence<=? ORDER BY sequence LIMIT 50').bind(start, end, from, Math.min(to, a.watermark)).all()).results;
+  return (await env.DB.prepare("SELECT sequence,payload FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence>? AND sequence<=? AND restored=0 AND source_id NOT LIKE 'test:%' ORDER BY sequence LIMIT 50").bind(start, end, from, Math.min(to, a.watermark)).all()).results;
 }
 async function metadata(env, a) {
   const parts = (await env.DB.prepare('SELECT name,kind,from_sequence,to_sequence,sha256,byte_count,file_id,message_id FROM archive_parts WHERE month=? AND kind IN (\'json\',\'csv\') ORDER BY name').bind(a.month).all()).results;
@@ -24,8 +24,8 @@ async function metadata(env, a) {
   for (const stat of stats) { count += stat.event_count; for (const [key, amount] of Object.entries(JSON.parse(stat.totals))) sums[key] = (BigInt(sums[key] || '0') + BigInt(amount)).toString(); }
   if (count !== a.event_count || parts.some(p => !p.file_id)) throw new Error('archive_count_mismatch');
   const [start, end] = monthRange(a.month);
-  const first = await env.DB.prepare('SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? ORDER BY sequence LIMIT 1').bind(start, end, a.watermark).first();
-  const last = await env.DB.prepare('SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? ORDER BY sequence DESC LIMIT 1').bind(start, end, a.watermark).first();
+  const first = await env.DB.prepare("SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? AND restored=0 AND source_id NOT LIKE 'test:%' ORDER BY sequence LIMIT 1").bind(start, end, a.watermark).first();
+  const last = await env.DB.prepare("SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? AND restored=0 AND source_id NOT LIKE 'test:%' ORDER BY sequence DESC LIMIT 1").bind(start, end, a.watermark).first();
   return { format: 1, archiveId: `${a.month}:${a.watermark}:1`, month: a.month, rangeUtcMs: [start, end], watermark: a.watermark, firstEventId: first?.event_id, lastEventId: last?.event_id, count, totalsMinorByCurrencyScaleDirection: sums, totalKeyFields: ['bankLabel','currency','scale','direction'], parts };
 }
 async function contentFor(env, a, part) {
@@ -44,7 +44,7 @@ async function addPart(env, a, name, kind, from, to, content) {
 export async function cleanup(env, a, now) {
   if (a.state !== 'verified') return 0;
   const [start, end] = monthRange(a.month);
-  const rows = (await env.DB.prepare('SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.event_id=events.event_id AND x.acknowledged_at IS NULL AND x.expires_at>?) ORDER BY sequence LIMIT 100').bind(start, end, a.watermark, now).all()).results;
+  const rows = (await env.DB.prepare("SELECT event_id FROM events WHERE accepted_at>=? AND accepted_at<? AND sequence<=? AND restored=0 AND source_id NOT LIKE 'test:%' AND NOT EXISTS (SELECT 1 FROM deliveries x WHERE x.event_id=events.event_id AND x.acknowledged_at IS NULL AND x.expires_at>?) ORDER BY sequence LIMIT 100").bind(start, end, a.watermark, now).all()).results;
   if (!rows.length) return 0;
   const marks = rows.map(() => '?').join(','); const ids = rows.map(r => r.event_id);
   await env.DB.batch([
@@ -57,13 +57,13 @@ export async function cleanup(env, a, now) {
 }
 /** One external file per tick; persisted progress survives failure/restarts. Never deletes on upload-only. */
 export async function archiveTick(env, now = Date.now()) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return { state: 'not_configured' };
+  if (env.TELEGRAM_DISABLED === 'true' || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return { state: 'not_configured' };
   let a = await env.DB.prepare("SELECT * FROM archives WHERE state='building' ORDER BY month LIMIT 1").first();
   if (!a) {
-    const row = await env.DB.prepare("SELECT accepted_at FROM events WHERE accepted_at<? AND restored=0 AND NOT EXISTS (SELECT 1 FROM archives a WHERE a.month=strftime('%Y-%m',datetime(events.accepted_at/1000,'unixepoch','+7 hours'))) ORDER BY accepted_at LIMIT 1").bind(monthRange(monthKey(now))[0]).first();
+    const row = await env.DB.prepare("SELECT accepted_at FROM events WHERE accepted_at<? AND restored=0 AND source_id NOT LIKE 'test:%' AND NOT EXISTS (SELECT 1 FROM archives a WHERE a.month=strftime('%Y-%m',datetime(events.accepted_at/1000,'unixepoch','+7 hours'))) ORDER BY accepted_at LIMIT 1").bind(monthRange(monthKey(now))[0]).first();
     if (row) {
       const month = monthKey(row.accepted_at); const [start, end] = monthRange(month);
-      const snapshot = await env.DB.prepare('SELECT COUNT(*) AS n,COALESCE(MAX(sequence),0) AS watermark FROM events WHERE accepted_at>=? AND accepted_at<?').bind(start, end).first();
+      const snapshot = await env.DB.prepare("SELECT COUNT(*) AS n,COALESCE(MAX(sequence),0) AS watermark FROM events WHERE accepted_at>=? AND accepted_at<? AND restored=0 AND source_id NOT LIKE 'test:%'").bind(start, end).first();
       await env.DB.prepare('INSERT OR IGNORE INTO archives(month,watermark,event_count,created_at) VALUES (?,?,?,?)').bind(month, snapshot.watermark, snapshot.n, now).run();
       a = await env.DB.prepare('SELECT * FROM archives WHERE month=?').bind(month).first();
     } else {

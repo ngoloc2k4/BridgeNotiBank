@@ -26,6 +26,7 @@ class CloudSettingsActivity : Activity() {
             isSaveEnabled = false
             inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
             if (multiline) { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; maxLines = 5 }
+            if (secret) transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             this@CloudSettingsActivity.layout.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
@@ -75,24 +76,30 @@ class CloudSettingsActivity : Activity() {
         layout.addView(android.widget.TextView(this).apply { text = "Telegram: nhập bot token và ID Group để backup tháng. Bot cần quyền gửi file trong Group." })
         val botToken = android.widget.EditText(this).apply { hint = "Telegram bot token"; isSaveEnabled = false; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; this@CloudSettingsActivity.layout.addView(this) }
         val chatId = android.widget.EditText(this).apply { hint = "Telegram Group ID"; isSaveEnabled = false; this@CloudSettingsActivity.layout.addView(this) }
-        val realtime = Switch(this).apply { text = "Gửi Telegram realtime ngoài backup tháng"; this@CloudSettingsActivity.layout.addView(this) }
+        val realtime = Switch(this).apply { text = "Gửi Telegram realtime ngoài backup tháng"; isChecked = app.settings.getBoolean("telegramRealtime", false); this@CloudSettingsActivity.layout.addView(this) }
+        val testApi = Switch(this).apply { text = "Bật endpoint test giả (không có dữ liệu ngân hàng thật)"; isChecked = app.settings.getBoolean("allowTestApi", false); this@CloudSettingsActivity.layout.addView(this) }
         button(R.string.install_server_secrets) {
             val accountValue = account.text.toString(); val scriptValue = script.text.toString()
             val cfValue = cloudflareToken.text.toString(); val adminValue = admin.text.toString(); val saValue = serviceAccount.text.toString()
-            val botValue = botToken.text.toString(); val chatValue = chatId.text.toString(); val realtimeValue = realtime.isChecked.toString()
+            val botValue = botToken.text.toString(); val chatValue = chatId.text.toString(); val realtimeValue = realtime.isChecked.toString(); val testApiValue = testApi.isChecked.toString()
             work {
                 require(accountValue.matches(Regex("[a-f0-9]{32}")) && scriptValue.matches(Regex("[a-z0-9-]{3,63}")) && adminValue.length >= 32)
                 val sa = JSONObject(saValue); require(sa.has("private_key") && sa.has("client_email") && sa.has("project_id"))
                 val url = "https://api.cloudflare.com/client/v4/accounts/$accountValue/workers/scripts/$scriptValue/secrets"
-                val secrets = mutableListOf("ADMIN_TOKEN" to adminValue, "FCM_SERVICE_ACCOUNT" to saValue)
+                val secrets = mutableListOf("ADMIN_TOKEN" to adminValue, "FCM_SERVICE_ACCOUNT" to saValue,
+                    "ALLOW_TEST_API" to testApiValue, "TELEGRAM_REALTIME" to realtimeValue,
+                    "PUSH_VARIANT" to app.settings.getString("pushVariant", "B"),
+                    "PUSH_PRIORITY" to app.settings.getString("pushPriority", "high"),
+                    "TELEGRAM_DISABLED" to (if (botValue.matches(Regex("[0-9]{5,16}:[A-Za-z0-9_-]{20,100}")) && chatValue.matches(Regex("-?[0-9]{1,20}"))) "false" else "true"))
                 if (botValue.isNotBlank() || chatValue.isNotBlank()) {
                     require(botValue.matches(Regex("[0-9]{5,16}:[A-Za-z0-9_-]{20,100}")) && chatValue.matches(Regex("-?[0-9]{1,20}")))
-                    secrets.add("TELEGRAM_BOT_TOKEN" to botValue); secrets.add("TELEGRAM_CHAT_ID" to chatValue); secrets.add("TELEGRAM_REALTIME" to realtimeValue)
+                    secrets.add("TELEGRAM_BOT_TOKEN" to botValue); secrets.add("TELEGRAM_CHAT_ID" to chatValue)
                 }
                 for ((name, text) in secrets) {
                     val result = CloudApi.request(url, cfValue, "PUT", JSONObject().put("name", name).put("text", text).put("type", "secret_text"))
                     check(result.optBoolean("success"))
                 }
+                app.settings.edit().putBoolean("allowTestApi", testApiValue == "true").putBoolean("telegramRealtime", realtimeValue == "true").apply()
                 runOnUiThread { if (!isDestroyed) { cloudflareToken.text.clear(); serviceAccount.text.clear(); botToken.text.clear() } }
                 getString(R.string.server_configured)
             }

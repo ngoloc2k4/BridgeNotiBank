@@ -1,16 +1,14 @@
-# Cài prototype Phase 0
+# Thiết lập cloud và thử POS
 
-APK release lấy từ artifact workflow CI của commit cần thử. Mọi Android build/test chạy Actions, không chạy Gradle local. Development signature ổn định nằm trong Actions Secrets; không có keystore trong repo/cache/local.
+Tải APK release/checksum từ artifact Actions của cùng một commit. Không chạy Gradle hoặc ký APK trên máy local. Mọi credential cloud nhập trong UI có `FLAG_SECURE`; không đưa chúng vào issue, repo, log hoặc Telegram.
 
-1. Tạo Firebase project và Android app **mới**, package `vn.bridgenotibank`, FCM HTTP v1 được bật. Không cần nhúng google-services.json; lấy project ID, app ID, project number/sender ID và Android API key để nhập UI.
-2. Tạo Worker/D1 **mới**; dùng `backend/worker.mjs`, chạy `backend/migrations/0001_phase0.sql`, binding tên `DB`. Xem [backend setup](../backend/README.md). Prototype chưa tự tạo tài khoản/cloud resource; không sử dụng Worker/D1 của repo khác.
-3. Mở “Thiết lập cloud” trên máy quản trị. Nhập URL Worker, Cloudflare account/tên script, API token quyền chỉnh Worker secret, admin credential ngẫu nhiên và Firebase service-account JSON. Bấm chuyển secret sang server. Token Cloudflare và service-account không lưu cấu hình máy nhận, không gửi qua GitHub; UI xóa hai ô đó sau chuyển thành công. Cấp quyền Cloudflare token tối thiểu cần thiết trên tài khoản/resource mới.
-4. Nhập device ID thử và credential riêng máy nhận (ngẫu nhiên ít nhất 32 ký tự), bấm tạo máy nhận. Backend chỉ lưu hash credential; không dùng admin credential cho recipient.
-5. Trên POS, nhập URL/credential riêng và bốn trường Firebase, bấm lưu/đăng ký. Chỉ config nhận được mã hóa Keystore để dùng sau khởi động lại. UI không đưa admin/service-account sang POS tự động.
-6. Cấp overlay/notification, bật Ting Ting; thử popup giả trước. Từ máy quản trị bấm gửi A hoặc B. Nhãn synthetic phải bắt đầu `TEST `; D1 có event/pending trước push.
-7. Đối soát D1 deliveries ACK, receipt count local (không payload), popup/âm. Nút sync chỉ lấy tối đa 100 event thử theo trang, không tự phát âm dữ liệu replay.
-8. Làm ma trận [Phase 0](../PHASE_0_POS.md) và ghi số đo thật; CI xanh không thay thế phép đo này.
+1. Tạo Firebase project và Android app mới, package `vn.bridgenotibank`, bật FCM HTTP v1. Chuẩn bị Firebase Android app ID/API key/project ID/project number và service account có quyền gửi FCM.
+2. Mở “Tạo D1/Worker mới” trong app quản trị. Nhập Cloudflare account ID, API token tối thiểu cần tạo D1/Worker, tên D1 và tên Worker mới. UI từ chối Worker name đang tồn tại nếu chưa được app ghi nhận là resource nó tạo. Áp dụng migrations D1 và deploy module từ APK.
+3. Mở “Cấu hình Firebase/Cloudflare”. Nhập ADMIN_TOKEN ngẫu nhiên, FCM service account, tùy chọn Telegram bot token + Group ID; chọn A/B, normal/high và Telegram realtime. Secret chuyển sang Worker qua HTTPS, UI xóa ô token/service account sau khi cài. Secret không được đưa vào APK build-time.
+4. Trên máy Gửi mở Settings, bật Notification Access và thêm rule cho đúng package ngân hàng. Chỉ rules rõ ràng được xử lý; app loại OTP/auth trước parser. Chưa có preset TPBank/ShinhanBank đã xác minh vì chưa có fixture đã khử dữ liệu riêng.
+5. Trên Nhận/POS nhập Worker URL, Firebase fields; sinh mã ghép một lần ở Admin, nhập trên máy nhận/POS rồi xác nhận ID pending từ Admin. Mỗi máy dùng credential riêng. Máy POS cần quyền notification và overlay; TTS không được khởi tạo ở POS.
+6. Bấm endpoint thử TEST chỉ nếu đã bật explicit test API trong secret Worker. Mặc định endpoint test bị tắt. Event TEST tự hết hạn sau một ngày và bị loại khỏi archive/report giao dịch.
+7. Kiểm tra `/health`, đăng ký FCM, đồng bộ replay, notification/popup, D1 ACK, trạng thái archive. Thử archive bằng Telegram Group mới và kiểm restore vào D1 trống trước khi bật cleanup production.
+8. Chạy [ma trận nghiệm thu POS](../PHASE_0_POS.md) bằng đúng APK release SHA. Ghi rõ thiết bị/ROM/Play services/PSS/latency và các ca chưa đạt.
 
-Giới hạn prototype: chưa production pairing/revoke UI, scheduler retry, archive tháng, banking parser hoặc ba mode đầy đủ. Cấu hình màn hình quản trị phải do chủ thiết bị thao tác; không cài secret quản trị vào POS chia sẻ. Không public credential hoặc ghi chúng vào issue/log/screenshot.
-
-Khi Google Play services/OS không cho start receive service ở nền (đặc biệt normal priority Android mới), prototype ghi mã cần sync và dữ liệu vẫn ở D1. Ghi nhận ca này trong so sánh A/B/priority; không coi service là cách vượt hạn chế nền.
+Máy hiện chưa được kiểm chứng với account cloud/Telegram thật hoặc POS đã kết nối. CI xanh và emulator Android 7 không thay thế bước này.

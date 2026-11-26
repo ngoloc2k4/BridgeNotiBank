@@ -35,14 +35,16 @@ class DailyReceipts(private val context: Context) {
         return database
     }
 
-    @Synchronized fun reserve(id: String, now: Long): Boolean {
+    enum class State { NEW, PENDING, ACKNOWLEDGED }
+    @Synchronized fun reserve(id: String, now: Long): State {
         val database = current(now)
-        val exists = database.rawQuery("SELECT 1 FROM receipts WHERE event_id=?", arrayOf(id)).use { it.moveToFirst() }
-        if (exists) return false
+        val exists = database.rawQuery("SELECT acknowledged FROM receipts WHERE event_id=?", arrayOf(id)).use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+        if (exists == 1) return State.ACKNOWLEDGED
+        if (exists == 0) return State.PENDING
         check(count(now) < 5000 && database.pageSize * database.rawQuery("PRAGMA page_count", null).use { it.moveToFirst(); it.getLong(0) } < 1_048_576) { "daily_store_full" }
         val values = ContentValues().apply { put("event_id", id) }
         check(database.insertOrThrow("receipts", null, values) != -1L)
-        return true
+        return State.NEW
     }
     @Synchronized fun close() { db?.close(); db = null }
     @Synchronized fun count(now: Long): Int = current(now).rawQuery("SELECT COUNT(*) FROM receipts", null).use { it.moveToFirst(); it.getInt(0) }

@@ -18,6 +18,13 @@ class EventPolicyTest {
         assertEquals(1L, DayPolicy.millisUntilNextDay(1795625999999L))
         assertEquals(86400000L, DayPolicy.millisUntilNextDay(1795626000000L))
     }
+    @Test fun firstSeenReplayIsPresentedButAcknowledgedOrExpiredEventIsSuppressed() {
+        val now = 1795625999999L
+        assertTrue(EventReceiver.shouldPresent(DailyReceipts.State.NEW, now, now))
+        assertTrue(EventReceiver.shouldPresent(DailyReceipts.State.PENDING, now, now))
+        assertFalse(EventReceiver.shouldPresent(DailyReceipts.State.ACKNOWLEDGED, now, now))
+        assertFalse(EventReceiver.shouldPresent(DailyReceipts.State.PENDING, now, now + 1))
+    }
     @Test fun invalidOrAmbiguousTransactionCannotBeDisplayed() {
         assertTrue(event.isValid())
         assertFalse(event.copy(amountMinor = 0).isValid())

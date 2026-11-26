@@ -1,6 +1,6 @@
 # Phase 0 — Kiểm chứng POS trước khi phát triển đầy đủ
 
-Trạng thái: **chưa chạy**, chưa có benchmark/APK. Đã đồng bộ quyết định D1 theo tháng, Telegram dài hạn, local kỹ thuật chỉ trong ngày; không history payload trên POS. Đây là kế hoạch thử trên đúng POS của người dùng, không phải kết quả kiểm chứng. Tham chiếu: [PROJECT_PLAN.md](PROJECT_PLAN.md).
+Trạng thái: **mã thử và APK release đã có; chưa chạy trên POS thật, chưa có benchmark**. Đã đồng bộ quyết định D1 theo tháng, Telegram dài hạn, local kỹ thuật chỉ trong ngày; không history payload trên POS. Đây là kế hoạch nghiệm thu trên đúng POS của người dùng, không phải kết quả kiểm chứng. Phase này không chặn việc tiếp tục code các phase khác. Tham chiếu: [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
 ## Mục tiêu và phạm vi
 
@@ -12,11 +12,11 @@ Trả lời ba câu hỏi trước khi xây app đầy đủ:
 
 Điều kiện chính đã chốt: Android 7, RAM 1 GB, khoảng 75 MB RAM trống thêm, ROM 4 GB, Google Play services, màn hình luôn sáng, app bán hàng foreground. **Tắt màn hình là thử độ bền bổ sung cho POS**, không tự đổi yêu cầu vận hành thành POS phải luôn chạy màn hình tắt. Máy Nhận dùng màn hình tắt sẽ cần nghiệm thu riêng ở giai đoạn sau.
 
-Chỉ dùng dữ liệu giả, không listener ngân hàng, regex, TTS, archive tháng, pairing nhiều máy hoặc UI đầy đủ. Ting Ting là một âm ngắn cục bộ; không thêm TTS vào POS.
+Bài thử POS chỉ dùng dữ liệu giả, không cần thông báo ngân hàng thật. APK phát triển hiện có listener/parser, TTS Gửi/Nhận, archive và pairing để nghiệm thu các luồng sản phẩm; không đưa dữ liệu thật vào test. POS vẫn không khởi tạo TTS, Ting Ting là âm ngắn riêng.
 
 ## Prototype nhỏ nhất
 
-- Một **APK release** bật tối ưu release và log không chứa payload/secret: màn hình quyền/trạng thái, FCM, receipt ID/checkpoint kỹ thuật trong ngày nếu cần, notification/card overlay/âm/ACK. Không SQLite history payload, không danh sách 50 tin local. Nếu dùng build gần release thì ghi rõ khác biệt và phải đo lại release trước kết luận.
+- APK **release ký trong GitHub Actions** bật tối ưu release và log không chứa payload/secret: màn hình quyền/trạng thái, FCM, receipt ID/checkpoint kỹ thuật trong ngày, notification/card overlay/âm/ACK. Không SQLite history payload, không danh sách 50 tin local. Nếu dùng build gần release thì ghi rõ khác biệt và phải đo lại release trước kết luận.
 - Một Worker + **D1 thử**: nhận event giả có xác thực, lưu event/state, gửi FCM, API fetch cho B và replay, nhận ACK. D1 là nguồn dữ liệu chuẩn đã chọn; schema/test không tự trở thành backend production. D1 giữ payload, POS không giữ bản sao lịch sử.
 - Credential gửi FCM chỉ ở backend; thiết bị có token thử riêng, không công khai endpoint test không xác thực. Không ghi secret vào biên bản.
 - Popup nhỏ, không focusable, có nút đóng và tự biến mất; một window mỗi lúc. Notification hệ thống là fallback khi overlay lỗi nếu quyền/channel cho phép.

@@ -16,8 +16,9 @@ object Speech {
     fun present(app: BridgeApp, event: BridgeEvent, epoch: Long) {
         main.post { app.modes.runIf(epoch) {
             val mode = app.modes.mode()
+            if (System.currentTimeMillis() - event.acceptedAt > 120_000) return@runIf
             if (app.settings.getBoolean("sound_${mode.name}", true)) Chime.play()
-            if (mode == Mode.POS || !app.settings.getBoolean("tts_${mode.name}", false) || System.currentTimeMillis() - event.acceptedAt > 120_000) return@runIf
+            if (mode == Mode.POS || !app.settings.getBoolean("tts_${mode.name}", false)) return@runIf
             if (queue.size + outstanding < 5) queue.add("${event.bankLabel}. ${if (event.direction == "credit") "Nhận" else "Chi"} ${event.displayAmount()}")
             if (engine == null) {
                 val expected = serial

@@ -5,12 +5,21 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object CloudProvision {
-    fun deploy(app: BridgeApp, account: String, token: String, name: String, dbId: String) {
+    fun deploy(app: BridgeApp, account: String, token: String, name: String, dbId: String, variant: String, priority: String, testApi: Boolean, realtime: Boolean) {
         require(account.matches(Regex("[a-f0-9]{32}")) && dbId.matches(Regex("[a-f0-9-]{36}")))
         val base = "https://api.cloudflare.com/client/v4/accounts/$account"
-        val scripts = CloudApi.request("$base/workers/scripts", token).getJSONArray("result")
         val marker = "$account/$name/$dbId"
-        val exists = (0 until scripts.length()).any { scripts.getJSONObject(it).optString("id") == name }
+        var page = 1; var exists = false; var pages: Int
+        do {
+            val response = CloudApi.request("$base/workers/scripts?per_page=20&page=$page", token)
+            val scripts = response.getJSONArray("result")
+            exists = exists || (0 until scripts.length()).any { scripts.getJSONObject(it).optString("id") == name }
+            val reportedPages = response.optJSONObject("result_info")?.optInt("total_pages", 0) ?: 0
+            pages = maxOf(reportedPages, if (scripts.length() == 20) page + 1 else page)
+            page++
+            require(page <= 1000) { "Too many existing Workers to verify safe creation." }
+        } while (page <= pages)
+        app.settings.edit().putString("createdD1", "$account/$dbId").commit()
         require(!exists || app.settings.getString("createdWorker", "") == marker)
         val queryUrl = "$base/d1/database/$dbId/query"
         fun sql(value: String): JSONObject = CloudApi.request(queryUrl, token, "POST", JSONObject().put("sql", value)).also { check(it.getBoolean("success")) }
@@ -47,7 +56,9 @@ object CloudProvision {
             check(connection.responseCode in 200..299)
             check(JSONObject(String(connection.inputStream.use { it.readBytesBounded(32768) }, Charsets.UTF_8)).getBoolean("success"))
         } finally { connection.disconnect() }
-        app.settings.edit().putString("createdWorker", marker).commit()
+        app.settings.edit().putString("createdWorker", marker)
+            .putString("pushVariant", variant).putString("pushPriority", priority)
+            .putBoolean("allowTestApi", testApi).putBoolean("telegramRealtime", realtime).commit()
         // Cron schedule and workers.dev route APIs use different body shapes; set via bounded JSON request helper.
         CloudApi.request("$base/workers/scripts/$name/subdomain", token, "POST", JSONObject().put("enabled", true))
         CloudApi.requestArray("$base/workers/scripts/$name/schedules", token, "PUT", JSONArray().put(JSONObject().put("cron", "*/5 * * * *")))

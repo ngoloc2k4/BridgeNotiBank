@@ -1,6 +1,7 @@
 import { hash } from './common.mjs';
 const maximumFile = 128 * 1024;
 function token(env) {
+  if (env.TELEGRAM_DISABLED === 'true') throw new Error('telegram_disabled');
   if (!/^[0-9]{5,16}:[A-Za-z0-9_-]{20,100}$/.test(env.TELEGRAM_BOT_TOKEN || '') || !/^-?[0-9]{1,20}$/.test(env.TELEGRAM_CHAT_ID || '')) throw new Error('telegram_not_configured');
   return env.TELEGRAM_BOT_TOKEN;
 }
@@ -26,10 +27,13 @@ export async function download(env, fileId) {
   const bytes = new Uint8Array(size); let pos = 0; for (const chunk of chunks) { bytes.set(chunk, pos); pos += chunk.length; } return bytes;
 }
 export async function relayTick(env, now = Date.now()) {
-  if (env.TELEGRAM_REALTIME !== 'true') return;
+  if (env.TELEGRAM_DISABLED === 'true' || env.TELEGRAM_REALTIME !== 'true') return;
   token(env);
-  const row = await env.DB.prepare("SELECT r.event_id,r.attempts,e.payload FROM relay r JOIN events e ON e.event_id=r.event_id WHERE r.state!='sent' AND r.next_at<=? AND r.lease_until<=? AND r.attempts<12 ORDER BY e.sequence LIMIT 1").bind(now, now).first();
-  if (!row) return;
+  const row = await env.DB.prepare("SELECT r.event_id,r.attempts,e.payload FROM relay r JOIN events e ON e.event_id=r.event_id WHERE r.state!='sent' AND r.next_at<=? AND r.lease_until<=? AND r.attempts<48 AND r.expires_at>? ORDER BY e.sequence LIMIT 1").bind(now, now, now).first();
+  if (!row) {
+    await env.DB.prepare("UPDATE relay SET state='expired' WHERE state!='sent' AND expires_at<=?").bind(now).run();
+    return;
+  }
   const claimed = await env.DB.prepare("UPDATE relay SET lease_until=? WHERE event_id=? AND lease_until<=? AND state!='sent' RETURNING event_id").bind(now + 60000, row.event_id, now).first();
   if (!claimed) return;
   let state = 'failed';

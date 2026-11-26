@@ -25,6 +25,13 @@ class ProvisionActivity : Activity() {
         val account = field("Cloudflare account ID"); val token = field("API token chỉ account mới / quyền Workers Scripts + D1", true)
         val worker = field("Tên Worker MỚI, vd bridgenotibank-..."); val database = field("Tên D1 MỚI")
         val dbId = field("D1 ID vừa tạo (chỉ DB mới của project này)")
+        val variant = RadioGroup(this)
+        variant.addView(RadioButton(this).apply { id = 201; text = "FCM A: event data"; isChecked = true })
+        variant.addView(RadioButton(this).apply { id = 202; text = "FCM B: hint rồi lấy từ Worker" })
+        form.addView(variant)
+        val high = Switch(this).apply { text = "FCM high priority"; isChecked = true; form.addView(this) }
+        val testApi = Switch(this).apply { text = "Cho phép gửi event TEST giả (tắt mặc định)"; isChecked = false; form.addView(this) }
+        val telegramRealtime = Switch(this).apply { text = "Telegram realtime (ngoài archive tháng)"; isChecked = false; form.addView(this) }
         val createDb = Button(this).apply { text = "1. Tạo D1 mới" }; form.addView(createDb)
         val deploy = Button(this).apply { text = "2. Áp dụng schema vào D1 mới và tạo Worker mới" }; form.addView(deploy)
         createDb.setOnClickListener {
@@ -44,7 +51,8 @@ class ProvisionActivity : Activity() {
             app.io.execute { val message = runCatching {
                 require(app.settings.getString("createdD1", "") == "$a/$id")
                 require(name.matches(Regex("[a-z0-9-]{3,63}")))
-                CloudProvision.deploy(app, a, t, name, id)
+                val selected = if (variant.checkedRadioButtonId == 202) "B" else "A"
+                CloudProvision.deploy(app, a, t, name, id, selected, if (high.isChecked) "high" else "normal", testApi.isChecked, telegramRealtime.isChecked)
                 runOnUiThread { if (!isDestroyed) token.text.clear() }
                 "Đã tạo Worker mới. Tiếp tục màn hình Cloud để nhập ADMIN_TOKEN, Firebase service account và bot Telegram."
             }.getOrDefault("Không triển khai được. Worker không do phiên cấu hình này tạo sẽ bị từ chối; không sửa project cũ.")

@@ -87,7 +87,9 @@ class SettingsActivity : Activity() {
             val result = CloudApi.request(CloudApi.base(u) + "/v1/pair/redeem", "", "POST", JSONObject().put("code", c).put("credential", credential).put("id", java.util.UUID.randomUUID().toString()))
             val old = runCatching { JSONObject(app.vault.get("receiver")) }.getOrDefault(JSONObject())
             old.put("url", CloudApi.base(u)).put("credential", credential); app.vault.put("receiver", old.toString()); app.settings.edit().remove("cursor").apply()
-            "Ghép yêu cầu: ${result.optString("state")}. Cần quản trị xác nhận; sau đó nhập Firebase trong cấu hình cloud."
+            val pendingId = result.getString("deviceId")
+            app.settings.edit().putString("pendingDeviceId", pendingId).apply()
+            "${result.optString("state")}. ID cần gửi quản trị xác nhận: $pendingId. Sau xác nhận, nhập Firebase trong cấu hình cloud."
         } }
         button("Lịch sử D1: trang kế tiếp 25 event, chỉ RAM") { work {
             val config = JSONObject(app.vault.get("receiver")); val response = CloudApi.request(config.getString("url") + "/v1/device/history?after=$historyCursor", config.getString("credential"))

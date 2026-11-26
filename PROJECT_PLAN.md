@@ -406,6 +406,10 @@ Mẫu ngân hàng chỉ được đưa vào repo sau khi che dữ liệu riêng;
 | Pattern xấu / nhiều rule / đầu vào dài | Không treo main thread, tuân thủ giới hạn |
 | Rule đổi phiên bản | Không tự gửi lại toàn bộ lịch sử |
 
+## Tiến độ mã nguồn
+
+Các phase Android/backend đã được triển khai song song sau khi người dùng yêu cầu tiếp tục toàn bộ; CI release và Android 7 emulator là bằng chứng của mã tự động. Phase 0 POS thật vẫn chưa được nghiệm thu vì chưa có thiết bị/account cloud kết nối.
+
 ## 13. Trạng thái quyết định
 
 | Chủ đề | Trạng thái / bằng chứng cần |

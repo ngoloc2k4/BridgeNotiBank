@@ -29,6 +29,7 @@ object Notifications {
     private fun builder(context: Context, channel: String): Notification.Builder =
         if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, channel) else Notification.Builder(context)
 
+    private const val EVENT_TAG = "bridge-event:"
     fun event(context: Context, event: BridgeEvent) {
         if (!allowed(context)) return
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -36,10 +37,20 @@ object Notifications {
             .setContentTitle(event.bankLabel).setContentText(event.displayAmount())
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).build()
-        // One current card in the tray, not a second local transaction history.
-        context.getSystemService(NotificationManager::class.java).notify(100, notification)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val tag = EVENT_TAG + event.eventId
+        val id = event.eventId.hashCode()
+        // The OS tray is the display fallback; retain at most 50 current-day cards and clear them at rollover.
+        manager.notify(tag, id, notification)
+        val active = manager.activeNotifications.filter { it.tag?.startsWith(EVENT_TAG) == true }
+            .sortedBy { it.postTime }
+        active.take((active.size - 50).coerceAtLeast(0)).forEach { manager.cancel(it.tag, it.id) }
     }
     fun service(context: Context): Notification = builder(context, SERVICE).setSmallIcon(R.drawable.ic_bridge)
         .setContentTitle(context.getString(R.string.popup_running)).setOngoing(true).build()
-    fun clearEvent(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(100)
+    fun clearEvent(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 23) manager.activeNotifications.filter { it.tag?.startsWith(EVENT_TAG) == true }.forEach { manager.cancel(it.tag, it.id) }
+        manager.cancel(100)
+    }
 }

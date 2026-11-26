@@ -9,9 +9,10 @@ object EventReceiver {
     fun receive(app: BridgeApp, event: BridgeEvent, epoch: Long = app.modes.epoch()): Boolean {
         require(event.isValid()); check(app.modes.active(epoch) && app.modes.mode() != Mode.SEND)
         app.checkDay(); val now = System.currentTimeMillis()
-        val fresh = app.receipts.reserve(event.eventId, now)
-        if (!fresh || event.replay || DayPolicy.key(event.acceptedAt) != DayPolicy.key(now)) return fresh
-        Notifications.event(app, event); Speech.present(app, event, epoch)
+        val state = app.receipts.reserve(event.eventId, now)
+        if (!shouldPresent(state, event.acceptedAt, now)) return state == DailyReceipts.State.NEW
+        Notifications.event(app, event)
+        if (state == DailyReceipts.State.NEW) Speech.present(app, event, epoch)
         if (app.modes.mode() == Mode.POS && Settings.canDrawOverlays(app)) {
             val expectedDay = DayPolicy.key(now)
             Handler(Looper.getMainLooper()).post { app.modes.runIf(epoch) {
@@ -21,6 +22,8 @@ object EventReceiver {
                 }
             } }
         }
-        return fresh
+        return state == DailyReceipts.State.NEW
     }
+    fun shouldPresent(state: DailyReceipts.State, acceptedAt: Long, now: Long): Boolean =
+        state != DailyReceipts.State.ACKNOWLEDGED && DayPolicy.key(acceptedAt) == DayPolicy.key(now)
 }

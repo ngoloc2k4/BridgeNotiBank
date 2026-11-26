@@ -24,9 +24,12 @@ class RuntimePolicyTest {
         context.deleteDatabase("daily-receipts.db")
         val before = at("2026-11-25 23:59:59"); val after = before + 1000
         val first = DailyReceipts(context)
-        assertTrue(first.reserve("receipt-12345", before)); assertFalse(first.reserve("receipt-12345", before))
-        val restarted = DailyReceipts(context); assertEquals(1, restarted.count(before)); restarted.close()
-        assertEquals(0, first.count(after)); assertTrue(first.reserve("receipt-12345", after))
+        assertEquals(DailyReceipts.State.NEW, first.reserve("receipt-12345", before)); assertEquals(DailyReceipts.State.PENDING, first.reserve("receipt-12345", before))
+        val restarted = DailyReceipts(context); assertEquals(1, restarted.count(before))
+        assertEquals(DailyReceipts.State.PENDING, restarted.reserve("receipt-12345", before))
+        restarted.markAcknowledged("receipt-12345", before)
+        assertEquals(DailyReceipts.State.ACKNOWLEDGED, first.reserve("receipt-12345", before)); restarted.close()
+        assertEquals(0, first.count(after)); assertEquals(DailyReceipts.State.NEW, first.reserve("receipt-12345", after))
         val db = context.openOrCreateDatabase("daily-receipts.db", Context.MODE_PRIVATE, null)
         val columns = db.rawQuery("PRAGMA table_info(receipts)", null).use { c -> val result = mutableListOf<String>(); while(c.moveToNext()) result.add(c.getString(1)); result }
         assertEquals(listOf("event_id", "acknowledged"), columns); db.close(); first.close()

@@ -39,7 +39,7 @@ class AdminActivity : Activity() {
         url = field("Worker HTTPS"); token = field("Credential quản trị", true)
         button("Tạo mã ghép 10 phút") { call("/v1/admin/pairs", JSONObject()) { "Mã ghép một lần: ${it.getString("code")}\nSau khi máy nhận nhập mã, kiểm tra ID và xác nhận bên dưới." } }
         button("Liệt kê thiết bị để đối chiếu ID") { call("/v1/admin/devices") }
-        val id = field("ID máy cần cấp / xác nhận / thu hồi")
+        val id = field("ID máy cần cấp / xác nhận / thu hồi", value = app.settings.getString("pendingDeviceId", "") ?: "")
         val credential = field("Credential riêng 32+ ký tự cho máy mới", true)
         button("Cấp máy Gửi") { call("/v1/admin/devices", JSONObject().put("id", id.text.toString()).put("credential", credential.text.toString()).put("role", "send")) }
         button("Xác nhận máy nhận đang chờ") { call("/v1/admin/approve", JSONObject().put("id", id.text.toString())) }

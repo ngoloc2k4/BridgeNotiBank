@@ -14,4 +14,6 @@ CREATE TABLE archive_parts(month TEXT NOT NULL REFERENCES archives(month), name 
 CREATE INDEX events_time ON events(accepted_at,sequence);
 CREATE INDEX deliveries_retry ON deliveries(next_at,acknowledged_at,lease_until);
 CREATE TABLE archive_totals(month TEXT NOT NULL, part TEXT NOT NULL, totals TEXT NOT NULL, event_count INTEGER NOT NULL, PRIMARY KEY(month,part));
+ALTER TABLE relay ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE event_tombstones(event_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, source_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX event_tombstone_expiry ON event_tombstones(expires_at);
