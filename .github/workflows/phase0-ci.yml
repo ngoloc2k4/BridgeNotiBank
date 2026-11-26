@@ -70,30 +70,36 @@ jobs:
       - name: Prepare Optional Firebase Config & Release Keystore
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
           fi
 
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > bridgenotibank-release.jks
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/bridgenotibank-release.jks"
+            STORE_PATH="$RUNNER_TEMP/bridgenotibank-release.jks"
+            STORE_PASS="$KEYSTORE_PASSWORD"
+            ALIAS_NAME="$KEY_ALIAS"
+            KEY_PASS="$KEY_PASSWORD"
           else
-            keytool -genkeypair -v -keystore bridgenotibank-release.jks \
-              -alias "${KEY_ALIAS:-bridgenotibank_key}" \
+            STORE_PATH="$RUNNER_TEMP/bridgenotibank-dev.jks"
+            STORE_PASS="bridgenotibank_dev_123"
+            ALIAS_NAME="bridgenotibank_key"
+            KEY_PASS="bridgenotibank_dev_123"
+            keytool -genkeypair -v -keystore "$STORE_PATH" \
+              -alias "$ALIAS_NAME" \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "${KEYSTORE_PASSWORD:-bridgenotibank_dev_123}" \
-              -keypass "${KEY_PASSWORD:-bridgenotibank_dev_123}" \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
               -dname "CN=BridgeNotiBank CI, OU=Phase0, O=BridgeNotiBank, L=Hanoi, ST=Hanoi, C=VN"
           fi
 
-          printf "storeFile=bridgenotibank-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
-            "${KEYSTORE_PASSWORD:-bridgenotibank_dev_123}" \
-            "${KEY_ALIAS:-bridgenotibank_key}" \
-            "${KEY_PASSWORD:-bridgenotibank_dev_123}" > keystore.properties
+          printf "storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+            "$STORE_PATH" "$STORE_PASS" "$ALIAS_NAME" "$KEY_PASS" > keystore.properties
 
       - name: Run Android unit tests
         run: ./gradlew :app:testDebugUnitTest --build-cache --parallel --stacktrace
@@ -122,6 +128,10 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Clean temporary keystore files
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/bridgenotibank-*.jks keystore.properties
 
   publish-release:
     name: Publish GitHub Release
