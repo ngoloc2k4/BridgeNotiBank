@@ -167,4 +167,15 @@ class RuleEngineTest {
         assertNull(RuleEngine.parseAmountMinor("0", 0))
         assertNull(RuleEngine.parseAmountMinor("-1000", 0))
     }
+
+    @Test
+    fun `findNamedGroupIndex xác định đúng vị trí index tương thích API 24`() {
+        val pattern1 = """[+]?(?<amount>[\d.,]+)\s*(?:VN[Dđ]|đ)"""
+        assertEquals(1, RuleEngine.findNamedGroupIndex(pattern1, "amount"))
+
+        val pattern2 = """So du[:\s]+(?P<amount>[\d.,]+)\s*VND(?:\.\s*ND:\s*(?P<memo>[^.]+))?"""
+        assertEquals(1, RuleEngine.findNamedGroupIndex(pattern2, "amount"))
+        assertEquals(2, RuleEngine.findNamedGroupIndex(pattern2, "memo"))
+        assertEquals(-1, RuleEngine.findNamedGroupIndex(pattern2, "unknown"))
+    }
 }

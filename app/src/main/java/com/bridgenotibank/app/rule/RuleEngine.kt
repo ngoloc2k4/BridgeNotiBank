@@ -9,6 +9,7 @@ import java.util.regex.PatternSyntaxException
  * Dùng java.util.regex.Pattern (stdlib) thay RE2/J để tránh thêm dependency
  * (ADR-0004: minSdk 24, không có RE2/J sẵn có).
  * Tự động chuẩn hóa cú pháp named group từ Python (?P<name>...) sang Java (?<name>...).
+ * Hỗ trợ hoàn toàn minSdk 24 bằng cách truy xuất group theo chỉ số int (thay vì group(String) chỉ có từ API 26).
  *
  * Ticket 09 – Rule Engine.
  */
@@ -48,21 +49,59 @@ object RuleEngine {
         val matcher = pattern.matcher(rawText)
         if (!matcher.find()) return null
 
-        // Lấy amountMinor từ group "amount" (tên) hoặc group 1 (mặc định)
-        val rawAmount: String? = try {
-            matcher.group("amount")
-        } catch (_: IllegalArgumentException) {
-            runCatching { matcher.group(1) }.getOrNull()
-        }
+        // Xác định vị trí group index của "amount" tương thích minSdk 24 (tránh Matcher#group(String) cần API 26)
+        val amountIndex = findNamedGroupIndex(rule.regexPattern, "amount").let { if (it > 0) it else 1 }
+
+        val rawAmount: String? = runCatching { matcher.group(amountIndex) }.getOrNull()
+            ?: runCatching { matcher.group(1) }.getOrNull()
 
         val amountMinor = parseAmountMinor(rawAmount ?: return null, rule.scale)
             ?: return null
 
-        val memo: String? = if (rule.memoEnabled && rule.memoGroup != null) {
-            runCatching { matcher.group(rule.memoGroup) }.getOrNull()?.trim()
+        val memoIndex = if (rule.memoEnabled) {
+            rule.memoGroup ?: findNamedGroupIndex(rule.regexPattern, "memo").takeIf { it > 0 }
+        } else null
+
+        val memo: String? = if (memoIndex != null) {
+            runCatching { matcher.group(memoIndex) }.getOrNull()?.trim()
         } else null
 
         return MatchResult(rule = rule, amountMinor = amountMinor, memo = memo)
+    }
+
+    /**
+     * Tìm vị trí group index của một named group trong chuỗi regex pattern (1-based index).
+     * Giúp tương thích hoàn toàn với Android 7.0 (API 24) mà không cần Matcher#group(String).
+     */
+    fun findNamedGroupIndex(patternStr: String, groupName: String): Int {
+        var groupCount = 0
+        var targetIndex = -1
+        var i = 0
+        while (i < patternStr.length) {
+            if (patternStr[i] == '\\') {
+                i += 2
+                continue
+            }
+            if (patternStr[i] == '(') {
+                if (i + 1 < patternStr.length && patternStr[i + 1] == '?') {
+                    if (patternStr.startsWith("(?<$groupName>", i) || patternStr.startsWith("(?P<$groupName>", i)) {
+                        groupCount++
+                        targetIndex = groupCount
+                    } else if (!patternStr.startsWith("(?:", i) &&
+                        !patternStr.startsWith("(?=", i) &&
+                        !patternStr.startsWith("(?!", i) &&
+                        !patternStr.startsWith("(?<=", i) &&
+                        !patternStr.startsWith("(?<!", i)
+                    ) {
+                        groupCount++
+                    }
+                } else {
+                    groupCount++
+                }
+            }
+            i++
+        }
+        return targetIndex
     }
 
     /**
