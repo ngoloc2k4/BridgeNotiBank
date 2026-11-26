@@ -7,15 +7,15 @@ import org.junit.Test
 class Phase0SyncCoordinatorTest {
 
     private class FakeInboxStore : Phase0InboxStore {
-        var cursor: Long = 0L
+        private var currentCursor: Long = 0L
         val events = LinkedHashMap<String, Phase0Event>()
         val popupShown = HashMap<String, Long>()
         val ackSent = HashMap<String, Long>()
 
-        override fun getCursor(): Long = cursor
+        override fun getCursor(): Long = currentCursor
 
         override fun advanceCursor(sequence: Long) {
-            if (sequence > cursor) cursor = sequence
+            if (sequence > currentCursor) currentCursor = sequence
         }
 
         override fun persistEvent(event: Phase0Event, fcmReceivedAt: Long?, dbPersistedAt: Long): Boolean {
