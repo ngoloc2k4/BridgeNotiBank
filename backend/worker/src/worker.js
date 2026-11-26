@@ -1,13 +1,18 @@
 /**
  * BridgeNotiBank — Production Cloudflare Worker Backend (v1.0).
  *
- * Implements Phase 3 architecture (Tickets 11, 12, 13):
+ * Implements Phase 3 & Phase 5 architecture (Tickets 11, 12, 13, 16, 17):
  * - Health check & diagnostic status
  * - Single-Owner Bootstrap via OWNER_ADMIN_SECRET (no TOFU)
  * - 10-minute One-Time Pairing Code, Pending Request, Approval & Revoke
  * - Idempotent Credit Event Ingestion with Monotonic serverSequence & FCM Dispatch
  * - Cursor-based Sync replay & Per-device Acknowledgement (Device-ACK)
+ * - Telegram Routing Fallback (Group+Topic -> Group -> User ID)
+ * - Monthly Archive State Machine & 24h Cleanup / Restore Drill
  */
+
+import { sendTelegramWithFallback, formatEventTelegramMessage } from "./telegram.js";
+import { prepareArchive, verifyArchive, cleanupArchive, restoreArchive } from "./archive.js";
 
 export default {
   async fetch(request, env) {
@@ -82,6 +87,38 @@ export default {
     // 11. Per-Device ACK Telemetry (Receiver, POS, Owner)
     if (request.method === "POST" && url.pathname === "/api/v1/ack") {
       return handleDeviceAck(request, env, auth, now);
+    }
+
+    // 12. Telegram Routing Configuration (Ticket 16 - Owner only)
+    if (request.method === "GET" && url.pathname === "/api/v1/telegram/config") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleTelegramConfigGet(env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/v1/telegram/config") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleTelegramConfigSet(request, env, now);
+    }
+
+    // 13. Monthly Archive State Machine (Ticket 17 - Owner only)
+    if (request.method === "POST" && url.pathname === "/api/v1/archive/prepare") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleArchivePrepare(request, env, now);
+    }
+    if (request.method === "POST" && url.pathname === "/api/v1/archive/verify") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleArchiveVerify(request, env, now);
+    }
+    if (request.method === "POST" && url.pathname === "/api/v1/archive/cleanup") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleArchiveCleanup(request, env, now);
+    }
+    if (request.method === "POST" && url.pathname === "/api/v1/archive/restore") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleArchiveRestore(request, env);
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/archive/list") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleArchiveList(env);
     }
 
     return jsonResponse({ error: "Not Found" }, 404);
@@ -462,6 +499,19 @@ async function handleIngestEvent(request, env, auth, now) {
     serverSequence: nextSeq
   });
 
+  // Async Telegram dispatch (Ticket 16)
+  await dispatchTelegramPush(env, {
+    eventId,
+    bankLabel,
+    amountMinor,
+    currency,
+    scale,
+    accountMasked,
+    memo,
+    observedAt: observedAt || nowMs,
+    serverSequence: nextSeq
+  });
+
   return jsonResponse({
     success: true,
     eventId,
@@ -606,6 +656,167 @@ async function dispatchFcmPush(env, event) {
       // Ignore background push failure; device will recover via Cursor sync
     }
   }
+}
+
+async function dispatchTelegramPush(env, event) {
+  try {
+    const config = await env.DB.prepare(
+      "SELECT bot_token, target_user_id, group_id, topic_id, enabled FROM telegram_config WHERE id = 1 AND enabled = 1"
+    ).first();
+
+    if (!config || !config.bot_token || !config.target_user_id) {
+      return;
+    }
+
+    const messageText = formatEventTelegramMessage(event);
+    await sendTelegramWithFallback({
+      botToken: config.bot_token,
+      targetUserId: config.target_user_id,
+      groupId: config.group_id,
+      topicId: config.topic_id,
+      text: messageText,
+      fetchFn: env.fetch || fetch
+    });
+  } catch {
+    // Non-blocking: Telegram failure never blocks event acceptance or device delivery
+  }
+}
+
+async function handleTelegramConfigGet(env) {
+  const config = await env.DB.prepare(
+    "SELECT target_user_id, group_id, topic_id, enabled, updated_at FROM telegram_config WHERE id = 1"
+  ).first();
+
+  if (!config) {
+    return jsonResponse({ configured: false }, 200);
+  }
+
+  return jsonResponse({
+    configured: true,
+    targetUserId: config.target_user_id,
+    groupId: config.group_id,
+    topicId: config.topic_id,
+    enabled: config.enabled === 1,
+    updatedAt: config.updated_at
+  }, 200);
+}
+
+async function handleTelegramConfigSet(request, env, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const botToken = (body.botToken || "").trim();
+  const targetUserId = (body.targetUserId || "").trim();
+  const groupId = body.groupId ? String(body.groupId).trim() : null;
+  const topicId = body.topicId ? String(body.topicId).trim() : null;
+  const enabled = body.enabled !== false ? 1 : 0;
+
+  if (!botToken || !targetUserId) {
+    return jsonResponse({ error: "botToken and targetUserId are required" }, 400);
+  }
+
+  const nowMs = now();
+  await env.DB.prepare(
+    `INSERT INTO telegram_config (id, bot_token, target_user_id, group_id, topic_id, enabled, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       bot_token = excluded.bot_token,
+       target_user_id = excluded.target_user_id,
+       group_id = excluded.group_id,
+       topic_id = excluded.topic_id,
+       enabled = excluded.enabled,
+       updated_at = excluded.updated_at`
+  ).bind(botToken, targetUserId, groupId, topicId, enabled, nowMs).run();
+
+  return jsonResponse({ success: true, targetUserId, groupId, topicId, enabled: enabled === 1 }, 200);
+}
+
+async function handleArchivePrepare(request, env, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const yearMonth = (body.yearMonth || "").trim();
+  if (!yearMonth) return jsonResponse({ error: "yearMonth is required (e.g. 2026-10)" }, 400);
+
+  try {
+    const res = await prepareArchive(env, yearMonth, now());
+    return jsonResponse({ success: true, ...res }, 200);
+  } catch (err) {
+    return jsonResponse({ error: err?.message || String(err) }, 400);
+  }
+}
+
+async function handleArchiveVerify(request, env, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const archiveId = (body.archiveId || "").trim();
+  const downloadedJson = typeof body.downloadedJson === "string" ? body.downloadedJson : JSON.stringify(body.downloadedJson || []);
+  const downloadedCsv = (body.downloadedCsv || "").toString();
+
+  if (!archiveId || !downloadedJson) {
+    return jsonResponse({ error: "archiveId and downloadedJson are required" }, 400);
+  }
+
+  const res = await verifyArchive(env, archiveId, downloadedJson, downloadedCsv, now());
+  if (!res.ok) {
+    return jsonResponse({ error: res.error }, 400);
+  }
+  return jsonResponse(res, 200);
+}
+
+async function handleArchiveCleanup(request, env, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const archiveId = (body.archiveId || "").trim();
+  if (!archiveId) return jsonResponse({ error: "archiveId is required" }, 400);
+
+  const res = await cleanupArchive(env, archiveId, now());
+  if (!res.ok) {
+    return jsonResponse({ error: res.error }, 400);
+  }
+  return jsonResponse(res, 200);
+}
+
+async function handleArchiveRestore(request, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const jsonContent = body.jsonContent || body.events || body;
+  const res = await restoreArchive(env, jsonContent);
+  if (!res.ok) {
+    return jsonResponse({ error: res.error }, 400);
+  }
+  return jsonResponse(res, 200);
+}
+
+async function handleArchiveList(env) {
+  const rows = await env.DB.prepare(
+    "SELECT archive_id, year_month, status, event_count, total_amount_minor, json_sha256, csv_sha256, prepared_at, verified_at, cleaned_at FROM monthly_archives ORDER BY prepared_at DESC"
+  ).all();
+
+  return jsonResponse({ archives: rows.results || [] }, 200);
 }
 
 function jsonResponse(data, status = 200) {

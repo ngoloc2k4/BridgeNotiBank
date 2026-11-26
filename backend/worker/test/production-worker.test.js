@@ -7,10 +7,13 @@ import { createSqliteD1Adapter } from "./d1-adapter.js";
 import worker from "../src/worker.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const schemaSql = fs.readFileSync(
-  path.join(__dirname, "../migrations/0001_initial_schema.sql"),
-  "utf8"
-);
+const migrationsDir = path.join(__dirname, "../migrations");
+const schemaSql = fs
+  .readdirSync(migrationsDir)
+  .filter(f => f.endsWith(".sql"))
+  .sort()
+  .map(f => fs.readFileSync(path.join(migrationsDir, f), "utf8"))
+  .join("\n\n");
 
 function makeEnv(overrides = {}) {
   const db = createSqliteD1Adapter(schemaSql);
@@ -370,4 +373,269 @@ test("Slice 5: Per-Device ACK telemetry is recorded idempotently", async () => {
   assert.equal(ackRes.status, 200);
   const ackData = await ackRes.json();
   assert.equal(ackData.ackedCount, 1);
+});
+
+test("Slice 6: Telegram Routing Fallback & Error Isolation (Ticket 16)", async () => {
+  const env = makeEnv();
+
+  // 1. Bootstrap Owner
+  const bRes = await worker.fetch(new Request("https://worker.local/api/v1/owner/bootstrap", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Owner-Secret": "test-admin-secret-xyz"
+    },
+    body: JSON.stringify({ deviceId: "sender-tg", name: "Sender TG" })
+  }), env);
+  const { ownerToken } = await bRes.json();
+
+  // 2. Reject config missing mandatory targetUserId
+  const noTargetRes = await worker.fetch(new Request("https://worker.local/api/v1/telegram/config", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ botToken: "123:ABC", groupId: "-100123" })
+  }), env);
+  assert.equal(noTargetRes.status, 400);
+
+  // 3. Save valid configuration
+  const saveRes = await worker.fetch(new Request("https://worker.local/api/v1/telegram/config", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      botToken: "123:ABC",
+      targetUserId: "998877",
+      groupId: "-100123456",
+      topicId: "42"
+    })
+  }), env);
+  assert.equal(saveRes.status, 200);
+
+  // 4. View config
+  const viewRes = await worker.fetch(new Request("https://worker.local/api/v1/telegram/config", {
+    headers: { "Authorization": `Bearer ${ownerToken}` }
+  }), env);
+  const viewData = await viewRes.json();
+  assert.equal(viewData.targetUserId, "998877");
+  assert.equal(viewData.groupId, "-100123456");
+  assert.equal(viewData.topicId, "42");
+
+  // 5. Unit test routing fallback logic directly
+  const { sendTelegramWithFallback } = await import("../src/telegram.js");
+
+  // Scenario A: Topic succeeds
+  const mockFetchSuccess = async () => ({ ok: true });
+  const routeA = await sendTelegramWithFallback({
+    botToken: "tok",
+    targetUserId: "u1",
+    groupId: "g1",
+    topicId: "42",
+    text: "hello",
+    fetchFn: mockFetchSuccess
+  });
+  assert.equal(routeA.ok, true);
+  assert.equal(routeA.channel, "topic");
+
+  // Scenario B: Topic fails -> falls back to Group
+  const mockFetchTopicFails = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.message_thread_id != null) return { ok: false, status: 400 };
+    return { ok: true };
+  };
+  const routeB = await sendTelegramWithFallback({
+    botToken: "tok",
+    targetUserId: "u1",
+    groupId: "g1",
+    topicId: "42",
+    text: "hello",
+    fetchFn: mockFetchTopicFails
+  });
+  assert.equal(routeB.ok, true);
+  assert.equal(routeB.channel, "group");
+
+  // Scenario C: Group fails -> falls back to User DM
+  const mockFetchGroupFails = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.chat_id === "g1") return { ok: false, status: 403 };
+    return { ok: true };
+  };
+  const routeC = await sendTelegramWithFallback({
+    botToken: "tok",
+    targetUserId: "u1",
+    groupId: "g1",
+    text: "hello",
+    fetchFn: mockFetchGroupFails
+  });
+  assert.equal(routeC.ok, true);
+  assert.equal(routeC.channel, "user_dm");
+
+  // 6. Error Isolation: Event ingestion succeeds even when Telegram dispatch throws
+  env.fetch = async () => { throw new Error("Telegram API Network Outage"); };
+  const evRes = await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      eventId: "evt-tg-iso-1",
+      sourcePackage: "com.tpbank",
+      bankLabel: "TPBank",
+      direction: "credit",
+      amountMinor: 300000,
+      observedAt: 1700000001000
+    })
+  }), env);
+  assert.equal(evRes.status, 201);
+  const evData = await evRes.json();
+  assert.equal(evData.eventId, "evt-tg-iso-1");
+});
+
+test("Slice 7: Monthly Archive State Machine, SHA-256 Verify, 24h Cleanup & Restore Drill (Ticket 17)", async () => {
+  const env = makeEnv();
+
+  // Bootstrap owner
+  const bRes = await worker.fetch(new Request("https://worker.local/api/v1/owner/bootstrap", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Owner-Secret": "test-admin-secret-xyz"
+    },
+    body: JSON.stringify({ deviceId: "sender-arch", name: "Sender Arch" })
+  }), env);
+  const { ownerToken } = await bRes.json();
+
+  // Ingest events in October 2026 (Asia/Ho_Chi_Minh: 2026-10-01 to 2026-11-01)
+  // 2026-10-15 12:00:00+07:00 is within October 2026
+  const octTime = Date.parse("2026-10-15T12:00:00+07:00");
+  env.setTime(octTime);
+
+  await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      eventId: "evt-oct-1",
+      sourcePackage: "com.tpbank",
+      bankLabel: "TPBank",
+      direction: "credit",
+      amountMinor: 100000,
+      memo: "=SUM(1,2)", // Formula injection probe
+      observedAt: octTime
+    })
+  }), env);
+
+  await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      eventId: "evt-oct-2",
+      sourcePackage: "com.vcb",
+      bankLabel: "Vietcombank",
+      direction: "credit",
+      amountMinor: 250000,
+      memo: "Tien com trua",
+      observedAt: octTime + 1000
+    })
+  }), env);
+
+  // 1. Prepare Archive for "2026-10"
+  const prepRes = await worker.fetch(new Request("https://worker.local/api/v1/archive/prepare", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ yearMonth: "2026-10" })
+  }), env);
+  assert.equal(prepRes.status, 200);
+  const prepData = await prepRes.json();
+  assert.equal(prepData.status, "PREPARED");
+  assert.equal(prepData.eventCount, 2);
+  assert.equal(prepData.totalAmountMinor, 350000);
+  assert.ok(prepData.jsonSha256 && prepData.csvSha256);
+
+  // Verify formula injection protection in CSV: "=SUM(1,2)" must be escaped as "'=SUM(1,2)"
+  assert.ok(prepData.csvText.includes("''=SUM(1,2)") || prepData.csvText.includes("'=SUM(1,2)"));
+
+  // 2. Verify Archive with matching downloaded content
+  const verifyRes = await worker.fetch(new Request("https://worker.local/api/v1/archive/verify", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      archiveId: prepData.archiveId,
+      downloadedJson: prepData.jsonText,
+      downloadedCsv: prepData.csvText
+    })
+  }), env);
+  assert.equal(verifyRes.status, 200);
+  const verifyData = await verifyRes.json();
+  assert.equal(verifyData.status, "VERIFIED");
+
+  // 3. Attempt immediate cleanup -> BLOCKED by 24h cooling window!
+  const earlyCleanRes = await worker.fetch(new Request("https://worker.local/api/v1/archive/cleanup", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ archiveId: prepData.archiveId })
+  }), env);
+  assert.equal(earlyCleanRes.status, 400);
+  assert.ok((await earlyCleanRes.json()).error.includes("24h cooling window"));
+
+  // 4. Advance time by 24 hours + 1 second -> Cleanup SUCCEEDS
+  env.advanceTime(24 * 3600 * 1000 + 1000);
+  const cleanRes = await worker.fetch(new Request("https://worker.local/api/v1/archive/cleanup", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ archiveId: prepData.archiveId })
+  }), env);
+  assert.equal(cleanRes.status, 200);
+  const cleanData = await cleanRes.json();
+  assert.equal(cleanData.status, "CLEANED");
+
+  // Verify October events are purged from D1 events table
+  const checkSync = await worker.fetch(new Request("https://worker.local/api/v1/sync?cursor=0", {
+    headers: { "Authorization": `Bearer ${ownerToken}` }
+  }), env);
+  assert.equal((await checkSync.json()).count, 0);
+
+  // 5. Automated Restore Drill into D1
+  const restoreRes = await worker.fetch(new Request("https://worker.local/api/v1/archive/restore", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${ownerToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ jsonContent: prepData.jsonText })
+  }), env);
+  assert.equal(restoreRes.status, 200);
+  const restoreData = await restoreRes.json();
+  assert.equal(restoreData.restoredCount, 2);
+
+  // Verify events restored and queryable via cursor sync
+  const checkRestored = await worker.fetch(new Request("https://worker.local/api/v1/sync?cursor=0", {
+    headers: { "Authorization": `Bearer ${ownerToken}` }
+  }), env);
+  const restoredEvents = (await checkRestored.json()).events;
+  assert.equal(restoredEvents.length, 2);
+  assert.equal(restoredEvents[0].eventId, "evt-oct-1");
+  assert.equal(restoredEvents[1].eventId, "evt-oct-2");
 });
