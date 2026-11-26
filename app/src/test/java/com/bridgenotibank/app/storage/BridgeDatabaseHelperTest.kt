@@ -1,0 +1,148 @@
+package com.bridgenotibank.app.storage
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.bridgenotibank.app.mode.AppMode
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Unit tests cho BridgeDatabaseHelper dùng Robolectric để chạy SQLite trên JVM.
+ * Ticket 07 – Local SQLite Schema v1.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class BridgeDatabaseHelperTest {
+
+    private lateinit var db: BridgeDatabaseHelper
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = BridgeDatabaseHelper(context)
+        db.writableDatabase // trigger onCreate
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun `schema version phải là 1`() {
+        assertEquals(1, BridgeSchemaMigrations.CURRENT_VERSION)
+        assertEquals(1, db.readableDatabase.version)
+    }
+
+    @Test
+    fun `tất cả tables phải tồn tại`() {
+        val diagnostics = db.getSchemaDiagnostics()
+        listOf("settings", "rules", "outbox", "inbox", "cursor", "device_auth", "allowed_packages", "quiet_hours_schedule")
+            .forEach { table ->
+                assertTrue("Table '$table' phải tồn tại trong: $diagnostics", diagnostics.contains(table))
+            }
+    }
+
+    @Test
+    fun `getAllowedPackages trả empty set khi mới`() {
+        val packages = db.getAllowedPackages()
+        assertTrue("Danh sách package phải rỗng khi mới tạo DB", packages.isEmpty())
+    }
+
+    @Test
+    fun `setPackageAllowed true rồi getAllowedPackages trả package đó`() {
+        db.setPackageAllowed("com.example.bank", "Example Bank", true, nowMs = 1000L)
+        val packages = db.getAllowedPackages()
+        assertTrue("'com.example.bank' phải có trong allowed_packages", packages.contains("com.example.bank"))
+    }
+
+    @Test
+    fun `setPackageAllowed false xóa package khỏi danh sách`() {
+        db.setPackageAllowed("com.example.bank", "Example Bank", true, nowMs = 1000L)
+        db.setPackageAllowed("com.example.bank", "Example Bank", false, nowMs = 2000L)
+        val packages = db.getAllowedPackages()
+        assertFalse("'com.example.bank' phải bị xóa khỏi allowed_packages", packages.contains("com.example.bank"))
+    }
+
+    @Test
+    fun `setPackageAllowed nhiều packages không bị ghi đè lẫn nhau`() {
+        db.setPackageAllowed("com.tpbank", "TPBank", true, 1000L)
+        db.setPackageAllowed("com.vcb", "VCB", true, 1001L)
+        db.setPackageAllowed("com.bidv", "BIDV", true, 1002L)
+        val packages = db.getAllowedPackages()
+        assertEquals(3, packages.size)
+        assertTrue(packages.containsAll(listOf("com.tpbank", "com.vcb", "com.bidv")))
+    }
+
+    @Test
+    fun `loadMode trả STOPPED khi DB rỗng`() {
+        assertEquals(AppMode.STOPPED, db.loadMode())
+    }
+
+    @Test
+    fun `saveMode và loadMode đọc lại đúng giá trị`() {
+        AppMode.entries.forEach { mode ->
+            db.saveMode(mode)
+            assertEquals("loadMode phải trả '$mode'", mode, db.loadMode())
+        }
+    }
+
+    @Test
+    fun `getSetting trả defaultValue khi key chưa tồn tại`() {
+        val result = db.getSetting("non_existent_key", "DEFAULT")
+        assertEquals("DEFAULT", result)
+    }
+
+    @Test
+    fun `putSetting và getSetting hoạt động đúng`() {
+        db.putSetting("test_key", "hello_world")
+        assertEquals("hello_world", db.getSetting("test_key"))
+    }
+
+    @Test
+    fun `putSetting cùng key thực hiện REPLACE`() {
+        db.putSetting("key1", "value1")
+        db.putSetting("key1", "value2")
+        assertEquals("value2", db.getSetting("key1"))
+    }
+
+    @Test
+    fun `isTingTingEnabled trả false cho STOPPED bất kể setting`() {
+        db.setTingTingEnabled(AppMode.STOPPED, true) // ignored nếu STOPPED
+        assertFalse(db.isTingTingEnabled(AppMode.STOPPED))
+    }
+
+    @Test
+    fun `setTingTingEnabled và isTingTingEnabled hoạt động cho RECEIVER`() {
+        db.setTingTingEnabled(AppMode.RECEIVER, false)
+        assertFalse(db.isTingTingEnabled(AppMode.RECEIVER))
+        db.setTingTingEnabled(AppMode.RECEIVER, true)
+        assertTrue(db.isTingTingEnabled(AppMode.RECEIVER))
+    }
+
+    @Test
+    fun `isUseAlarmAudio mặc định false`() {
+        assertFalse(db.isUseAlarmAudio())
+    }
+
+    @Test
+    fun `setUseAlarmAudio và isUseAlarmAudio hoạt động`() {
+        db.setUseAlarmAudio(true)
+        assertTrue(db.isUseAlarmAudio())
+        db.setUseAlarmAudio(false)
+        assertFalse(db.isUseAlarmAudio())
+    }
+
+    @Test
+    fun `getSchemaDiagnostics chứa version và tên tables`() {
+        val diag = db.getSchemaDiagnostics()
+        assertTrue("Diagnostics phải chứa 'DB v1'", diag.contains("DB v1"))
+        assertTrue("Diagnostics phải chứa 'settings'", diag.contains("settings"))
+        assertTrue("Diagnostics phải chứa 'outbox'", diag.contains("outbox"))
+    }
+}

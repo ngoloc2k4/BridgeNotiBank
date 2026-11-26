@@ -1,0 +1,110 @@
+package com.bridgenotibank.app.storage
+
+object BridgeSchemaMigrations {
+    const val CURRENT_VERSION = 1
+
+    val V1_STATEMENTS: List<String> = listOf(
+        """
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            package_name TEXT NOT NULL,
+            bank_label TEXT NOT NULL,
+            regex_pattern TEXT NOT NULL,
+            memo_group INTEGER,
+            memo_enabled INTEGER NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'VND',
+            scale INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            rule_version INTEGER NOT NULL DEFAULT 1
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS idx_rules_package ON rules (package_name, enabled)",
+        """
+        CREATE TABLE IF NOT EXISTS quiet_hours_schedule (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            mode TEXT NOT NULL CHECK (mode IN ('RECEIVER', 'POS')),
+            day_of_week INTEGER NOT NULL CHECK (day_of_week BETWEEN 1 AND 7),
+            start_minute INTEGER NOT NULL CHECK (start_minute BETWEEN 0 AND 1439),
+            end_minute INTEGER NOT NULL CHECK (end_minute BETWEEN 1 AND 1440),
+            enabled INTEGER NOT NULL DEFAULT 1
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS outbox (
+            event_id TEXT PRIMARY KEY,
+            sender_id TEXT NOT NULL,
+            source_package TEXT NOT NULL,
+            bank_label TEXT NOT NULL,
+            direction TEXT NOT NULL CHECK (direction = 'credit'),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            currency TEXT NOT NULL,
+            scale INTEGER NOT NULL,
+            account_masked TEXT NOT NULL,
+            memo TEXT,
+            observed_at INTEGER NOT NULL,
+            occurred_at INTEGER,
+            rule_version INTEGER NOT NULL,
+            dedupe_key TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SENT', 'FAILED')),
+            retry_count INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at INTEGER NOT NULL DEFAULT 0,
+            server_sequence INTEGER,
+            created_at INTEGER NOT NULL,
+            sent_at INTEGER
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox (status, next_attempt_at)",
+        """
+        CREATE TABLE IF NOT EXISTS inbox (
+            recipient_id TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            server_sequence INTEGER NOT NULL,
+            sender_id TEXT NOT NULL,
+            source_package TEXT NOT NULL,
+            bank_label TEXT NOT NULL,
+            direction TEXT NOT NULL CHECK (direction = 'credit'),
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            currency TEXT NOT NULL,
+            scale INTEGER NOT NULL,
+            account_masked TEXT NOT NULL,
+            memo TEXT,
+            observed_at INTEGER NOT NULL,
+            accepted_at INTEGER NOT NULL,
+            persisted_at INTEGER NOT NULL,
+            acked_at INTEGER,
+            PRIMARY KEY (recipient_id, event_id)
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS idx_inbox_seq ON inbox (recipient_id, server_sequence DESC)",
+        """
+        CREATE TABLE IF NOT EXISTS cursor (
+            recipient_id TEXT PRIMARY KEY,
+            last_sequence INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS device_auth (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            worker_url TEXT NOT NULL DEFAULT '',
+            device_id TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'UNPAIRED',
+            credential_alias TEXT,
+            paired_at INTEGER
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS allowed_packages (
+            package_name TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL DEFAULT '',
+            added_at INTEGER NOT NULL
+        )
+        """.trimIndent()
+    )
+}
