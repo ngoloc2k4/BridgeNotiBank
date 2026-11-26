@@ -1,0 +1,79 @@
+package com.bridgenotibank.app.sender
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Unit tests cho OtpGate (Fail-Closed OTP & Auth Filter).
+ * Ticket 08 – Sender Package Allowlist & Fail-Closed OTP Gate.
+ */
+class OtpGateTest {
+
+    @Test
+    fun `rejects empty or blank notifications fail-closed`() {
+        assertTrue(OtpGate.isOtpOrAuth(""))
+        assertTrue(OtpGate.isOtpOrAuth("   "))
+        assertTrue(OtpGate.isOtpOrAuth(null))
+    }
+
+    @Test
+    fun `rejects explicit OTP messages in Vietnamese and English`() {
+        val samples = listOf(
+            "Ma OTP cua ban la 123456. Khong chia se cho bat ky ai.",
+            "Mã OTP của bạn là 654321, có hiệu lực trong 2 phút.",
+            "Your OTP is 789012 for transaction verification.",
+            "One-time password for your bank account is 445566.",
+            "Ma xac thuc: 998811. Vui long khong tiet lo ma nay.",
+            "Mã xác thực chuyển tiền là 112233.",
+            "Mã xác minh giao dịch trực tuyến: 334455.",
+            "Ma kich hoat Smart OTP la 556677."
+        )
+        for (sample in samples) {
+            assertTrue("Phải chặn tin OTP: '$sample'", OtpGate.isOtpOrAuth(sample))
+            val verdict = OtpGate.evaluate(sample)
+            assertTrue("Verdict phải là Rejected", verdict is OtpGate.Verdict.Rejected)
+        }
+    }
+
+    @Test
+    fun `rejects login alerts and new device notifications`() {
+        val samples = listOf(
+            "Canh bao dang nhap tren thiet bi moi vao luc 12:30.",
+            "Tài khoản của bạn vừa đăng nhập từ Chrome Windows.",
+            "Login detected from unknown IP address.",
+            "Yêu cầu đăng nhập từ thiết bị lạ lúc 08:45."
+        )
+        for (sample in samples) {
+            assertTrue("Phải chặn cảnh báo đăng nhập: '$sample'", OtpGate.isOtpOrAuth(sample))
+        }
+    }
+
+    @Test
+    fun `rejects password and PIN changes`() {
+        val samples = listOf(
+            "Mat khau moi cua ban da duoc thiet lap thanh cong.",
+            "Quên mật khẩu? Nhấn vào liên kết để đổi mật khẩu.",
+            "Ma PIN the ATM vua duoc thay doi thanh cong.",
+            "Khóa tài khoản do nhập sai mật khẩu quá 5 lần."
+        )
+        for (sample in samples) {
+            assertTrue("Phải chặn thay đổi mật khẩu/PIN: '$sample'", OtpGate.isOtpOrAuth(sample))
+        }
+    }
+
+    @Test
+    fun `allows legitimate credit transaction notifications`() {
+        val validCreditNotifications = listOf(
+            "TK 123456789: +1,500,000 VND vao 12:30 26/11/2026. ND: Chuyen tien an trua.",
+            "So du: +500.000d tu NGUYEN VAN A. Ref: 987654321.",
+            "Giao dich tang: +2,000,000 VND tai TPBank vao 14:00.",
+            "Tai khoan 0987654321 duoc ghi co 1000000 VND. So du moi: 5,432,100 VND.",
+            "BIDV: Quy khach duoc nhan 250,000 VND tu 1903... vao 09:15."
+        )
+        for (sample in validCreditNotifications) {
+            assertFalse("Không được chặn thông báo biến động số dư hợp lệ: '$sample'", OtpGate.isOtpOrAuth(sample))
+            val verdict = OtpGate.evaluate(sample)
+            assertTrue("Verdict phải là Allowed cho: '$sample'", verdict is OtpGate.Verdict.Allowed)
+        }
+    }
+}
