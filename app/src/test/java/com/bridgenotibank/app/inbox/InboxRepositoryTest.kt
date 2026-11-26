@@ -1,0 +1,144 @@
+package com.bridgenotibank.app.inbox
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class InboxRepositoryTest {
+
+    private lateinit var dbHelper: BridgeDatabaseHelper
+    private lateinit var repo: InboxRepository
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        dbHelper = BridgeDatabaseHelper(context)
+        repo = InboxRepository(dbHelper)
+    }
+
+    @After
+    fun tearDown() {
+        dbHelper.close()
+    }
+
+    private fun createEvent(
+        seq: Long,
+        eventId: String = "evt-$seq",
+        amount: Long = 100_000L,
+        recipient: String = "device-1",
+        memo: String? = "Thanh toan hoa don",
+        observedAt: Long = 1700000000000L
+    ) = InboxEvent(
+        recipientId = recipient,
+        eventId = eventId,
+        serverSequence = seq,
+        senderId = "sender-1",
+        sourcePackage = "com.tpbank",
+        bankLabel = "TPBank",
+        direction = "credit",
+        amountMinor = amount,
+        currency = "VND",
+        scale = 0,
+        accountMasked = "***1234",
+        memo = memo,
+        observedAt = observedAt,
+        acceptedAt = observedAt,
+        persistedAt = observedAt
+    )
+
+    @Test
+    fun `persistEvent inserts new event and returns true`() {
+        val ev = createEvent(1)
+        val inserted = repo.persistEvent(ev)
+        assertTrue(inserted)
+        assertEquals(1, repo.countEvents("device-1"))
+    }
+
+    @Test
+    fun `persistEvent ignores duplicate eventId and returns false`() {
+        val ev = createEvent(1)
+        assertTrue(repo.persistEvent(ev))
+        assertFalse("Duplicate submission must return false", repo.persistEvent(ev))
+        assertEquals(1, repo.countEvents("device-1"))
+    }
+
+    @Test
+    fun `advanceCursor and getCursor work monotonically`() {
+        assertEquals(0L, repo.getCursor("device-1"))
+        repo.advanceCursor("device-1", 5L)
+        assertEquals(5L, repo.getCursor("device-1"))
+
+        // Smaller sequence does not roll back cursor
+        repo.advanceCursor("device-1", 3L)
+        assertEquals(5L, repo.getCursor("device-1"))
+
+        repo.advanceCursor("device-1", 10L)
+        assertEquals(10L, repo.getCursor("device-1"))
+    }
+
+    @Test
+    fun `markAckSent updates acked_at timestamp`() {
+        val ev = createEvent(1)
+        repo.persistEvent(ev)
+        assertNull(repo.getEventById("device-1", "evt-1")?.ackedAt)
+
+        val ackTime = 1700000005000L
+        val ok = repo.markAckSent("device-1", "evt-1", ackTime)
+        assertTrue(ok)
+
+        val updated = repo.getEventById("device-1", "evt-1")
+        assertEquals(ackTime, updated?.ackedAt)
+    }
+
+    @Test
+    fun `getEvents returns list ordered by server_sequence DESC`() {
+        repo.persistEvent(createEvent(1))
+        repo.persistEvent(createEvent(2))
+        repo.persistEvent(createEvent(3))
+
+        val list = repo.getEvents("device-1", limit = 10)
+        assertEquals(3, list.size)
+        assertEquals(3L, list[0].serverSequence)
+        assertEquals(2L, list[1].serverSequence)
+        assertEquals(1L, list[2].serverSequence)
+    }
+
+    @Test
+    fun `getEvents with query filters correctly`() {
+        repo.persistEvent(createEvent(1, memo = "Tien cafe"))
+        repo.persistEvent(createEvent(2, memo = "Tien an trua"))
+        repo.persistEvent(createEvent(3, memo = "Mua banh my"))
+
+        val filtered = repo.getEvents("device-1", limit = 10, query = "trua")
+        assertEquals(1, filtered.size)
+        assertEquals(2L, filtered[0].serverSequence)
+    }
+
+    @Test
+    fun `pruneToHistoryLimit strictly bounds history to 50 items while keeping latest`() {
+        // Insert 65 events
+        for (i in 1..65) {
+            repo.persistEvent(createEvent(i.toLong(), eventId = "ev-$i"))
+        }
+        assertEquals(65, repo.countEvents("device-1"))
+
+        val pruned = repo.pruneToHistoryLimit("device-1", maxEntries = 50)
+        assertEquals(15, pruned)
+        assertEquals(50, repo.countEvents("device-1"))
+
+        // Verify remaining events are 16..65 (the latest 50)
+        val remaining = repo.getEvents("device-1", limit = 100)
+        assertEquals(50, remaining.size)
+        assertEquals(65L, remaining.first().serverSequence)
+        assertEquals(16L, remaining.last().serverSequence)
+    }
+}

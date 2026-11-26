@@ -22,6 +22,7 @@ class BridgeDatabaseHelper(context: Context) :
         private const val KEY_ACTIVE_MODE = "active_mode"
         private const val KEY_USE_ALARM = "tingting_use_alarm"
         private const val KEY_SENDER_TTS = "sender_tts_enabled"
+        private const val KEY_RECEIVER_TTS = "receiver_tts_enabled"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -81,6 +82,12 @@ class BridgeDatabaseHelper(context: Context) :
 
     fun setSenderTtsEnabled(enabled: Boolean) {
         putSetting(KEY_SENDER_TTS, enabled.toString())
+    }
+
+    fun isReceiverTtsEnabled(): Boolean = getSetting(KEY_RECEIVER_TTS, "false") == "true"
+
+    fun setReceiverTtsEnabled(enabled: Boolean) {
+        putSetting(KEY_RECEIVER_TTS, enabled.toString())
     }
 
     @Synchronized

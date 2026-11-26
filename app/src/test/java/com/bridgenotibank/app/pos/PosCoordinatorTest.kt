@@ -1,0 +1,156 @@
+package com.bridgenotibank.app.pos
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.bridgenotibank.app.audio.TingTingAudioPlayer
+import com.bridgenotibank.app.inbox.InboxEvent
+import com.bridgenotibank.app.inbox.InboxRepository
+import com.bridgenotibank.app.mode.AppMode
+import com.bridgenotibank.app.receiver.QuietHoursInterval
+import com.bridgenotibank.app.receiver.QuietHoursScheduler
+import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Calendar
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class PosCoordinatorTest {
+
+    private lateinit var dbHelper: BridgeDatabaseHelper
+    private lateinit var inboxRepo: InboxRepository
+    private lateinit var quietHours: QuietHoursScheduler
+    private lateinit var audioPlayer: TingTingAudioPlayer
+    private lateinit var coordinator: PosCoordinator
+
+    private var fallbackNotifiedCount = 0
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        dbHelper = BridgeDatabaseHelper(context)
+        dbHelper.setTingTingEnabled(AppMode.POS, true)
+        inboxRepo = InboxRepository(dbHelper)
+        quietHours = QuietHoursScheduler(dbHelper)
+        audioPlayer = TingTingAudioPlayer()
+        fallbackNotifiedCount = 0
+
+        coordinator = PosCoordinator(
+            inboxRepo = inboxRepo,
+            quietHoursScheduler = quietHours,
+            dbHelper = dbHelper,
+            audioPlayer = audioPlayer,
+            overlayController = null, // Test fallback notification mode
+            notificationFallback = { fallbackNotifiedCount++ }
+        )
+    }
+
+    @After
+    fun tearDown() {
+        dbHelper.close()
+    }
+
+    private fun makeEvent(
+        seq: Long,
+        eventId: String = "pos-evt-$seq",
+        observedAt: Long = 1700000000000L
+    ) = InboxEvent(
+        recipientId = "pos-term-1",
+        eventId = eventId,
+        serverSequence = seq,
+        senderId = "sender-phone",
+        sourcePackage = "com.tpbank",
+        bankLabel = "TPBank",
+        direction = "credit",
+        amountMinor = 120_000L,
+        currency = "VND",
+        scale = 0,
+        accountMasked = "***5678",
+        memo = "Ban banh mi",
+        observedAt = observedAt,
+        acceptedAt = observedAt,
+        persistedAt = observedAt
+    )
+
+    @Test
+    fun `fresh event alerts with audio, advances cursor, and invokes fallback notification`() {
+        val now = 1700000005000L
+        val ev = makeEvent(1, observedAt = 1700000000000L)
+
+        val result = coordinator.processEvent(ev, nowMs = now)
+        assertTrue(result is PosEventResult.Alerted)
+        val alerted = result as PosEventResult.Alerted
+        assertTrue(alerted.audioPlayed)
+        assertEquals(1, fallbackNotifiedCount)
+        assertEquals(1, inboxRepo.countEvents("pos-term-1"))
+        assertEquals(1L, inboxRepo.getCursor("pos-term-1"))
+    }
+
+    @Test
+    fun `burst of 70 events strictly bounds inbox history to latest 50 entries`() {
+        val baseTime = 1700000000000L
+        for (i in 1..70) {
+            val ev = makeEvent(i.toLong(), observedAt = baseTime + i * 1000L)
+            coordinator.processEvent(ev, nowMs = baseTime + i * 1000L + 100L)
+        }
+
+        // Bounded to 50 items strictly for low-RAM stability (Ticket 15)
+        assertEquals(50, inboxRepo.countEvents("pos-term-1"))
+        assertEquals("Cursor must track latest sequence without rollback", 70L, inboxRepo.getCursor("pos-term-1"))
+
+        val events = inboxRepo.getEvents("pos-term-1", limit = 100)
+        assertEquals(50, events.size)
+        assertEquals(70L, events.first().serverSequence)
+        assertEquals(21L, events.last().serverSequence)
+    }
+
+    @Test
+    fun `late event older than 5 minutes is silenced but persisted`() {
+        val observed = 1700000000000L
+        val now = observed + (6 * 60 * 1000L) // 6 minutes late
+        val ev = makeEvent(101, observedAt = observed)
+
+        val result = coordinator.processEvent(ev, nowMs = now)
+        assertTrue(result is PosEventResult.Silenced)
+        val silenced = result as PosEventResult.Silenced
+        assertEquals(PosSilenceReason.LATE_EVENT, silenced.reason)
+
+        assertEquals("No alert for late event", 0, fallbackNotifiedCount)
+        assertEquals(1, inboxRepo.countEvents("pos-term-1"))
+        assertEquals(101L, inboxRepo.getCursor("pos-term-1"))
+    }
+
+    @Test
+    fun `quiet hours silences pos alerts while persisting event`() {
+        quietHours.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.POS,
+                dayOfWeek = Calendar.WEDNESDAY,
+                startMinute = 0,
+                endMinute = 1440,
+                enabled = true
+            )
+        )
+
+        // 2026-11-25 is Wednesday
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 25, 10, 0, 0)
+        }
+        val wednesdayTime = cal.timeInMillis
+        val ev = makeEvent(201, observedAt = wednesdayTime)
+
+        val result = coordinator.processEvent(ev, nowMs = wednesdayTime + 1000L)
+        assertTrue(result is PosEventResult.Silenced)
+        val silenced = result as PosEventResult.Silenced
+        assertEquals(PosSilenceReason.QUIET_HOURS, silenced.reason)
+
+        assertEquals(0, fallbackNotifiedCount)
+        assertEquals(1, inboxRepo.countEvents("pos-term-1"))
+        assertEquals(201L, inboxRepo.getCursor("pos-term-1"))
+    }
+}
