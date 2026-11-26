@@ -1,0 +1,19 @@
+name = "bridgenotibank-worker"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bridgenotibank"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Required Secrets (set via `wrangler secret put <KEY>`):
+# - OWNER_ADMIN_SECRET: Master bootstrap secret configured by the owner during setup
+# - FCM_ACCESS_TOKEN: Google OAuth2 access token for Firebase Cloud Messaging HTTP v1
+#
+# Optional Vars:
+# - FCM_PROJECT_ID: Firebase project ID
+
+[vars]
+ENVIRONMENT = "production"

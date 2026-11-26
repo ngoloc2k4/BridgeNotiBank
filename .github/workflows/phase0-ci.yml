@@ -14,11 +14,8 @@ permissions:
 
 jobs:
   worker-tests:
-    name: Phase 0 Cloudflare Worker Tests
+    name: Cloudflare Worker Tests (Phase 0 & Production)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend/phase0-worker
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,7 +25,14 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Run Worker syntax check and TDD unit tests
+      - name: Run Phase 0 Worker tests
+        working-directory: backend/phase0-worker
+        run: |
+          npm run check
+          npm test
+
+      - name: Run Production Worker tests (Phase 3)
+        working-directory: backend/worker
         run: |
           npm run check
           npm test

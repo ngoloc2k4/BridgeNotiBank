@@ -1,0 +1,631 @@
+/**
+ * BridgeNotiBank — Production Cloudflare Worker Backend (v1.0).
+ *
+ * Implements Phase 3 architecture (Tickets 11, 12, 13):
+ * - Health check & diagnostic status
+ * - Single-Owner Bootstrap via OWNER_ADMIN_SECRET (no TOFU)
+ * - 10-minute One-Time Pairing Code, Pending Request, Approval & Revoke
+ * - Idempotent Credit Event Ingestion with Monotonic serverSequence & FCM Dispatch
+ * - Cursor-based Sync replay & Per-device Acknowledgement (Device-ACK)
+ */
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const now = typeof env.now === "function" ? env.now : () => Date.now();
+
+    // 1. Health check (Public)
+    if (request.method === "GET" && url.pathname === "/health") {
+      return jsonResponse({ status: "healthy", timestamp: now() }, 200);
+    }
+
+    // 2. Owner Bootstrap (Protected by OWNER_ADMIN_SECRET)
+    if (request.method === "POST" && url.pathname === "/api/v1/owner/bootstrap") {
+      return handleOwnerBootstrap(request, env, now);
+    }
+
+    // 3. Pairing Request submission (Public, requires valid 6-digit code)
+    if (request.method === "POST" && url.pathname === "/api/v1/pairing/request") {
+      return handlePairingRequest(request, env, now);
+    }
+
+    // 4. Pairing Poll for issued credential (Public, one-time retrieval)
+    if (request.method === "GET" && url.pathname === "/api/v1/pairing/poll") {
+      return handlePairingPoll(url, env, now);
+    }
+
+    // Authenticated endpoints below:
+    const auth = await authenticateRequest(request, env, now);
+    if (!auth) {
+      return jsonResponse({ error: "Unauthorized" }, 401);
+    }
+
+    // 5. Pairing Code Generation (Owner only)
+    if (request.method === "POST" && url.pathname === "/api/v1/pairing/generate") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handlePairingGenerate(request, env, auth, now);
+    }
+
+    // 6. List Pending Pairing Requests (Owner only)
+    if (request.method === "GET" && url.pathname === "/api/v1/pairing/pending") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handlePairingPending(env, now);
+    }
+
+    // 7. Approve Pairing Request (Owner only)
+    if (request.method === "POST" && url.pathname === "/api/v1/pairing/approve") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handlePairingApprove(request, env, auth, now);
+    }
+
+    // 8. Device Management: List & Revoke (Owner only)
+    if (request.method === "GET" && url.pathname === "/api/v1/devices") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleListDevices(env);
+    }
+    if (request.method === "POST" && url.pathname === "/api/v1/devices/revoke") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleRevokeDevice(request, env, now);
+    }
+
+    // 9. Ingest Transaction Event (Owner/Sender only)
+    if (request.method === "POST" && url.pathname === "/api/v1/events") {
+      if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
+      return handleIngestEvent(request, env, auth, now);
+    }
+
+    // 10. Cursor Sync (Owner, Receiver, POS)
+    if (request.method === "GET" && url.pathname === "/api/v1/sync") {
+      return handleCursorSync(url, env, auth, now);
+    }
+
+    // 11. Per-Device ACK Telemetry (Receiver, POS, Owner)
+    if (request.method === "POST" && url.pathname === "/api/v1/ack") {
+      return handleDeviceAck(request, env, auth, now);
+    }
+
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
+};
+
+// ============================================================================
+// Authentication & Credential Helpers
+// ============================================================================
+
+async function authenticateRequest(request, env, now) {
+  const authHeader = request.headers.get("Authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+
+  const credentialHash = await sha256Hex(token);
+  const nowMs = now();
+
+  // 1. Check owner_devices
+  const owner = await env.DB.prepare(
+    "SELECT device_id, name, revoked_at FROM owner_devices WHERE credential_hash = ? AND revoked_at IS NULL"
+  ).bind(credentialHash).first();
+
+  if (owner) {
+    await env.DB.prepare("UPDATE owner_devices SET last_seen_at = ? WHERE device_id = ?")
+      .bind(nowMs, owner.device_id).run();
+    return { role: "OWNER", deviceId: owner.device_id, name: owner.name };
+  }
+
+  // 2. Check paired_devices (Receiver & POS)
+  const device = await env.DB.prepare(
+    "SELECT device_id, name, role, revoked_at FROM paired_devices WHERE credential_hash = ? AND revoked_at IS NULL"
+  ).bind(credentialHash).first();
+
+  if (device) {
+    await env.DB.prepare("UPDATE paired_devices SET last_seen_at = ? WHERE device_id = ?")
+      .bind(nowMs, device.device_id).run();
+    return { role: device.role, deviceId: device.device_id, name: device.name };
+  }
+
+  return null;
+}
+
+// ============================================================================
+// Handler Implementations
+// ============================================================================
+
+/** Ticket 11: Owner Bootstrap via OWNER_ADMIN_SECRET */
+async function handleOwnerBootstrap(request, env, now) {
+  const secretHeader = request.headers.get("X-Owner-Secret") || "";
+  const authHeader = request.headers.get("Authorization") || "";
+  const bearerSecret = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const candidateSecret = secretHeader || bearerSecret;
+
+  const expectedSecret = env.OWNER_ADMIN_SECRET;
+  if (!expectedSecret || candidateSecret !== expectedSecret) {
+    return jsonResponse({ error: "Invalid or missing OWNER_ADMIN_SECRET" }, 401);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const deviceId = (body.deviceId || "").trim();
+  const name = (body.name || "Primary Sender").trim();
+  if (!deviceId) {
+    return jsonResponse({ error: "deviceId is required" }, 400);
+  }
+
+  const nowMs = now();
+  const ownerToken = generateSecureToken();
+  const credentialHash = await sha256Hex(ownerToken);
+
+  await env.DB.prepare(
+    `INSERT INTO owner_devices (device_id, name, credential_hash, created_at, last_seen_at, revoked_at)
+     VALUES (?, ?, ?, ?, ?, NULL)
+     ON CONFLICT(device_id) DO UPDATE SET
+       name = excluded.name,
+       credential_hash = excluded.credential_hash,
+       last_seen_at = excluded.last_seen_at,
+       revoked_at = NULL`
+  ).bind(deviceId, name, credentialHash, nowMs, nowMs).run();
+
+  return jsonResponse({
+    success: true,
+    ownerToken,
+    deviceId,
+    role: "OWNER"
+  }, 200);
+}
+
+/** Ticket 12: Generate 10-minute One-Time Pairing Code */
+async function handlePairingGenerate(request, env, auth, now) {
+  const nowMs = now();
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = nowMs + 10 * 60 * 1000; // 10 minutes TTL
+
+  await env.DB.prepare(
+    `INSERT INTO pairing_codes (code, created_by, created_at, expires_at, status)
+     VALUES (?, ?, ?, ?, 'PENDING')`
+  ).bind(code, auth.deviceId, nowMs, expiresAt).run();
+
+  return jsonResponse({
+    success: true,
+    code,
+    expiresAt
+  }, 201);
+}
+
+/** Ticket 12: Device submits Pairing Request */
+async function handlePairingRequest(request, env, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const code = (body.code || "").trim();
+  const deviceId = (body.deviceId || "").trim();
+  const name = (body.name || "Device").trim();
+  const role = (body.role || "").toUpperCase().trim();
+
+  if (!code || !deviceId || (role !== "RECEIVER" && role !== "POS")) {
+    return jsonResponse({ error: "code, deviceId, and valid role (RECEIVER/POS) are required" }, 400);
+  }
+
+  const nowMs = now();
+  const existing = await env.DB.prepare(
+    "SELECT code, expires_at, status FROM pairing_codes WHERE code = ?"
+  ).bind(code).first();
+
+  if (!existing || existing.status !== "PENDING" || existing.expires_at <= nowMs) {
+    return jsonResponse({ error: "Pairing code is invalid, expired, or already used" }, 400);
+  }
+
+  await env.DB.prepare(
+    `UPDATE pairing_codes
+     SET status = 'REQUESTED',
+         requested_device_id = ?,
+         requested_name = ?,
+         requested_role = ?,
+         requested_at = ?
+     WHERE code = ?`
+  ).bind(deviceId, name, role, nowMs, code).run();
+
+  return jsonResponse({
+    success: true,
+    status: "REQUESTED"
+  }, 200);
+}
+
+/** Ticket 12: List Pending Pairing Requests for Owner */
+async function handlePairingPending(env, now) {
+  const nowMs = now();
+  const rows = await env.DB.prepare(
+    `SELECT code, requested_device_id, requested_name, requested_role, requested_at, expires_at
+     FROM pairing_codes
+     WHERE status = 'REQUESTED' AND expires_at > ?
+     ORDER BY requested_at ASC`
+  ).bind(nowMs).all();
+
+  const pending = (rows.results || []).map(r => ({
+    code: r.code,
+    deviceId: r.requested_device_id,
+    name: r.requested_name,
+    role: r.requested_role,
+    requestedAt: r.requested_at,
+    expiresAt: r.expires_at
+  }));
+
+  return jsonResponse({ pending }, 200);
+}
+
+/** Ticket 12: Owner Approves Pairing Request */
+async function handlePairingApprove(request, env, auth, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const code = (body.code || "").trim();
+  const deviceId = (body.deviceId || "").trim();
+  const nowMs = now();
+
+  const req = await env.DB.prepare(
+    `SELECT code, requested_device_id, requested_name, requested_role, expires_at, status
+     FROM pairing_codes
+     WHERE code = ? AND requested_device_id = ? AND status = 'REQUESTED' AND expires_at > ?`
+  ).bind(code, deviceId, nowMs).first();
+
+  if (!req) {
+    return jsonResponse({ error: "Matching pending pairing request not found or expired" }, 400);
+  }
+
+  const deviceToken = generateSecureToken();
+  const credentialHash = await sha256Hex(deviceToken);
+
+  // Register in paired_devices
+  await env.DB.prepare(
+    `INSERT INTO paired_devices (device_id, name, role, credential_hash, paired_at, last_seen_at, revoked_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL)
+     ON CONFLICT(device_id) DO UPDATE SET
+       name = excluded.name,
+       role = excluded.role,
+       credential_hash = excluded.credential_hash,
+       paired_at = excluded.paired_at,
+       last_seen_at = excluded.last_seen_at,
+       revoked_at = NULL`
+  ).bind(deviceId, req.requested_name, req.requested_role, credentialHash, nowMs, nowMs).run();
+
+  // Mark pairing code as APPROVED and store one-time token for device poll
+  await env.DB.prepare(
+    `UPDATE pairing_codes
+     SET status = 'APPROVED',
+         issued_credential_hash = ?,
+         one_time_token = ?,
+         approved_at = ?
+     WHERE code = ?`
+  ).bind(credentialHash, deviceToken, nowMs, code).run();
+
+  return jsonResponse({
+    success: true,
+    deviceId,
+    role: req.requested_role
+  }, 200);
+}
+
+/** Ticket 12: Device Polls for Issued Credential */
+async function handlePairingPoll(url, env, now) {
+  const code = (url.searchParams.get("code") || "").trim();
+  const deviceId = (url.searchParams.get("deviceId") || "").trim();
+  if (!code || !deviceId) {
+    return jsonResponse({ error: "code and deviceId query parameters are required" }, 400);
+  }
+
+  const nowMs = now();
+  const row = await env.DB.prepare(
+    "SELECT status, requested_role, one_time_token, expires_at FROM pairing_codes WHERE code = ? AND requested_device_id = ?"
+  ).bind(code, deviceId).first();
+
+  if (!row || row.expires_at <= nowMs) {
+    return jsonResponse({ status: "EXPIRED_OR_NOT_FOUND" }, 404);
+  }
+
+  if (row.status === "REQUESTED") {
+    return jsonResponse({ status: "PENDING" }, 200);
+  }
+
+  if (row.status === "APPROVED" && row.one_time_token) {
+    const token = row.one_time_token;
+    // Consume one-time token immediately so it cannot be read again
+    await env.DB.prepare(
+      "UPDATE pairing_codes SET status = 'USED', one_time_token = NULL WHERE code = ?"
+    ).bind(code).run();
+
+    return jsonResponse({
+      status: "APPROVED",
+      deviceToken: token,
+      role: row.requested_role
+    }, 200);
+  }
+
+  return jsonResponse({ status: row.status }, 200);
+}
+
+/** Ticket 12: List Paired Devices */
+async function handleListDevices(env) {
+  const rows = await env.DB.prepare(
+    `SELECT device_id, name, role, paired_at, last_seen_at, last_sync_seq, revoked_at
+     FROM paired_devices
+     ORDER BY paired_at DESC`
+  ).all();
+
+  return jsonResponse({ devices: rows.results || [] }, 200);
+}
+
+/** Ticket 12: Revoke Paired Device */
+async function handleRevokeDevice(request, env, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const deviceId = (body.deviceId || "").trim();
+  if (!deviceId) return jsonResponse({ error: "deviceId is required" }, 400);
+
+  const nowMs = now();
+  await env.DB.prepare(
+    "UPDATE paired_devices SET revoked_at = ? WHERE device_id = ?"
+  ).bind(nowMs, deviceId).run();
+
+  return jsonResponse({ success: true, revokedDeviceId: deviceId }, 200);
+}
+
+/** Ticket 13: Idempotent Event Ingestion */
+async function handleIngestEvent(request, env, auth, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const eventId = (body.eventId || "").trim();
+  const sourcePackage = (body.sourcePackage || "").trim();
+  const bankLabel = (body.bankLabel || "").trim();
+  const direction = (body.direction || "").trim();
+  const amountMinor = Number(body.amountMinor);
+  const currency = (body.currency || "VND").trim();
+  const scale = Number(body.scale ?? 0);
+  const accountMasked = (body.accountMasked || "").trim();
+  const memo = body.memo ? String(body.memo).trim() : null;
+  const observedAt = Number(body.observedAt);
+  const occurredAt = body.occurredAt ? Number(body.occurredAt) : null;
+
+  // Strict Draft v1 validation: credit only, positive integer amountMinor
+  if (!eventId || !sourcePackage || !bankLabel || direction !== "credit" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
+    return jsonResponse({ error: "Invalid event: direction must be credit and amountMinor > 0" }, 400);
+  }
+
+  // Idempotency check: if event_id already accepted, return existing sequence without error
+  const existing = await env.DB.prepare(
+    "SELECT server_sequence, accepted_at FROM events WHERE event_id = ?"
+  ).bind(eventId).first();
+
+  if (existing) {
+    return jsonResponse({
+      success: true,
+      eventId,
+      serverSequence: existing.server_sequence,
+      acceptedAt: existing.accepted_at,
+      duplicate: true
+    }, 200);
+  }
+
+  const nowMs = now();
+
+  // Monotonic gap-free server_sequence allocation
+  const watermarkRow = await env.DB.prepare(
+    "SELECT last_sequence FROM sequence_watermark WHERE name = 'events'"
+  ).first();
+
+  const nextSeq = (watermarkRow ? Number(watermarkRow.last_sequence) : 0) + 1;
+
+  await env.DB.batch([
+    env.DB.prepare("UPDATE sequence_watermark SET last_sequence = ?, updated_at = ? WHERE name = 'events'")
+      .bind(nextSeq, nowMs),
+    env.DB.prepare(
+      `INSERT INTO events (
+         event_id, sender_id, server_sequence, source_package, bank_label,
+         direction, amount_minor, currency, scale, account_masked, memo,
+         observed_at, occurred_at, accepted_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      eventId, auth.deviceId, nextSeq, sourcePackage, bankLabel,
+      direction, amountMinor, currency, scale, accountMasked, memo,
+      observedAt || nowMs, occurredAt, nowMs
+    )
+  ]);
+
+  // Async FCM dispatch stub (will dispatch to active paired devices)
+  await dispatchFcmPush(env, {
+    eventId,
+    bankLabel,
+    amountMinor,
+    currency,
+    serverSequence: nextSeq
+  });
+
+  return jsonResponse({
+    success: true,
+    eventId,
+    serverSequence: nextSeq,
+    acceptedAt: nowMs,
+    duplicate: false
+  }, 201);
+}
+
+/** Ticket 13: Cursor Sync Replay */
+async function handleCursorSync(url, env, auth, now) {
+  const cursor = Number(url.searchParams.get("cursor") || "0");
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || "50"), 1), 100);
+
+  const rows = await env.DB.prepare(
+    `SELECT event_id, sender_id, server_sequence, source_package, bank_label,
+            direction, amount_minor, currency, scale, account_masked, memo,
+            observed_at, occurred_at, accepted_at
+     FROM events
+     WHERE server_sequence > ?
+     ORDER BY server_sequence ASC
+     LIMIT ?`
+  ).bind(cursor, limit).all();
+
+  const events = (rows.results || []).map(r => ({
+    eventId: r.event_id,
+    senderId: r.sender_id,
+    serverSequence: r.server_sequence,
+    sourcePackage: r.source_package,
+    bankLabel: r.bank_label,
+    direction: r.direction,
+    amountMinor: r.amount_minor,
+    currency: r.currency,
+    scale: r.scale,
+    accountMasked: r.account_masked,
+    memo: r.memo,
+    observedAt: r.observed_at,
+    occurredAt: r.occurred_at,
+    acceptedAt: r.accepted_at
+  }));
+
+  const lastSeq = events.length > 0 ? events[events.length - 1].serverSequence : cursor;
+
+  // Update caller device last_seen_at and last_sync_seq
+  if (auth.role !== "OWNER") {
+    await env.DB.prepare(
+      "UPDATE paired_devices SET last_seen_at = ?, last_sync_seq = MAX(last_sync_seq, ?) WHERE device_id = ?"
+    ).bind(now(), lastSeq, auth.deviceId).run();
+  }
+
+  return jsonResponse({
+    success: true,
+    cursor: lastSeq,
+    count: events.length,
+    events
+  }, 200);
+}
+
+/** Ticket 13: Per-Device ACK Telemetry */
+async function handleDeviceAck(request, env, auth, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const acks = Array.isArray(body) ? body : [body];
+  const nowMs = now();
+
+  const statements = [];
+  for (const ack of acks) {
+    if (!ack.eventId) continue;
+    statements.push(
+      env.DB.prepare(
+        `INSERT OR REPLACE INTO device_acks (
+           device_id, event_id, server_sequence, fcm_received_at,
+           db_persisted_at, popup_shown_at, ack_sent_at, recorded_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        auth.deviceId,
+        ack.eventId,
+        Number(ack.serverSequence || 0),
+        ack.fcmReceivedAt ? Number(ack.fcmReceivedAt) : null,
+        ack.dbPersistedAt ? Number(ack.dbPersistedAt) : null,
+        ack.popupShownAt ? Number(ack.popupShownAt) : null,
+        ack.ackSentAt ? Number(ack.ackSentAt) : null,
+        nowMs
+      )
+    );
+  }
+
+  if (statements.length > 0) {
+    await env.DB.batch(statements);
+  }
+
+  return jsonResponse({ success: true, ackedCount: statements.length }, 200);
+}
+
+// ============================================================================
+// Internal Utilities & FCM Dispatch
+// ============================================================================
+
+async function dispatchFcmPush(env, event) {
+  // Query paired devices with registered fcm_token
+  const devices = await env.DB.prepare(
+    "SELECT device_id, fcm_token FROM paired_devices WHERE revoked_at IS NULL AND fcm_token IS NOT NULL"
+  ).all();
+
+  const tokens = (devices.results || []).map(d => d.fcm_token).filter(Boolean);
+  if (tokens.length === 0 || !env.FCM_ACCESS_TOKEN) {
+    return;
+  }
+
+  // FCM v1 HTTP dispatch stub (wrapped in runCatching to not block event acceptance)
+  for (const token of tokens) {
+    try {
+      await fetch(
+        `https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID || "bridgenotibank"}/messages:send`,
+        {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${env.FCM_ACCESS_TOKEN}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              data: {
+                eventId: event.eventId,
+                bankLabel: event.bankLabel,
+                amountMinor: String(event.amountMinor),
+                currency: event.currency,
+                serverSequence: String(event.serverSequence)
+              },
+              android: { priority: "high" }
+            }
+          })
+        }
+      );
+    } catch {
+      // Ignore background push failure; device will recover via Cursor sync
+    }
+  }
+}
+
+function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+function generateSecureToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256Hex(str) {
+  const buf = new TextEncoder().encode(str);
+  const hash = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
