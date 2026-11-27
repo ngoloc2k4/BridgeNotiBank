@@ -148,14 +148,35 @@ class BridgeDatabaseHelperTest {
 
     @Test
     fun `insertRawNotification và getRawNotifications hoạt động đúng`() {
-        db.insertRawNotification("com.example.bank", "Title 1", "Content 1 - SD 50,000VND", 1000L)
-        db.insertRawNotification("com.example.bank", "Title 2", "Content 2 - SD 100,000VND", 2000L)
-        db.insertRawNotification("com.other.bank", "Title 3", "Content 3", 3000L)
+        db.insertRawNotification(
+            packageName = "com.example.bank",
+            bankLabel = "Example Bank",
+            title = "Title 1",
+            text = "Content 1 - SD 50,000VND",
+            bigText = "",
+            postTime = 1000L
+        )
+        db.insertRawNotification(
+            packageName = "com.example.bank",
+            bankLabel = "Example Bank",
+            title = "Title 2",
+            text = "Content 2 - SD 100,000VND",
+            bigText = "",
+            postTime = 2000L
+        )
+        db.insertRawNotification(
+            packageName = "com.other.bank",
+            bankLabel = "Other Bank",
+            title = "Title 3",
+            text = "Content 3",
+            bigText = "",
+            postTime = 3000L
+        )
 
         val bankNotifs = db.getRawNotifications("com.example.bank", limit = 10)
         assertEquals(2, bankNotifs.size)
-        assertEquals("Content 2 - SD 100,000VND", bankNotifs[0].content)
-        assertEquals("Content 1 - SD 50,000VND", bankNotifs[1].content)
+        assertEquals("Content 2 - SD 100,000VND", bankNotifs[0].text)
+        assertEquals("Content 1 - SD 50,000VND", bankNotifs[1].text)
 
         val allNotifs = db.getRawNotifications(packageName = null, limit = 10)
         assertEquals(3, allNotifs.size)
@@ -165,21 +186,20 @@ class BridgeDatabaseHelperTest {
     fun `custom regex CRUD hoạt động đúng`() {
         assertNull(db.getCustomRegex("com.example.bank"))
 
-        db.saveCustomRegex(
+        val config = CustomAppRegexConfig(
             packageName = "com.example.bank",
             amountRegex = "\\+([0-9,]+)d",
             memoRegex = "ND: (.*)",
             txIdRegex = "GD: ([A-Z0-9]+)",
-            sampleText = "Test sample notification",
-            nowMs = 5000L
+            updatedAt = 5000L
         )
+        db.saveCustomRegex(config)
 
-        val config = db.getCustomRegex("com.example.bank")
-        assertNotNull(config)
-        assertEquals("\\+([0-9,]+)d", config?.amountRegex)
-        assertEquals("ND: (.*)", config?.memoRegex)
-        assertEquals("GD: ([A-Z0-9]+)", config?.txIdRegex)
-        assertEquals("Test sample notification", config?.sampleText)
+        val loaded = db.getCustomRegex("com.example.bank")
+        assertNotNull(loaded)
+        assertEquals("\\+([0-9,]+)d", loaded?.amountRegex)
+        assertEquals("ND: (.*)", loaded?.memoRegex)
+        assertEquals("GD: ([A-Z0-9]+)", loaded?.txIdRegex)
 
         db.deleteCustomRegex("com.example.bank")
         assertNull(db.getCustomRegex("com.example.bank"))
