@@ -23,7 +23,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-bold"
-                android:text="⚙️ Cấu Hình Regex: Vietcombank"
+                android:text="⚙️ Cấu Hình Regex (JSON): Vietcombank"
                 android:textColor="#38BDF8"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -33,8 +33,8 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:background="@drawable/bg_btn_secondary"
-                android:minWidth="0dp"
                 android:minHeight="0dp"
+                android:minWidth="0dp"
                 android:padding="0dp"
                 android:text="✕"
                 android:textColor="@color/color_text_secondary"
@@ -46,84 +46,67 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Gói ứng dụng: com.VCB • Tùy biến regex bóc tách giao dịch"
+            android:text="Gói: com.VCB • Dán trực tiếp mã JSON do Gemini / AI tạo ra"
             android:textColor="#94A3B8"
             android:textSize="11sp" />
 
-        <TextView
+        <!-- Quick Action Row for JSON -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_badge_neutral"
-            android:padding="8dp"
-            android:text="💡 Mẹo: Nhấn nút 'Prompt AI' ở màn hình trước để sao chép prompt gửi cho Gemini / ChatGPT tạo regex chuẩn nhất, sau đó dán vào đây."
-            android:textColor="#E2E8F0"
-            android:textSize="11sp" />
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
 
-        <!-- 1. Amount Regex -->
+            <Button
+                android:id="@+id/btnRegexPasteJson"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1.3"
+                android:background="@drawable/bg_btn_primary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="📋 Dán JSON Từ Clipboard"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnRegexCopySampleJson"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="0.9"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="📑 Mẫu JSON"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Monospace JSON Editor -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="1. Regex Trích Xuất Số Tiền (Amount Regex):"
-            android:textColor="#10B981"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/edtRegexAmount"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/bg_input_field"
-            android:fontFamily="monospace"
-            android:hint="[+]?\\s*([0-9]{1,3}(?:[.,][0-9]{3})+)..."
-            android:padding="10dp"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#64748B"
-            android:textSize="12sp" />
-
-        <!-- 2. Memo Regex -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="2. Regex Trích Xuất Nội Dung / Lời Nhắn (Memo Regex):"
-            android:textColor="#38BDF8"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/edtRegexMemo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/bg_input_field"
-            android:fontFamily="monospace"
-            android:hint="\\b(?:ND|Noidung|Nội dung)[:\\s]+([^.,\\n|]+)"
-            android:padding="10dp"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#64748B"
-            android:textSize="12sp" />
-
-        <!-- 3. TxId Regex -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="3. Regex Trích Xuất Mã Giao Dịch (TxId Regex):"
+            android:text="📦 Nội Dung Cấu Hình JSON:"
             android:textColor="#F59E0B"
             android:textSize="12sp"
             android:textStyle="bold" />
 
         <EditText
-            android:id="@+id/edtRegexTxId"
+            android:id="@+id/edtRegexJson"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="140dp"
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_input_field"
             android:fontFamily="monospace"
-            android:hint="(?:Ma GD|Mã GD|GD|FT)[:\\s#]*([A-Za-z0-9]{6,24})"
+            android:gravity="top|start"
+            android:hint="{\n  &quot;amountRegex&quot;: &quot;...&quot;,\n  &quot;memoRegex&quot;: &quot;...&quot;,\n  &quot;txIdRegex&quot;: &quot;...&quot;\n}"
             android:padding="10dp"
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
@@ -139,7 +122,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="⚡ Thử Nghiệm Trực Tiếp Trên Thông Báo Thật:"
+            android:text="⚡ Thử Nghiệm Bóc Tách Trực Tiếp Bằng JSON Này:"
             android:textColor="#FFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -147,7 +130,7 @@
         <EditText
             android:id="@+id/edtRegexTestSample"
             android:layout_width="match_parent"
-            android:layout_height="70dp"
+            android:layout_height="65dp"
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_input_field"
             android:gravity="top|start"
@@ -164,7 +147,7 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_btn_secondary"
             android:minHeight="0dp"
-            android:text="⚡ Thử Bóc Tách (Test Regex)"
+            android:text="⚡ Thử Bóc Tách (Test JSON)"
             android:textAllCaps="false"
             android:textColor="#38BDF8"
             android:textSize="11sp"
@@ -177,7 +160,7 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_card_surface"
             android:padding="8dp"
-            android:text="Kết quả kiểm tra: Chưa chạy thử"
+            android:text="Kết quả: Chưa chạy thử nghiệm"
             android:textColor="#94A3B8"
             android:textSize="11sp" />
 
@@ -210,7 +193,7 @@
                 android:layout_weight="1.4"
                 android:background="@drawable/bg_btn_primary"
                 android:minHeight="0dp"
-                android:text="💾 Lưu Cấu Hình"
+                android:text="💾 Lưu Cấu Hình JSON"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"

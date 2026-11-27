@@ -187,13 +187,28 @@
             android:id="@+id/btnMessengerCollapseToBubble"
             android:layout_width="0dp"
             android:layout_height="38dp"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_primary"
             android:minHeight="0dp"
-            android:text="💬 Thu Về Bong Bóng"
+            android:text="💬 Thu Nhỏ"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnMessengerCloseAll"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="0.8"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
+            android:text="🛑 Tắt Nổi"
+            android:textAllCaps="false"
+            android:textColor="#EF4444"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>

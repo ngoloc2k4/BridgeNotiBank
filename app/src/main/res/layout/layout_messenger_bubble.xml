@@ -5,44 +5,69 @@
     android:layout_height="wrap_content"
     android:clipChildren="false"
     android:clipToPadding="false"
-    android:padding="6dp">
+    android:padding="8dp">
 
     <!-- Horizontal Row: Bubble + Message Snippet -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- Draggable Circular Chat Head -->
+        <!-- Bubble Container with Dismiss Button -->
         <FrameLayout
-            android:id="@+id/chatHeadContainer"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
-            android:background="@drawable/bg_messenger_bubble"
-            android:elevation="12dp">
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
-            <TextView
-                android:id="@+id/txtBubbleIcon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:text="💬"
-                android:textSize="26sp" />
+            <!-- Draggable Circular Chat Head -->
+            <FrameLayout
+                android:id="@+id/chatHeadContainer"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:background="@drawable/bg_messenger_bubble"
+                android:elevation="12dp">
 
-            <!-- Red Notification Badge -->
+                <TextView
+                    android:id="@+id/txtBubbleIcon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:text="💬"
+                    android:textSize="26sp" />
+
+                <!-- Red Notification Badge -->
+                <TextView
+                    android:id="@+id/txtBubbleBadge"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_marginBottom="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/bg_messenger_badge"
+                    android:gravity="center"
+                    android:text="₫"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <!-- Close / Dismiss Badge (Top-Start) -->
             <TextView
-                android:id="@+id/txtBubbleBadge"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_gravity="top|end"
-                android:layout_marginTop="2dp"
-                android:layout_marginEnd="2dp"
+                android:id="@+id/btnDismissBubble"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="top|start"
                 android:background="@drawable/bg_messenger_badge"
+                android:backgroundTint="#EF4444"
+                android:elevation="16dp"
                 android:gravity="center"
-                android:text="₫"
+                android:text="✕"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </FrameLayout>
 

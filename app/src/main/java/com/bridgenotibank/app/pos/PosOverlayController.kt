@@ -373,6 +373,10 @@ class PosOverlayController(
             toggleMessengerChatWindow()
         }
 
+        root.findViewById<View>(com.bridgenotibank.app.R.id.btnDismissBubble)?.setOnClickListener {
+            removeMessengerOverlay()
+        }
+
         messengerBubbleView = root
         runCatching { windowManager.addView(root, params) }
     }
@@ -476,10 +480,13 @@ class PosOverlayController(
                     collapseMessengerChatWindow()
                 }
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerClose)?.setOnClickListener {
-                    collapseMessengerChatWindow()
+                    removeMessengerOverlay()
                 }
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerCollapseToBubble)?.setOnClickListener {
                     collapseMessengerChatWindow()
+                }
+                windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerCloseAll)?.setOnClickListener {
+                    removeMessengerOverlay()
                 }
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerReplayChime)?.setOnClickListener {
                     lastReplayAudio?.invoke()

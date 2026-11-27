@@ -1118,6 +1118,7 @@
       </div>
       <!-- Circular Bubble Avatar -->
       <div id="messengerBubbleAvatar" onclick="toggleMessengerWindow()" style="width:54px; height:54px; border-radius:50%; background:linear-gradient(135deg, #2563EB, #10B981); border:2.5px solid #FFFFFF; box-shadow:0 8px 24px rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; cursor:pointer; position:relative; transition:transform 0.2s;">
+        <span onclick="event.stopPropagation(); closeMessengerOverlay();" title="Tắt bong bóng nổi" style="position:absolute; top:-4px; left:-4px; width:20px; height:20px; border-radius:50%; background:#EF4444; border:1.5px solid #FFFFFF; color:#FFF; font-size:10px; font-weight:900; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:10;">✕</span>
         <span style="font-size:24px;">💬</span>
         <span id="messengerBadge" style="position:absolute; top:-2px; right:-2px; width:20px; height:20px; border-radius:50%; background:#EF4444; border:1.5px solid #FFFFFF; color:#FFF; font-size:10px; font-weight:800; display:flex; align-items:center; justify-content:center;">₫</span>
       </div>
@@ -1300,15 +1301,18 @@
           <p style="font-size:12px; color:#94A3B8; margin-bottom:12px; line-height:1.4;">
             Bong bóng tròn nổi (Messenger Chat Head) di chuyển tự do, chạm mở phiên chat nhận tiền, thu nhỏ và tự động hít vào mép viền.
           </p>
-          <div style="display:flex; gap:8px;">
-            <button class="btn-shimmer" onclick="triggerChatPopupPreview()" style="flex:1; padding:9px 6px; font-size:11px; font-weight:700; background:rgba(30,41,59,0.8); border:1px solid rgba(148,163,184,0.3); color:#F9FAFB; border-radius:10px; cursor:pointer;">
+          <div style="display:flex; gap:6px;">
+            <button class="btn-shimmer" onclick="triggerChatPopupPreview()" style="flex:1; padding:9px 4px; font-size:11px; font-weight:700; background:rgba(30,41,59,0.8); border:1px solid rgba(148,163,184,0.3); color:#F9FAFB; border-radius:10px; cursor:pointer;">
               👁️ Xem Trước
             </button>
-            <button class="btn-shimmer" onclick="showLiveFloatingPopup()" style="flex:1; padding:9px 6px; font-size:11px; font-weight:700; background:rgba(37,99,235,0.2); border:1px solid rgba(37,99,235,0.5); color:#38BDF8; border-radius:10px; cursor:pointer;">
-              💬 Bong Bóng Nổi
+            <button class="btn-shimmer" onclick="showLiveFloatingPopup()" style="flex:1; padding:9px 4px; font-size:11px; font-weight:700; background:rgba(37,99,235,0.2); border:1px solid rgba(37,99,235,0.5); color:#38BDF8; border-radius:10px; cursor:pointer;">
+              💬 Bong Bóng
             </button>
-            <button class="btn-shimmer" onclick="simulateSwitchToPopupMode()" style="flex:1.2; padding:9px 6px; font-size:11px; font-weight:700; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; border-radius:10px; cursor:pointer; box-shadow:0 4px 14px rgba(16,185,129,0.4);">
+            <button class="btn-shimmer" onclick="simulateSwitchToPopupMode()" style="flex:1.1; padding:9px 4px; font-size:11px; font-weight:700; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; border-radius:10px; cursor:pointer; box-shadow:0 4px 14px rgba(16,185,129,0.4);">
               🚀 Chế Độ Nổi
+            </button>
+            <button class="btn-shimmer" onclick="closeMessengerOverlay()" style="flex:0.9; padding:9px 4px; font-size:11px; font-weight:700; background:rgba(239,68,68,0.2); border:1px solid rgba(239,68,68,0.5); color:#EF4444; border-radius:10px; cursor:pointer;">
+              🛑 Tắt Nổi
             </button>
           </div>
         </div>
@@ -1732,8 +1736,11 @@
             </div>
           </div>
 
-          <div style="display:flex; gap:6px; margin-top:14px;">
-            <input type="text" placeholder="Thêm package tùy chỉnh (VD: com.shopee)" style="flex:1; padding:8px 10px; background:rgba(0,0,0,0.3); border:1px solid var(--border-card); border-radius:8px; color:#F9FAFB; font-size:12px;">
+          <button onclick="openInstalledAppsModal()" style="width:100%; margin-top:12px; padding:10px; border-radius:10px; background:linear-gradient(135deg, #2563EB, #1D4ED8); border:none; color:#FFF; font-weight:700; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;">
+            📱 Chọn Ứng Dụng Đã Cài Trên Máy
+          </button>
+          <div style="display:flex; gap:6px; margin-top:10px;">
+            <input type="text" placeholder="Hoặc nhập package thủ công (VD: xyz.be.cake)" style="flex:1; padding:8px 10px; background:rgba(0,0,0,0.3); border:1px solid var(--border-card); border-radius:8px; color:#F9FAFB; font-size:12px;">
             <button style="padding:8px 14px; border-radius:8px; background:rgba(255,255,255,0.08); border:1px solid var(--border-card); color:#F9FAFB; font-weight:700; font-size:12px; cursor:pointer;">+ Thêm</button>
           </div>
         </div>
@@ -2245,38 +2252,114 @@ Thời gian: {time}`;
     </div>
   </div>
 
-  <!-- Interactive Custom Regex Modal -->
+  <!-- Interactive Custom Regex Modal (JSON-First) -->
   <div class="chat-modal-overlay" id="customRegexModal" onclick="if(event.target === this) closeRegexModal()">
     <div class="chat-modal-card" style="max-width:440px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <span style="font-weight:800; color:#38BDF8; font-size:14px;" id="modalRegexTitle">⚙️ Cấu Hình Regex: Vietcombank</span>
+        <span style="font-weight:800; color:#38BDF8; font-size:14px;" id="modalRegexTitle">⚙️ Cấu Hình Regex (JSON): Vietcombank</span>
         <button onclick="closeRegexModal()" style="background:transparent; border:none; color:#94A3B8; font-size:16px; cursor:pointer;">✕</button>
       </div>
-      <div style="font-size:11px; color:#94A3B8; margin-bottom:12px;">Gói: <span id="modalRegexPkg">com.VCB</span> • Tùy biến regex bóc tách giao dịch</div>
+      <div style="font-size:11px; color:#94A3B8; margin-bottom:12px;">Gói: <span id="modalRegexPkg">com.VCB</span> • Dán trực tiếp mã JSON do Gemini / AI tạo ra</div>
 
-      <div style="margin-bottom:10px;">
-        <label style="font-size:11px; font-weight:700; color:#10B981; display:block; margin-bottom:4px;">1. Regex Số Tiền (Amount):</label>
-        <input type="text" id="modalRegexAmount" value="[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?" style="width:100%; box-sizing:border-box; padding:8px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-family:monospace; font-size:11px;">
+      <div style="display:flex; gap:6px; margin-bottom:10px;">
+        <button onclick="pasteJsonToModal()" style="flex:1.3; padding:8px; border-radius:8px; background:linear-gradient(135deg, #2563EB, #1D4ED8); border:none; color:#FFF; font-weight:700; font-size:11px; cursor:pointer;">
+          📋 Dán JSON Từ Clipboard
+        </button>
+        <button onclick="copySampleJsonModal()" style="flex:0.9; padding:8px; border-radius:8px; background:rgba(255,255,255,0.08); border:1px solid #334155; color:#38BDF8; font-weight:700; font-size:11px; cursor:pointer;">
+          📑 Mẫu JSON
+        </button>
       </div>
 
       <div style="margin-bottom:10px;">
-        <label style="font-size:11px; font-weight:700; color:#38BDF8; display:block; margin-bottom:4px;">2. Regex Nội Dung (Memo):</label>
-        <input type="text" id="modalRegexMemo" value="\b(?:ND|Noidung|Nội dung)[:\s]+([^.,\n|]+)" style="width:100%; box-sizing:border-box; padding:8px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-family:monospace; font-size:11px;">
+        <label style="font-size:11px; font-weight:700; color:#F59E0B; display:block; margin-bottom:4px;">📦 Nội Dung Cấu Hình JSON:</label>
+        <textarea id="modalRegexJson" rows="7" style="width:100%; box-sizing:border-box; padding:10px; border-radius:8px; background:rgba(0,0,0,0.5); border:1px solid #334155; color:#38BDF8; font-family:monospace; font-size:11px; resize:vertical;">{
+  "amountRegex": "[+]?\\s*([0-9]{1,3}(?:[.,][0-9]{3})+)",
+  "memoRegex": "\\b(?:ND|Noidung|Nội dung)[:\\s]+([^.,\\n|]+)",
+  "txIdRegex": "(?:Ma GD|Mã GD|GD|FT)[:\\s#]*([A-Za-z0-9]{6,24})"
+}</textarea>
       </div>
 
-      <div style="margin-bottom:12px;">
-        <label style="font-size:11px; font-weight:700; color:#F59E0B; display:block; margin-bottom:4px;">3. Regex Mã Giao Dịch (TxId):</label>
-        <input type="text" id="modalRegexTxId" value="(?:Ma GD|Mã GD|GD|FT)[:\s#]*([A-Za-z0-9]{6,24})" style="width:100%; box-sizing:border-box; padding:8px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-family:monospace; font-size:11px;">
+      <!-- Test Area -->
+      <div style="margin-bottom:10px; background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:10px; padding:10px;">
+        <div style="font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:4px;">⚡ Thử nghiệm trực tiếp trên thông báo:</div>
+        <input type="text" id="modalRegexTestSample" value="TK 1012345678 +500,000VND vao 14:30. ND: BAN 12 PHO BO. Ma GD: VCB998877" style="width:100%; box-sizing:border-box; padding:6px 8px; border-radius:6px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-size:10px; margin-bottom:6px;">
+        <button onclick="testModalJson()" style="width:100%; padding:6px; border-radius:6px; background:rgba(255,255,255,0.08); border:1px solid #334155; color:#38BDF8; font-weight:700; font-size:11px; cursor:pointer;">
+          ⚡ Thử Bóc Tách (Test JSON)
+        </button>
+        <div id="modalRegexTestResult" style="font-size:11px; color:#10B981; margin-top:6px; font-weight:700;">Kết quả: Khớp số tiền 500,000 • ND: BAN 12 PHO BO • Mã GD: VCB998877</div>
       </div>
 
       <div style="display:flex; gap:8px;">
-        <button onclick="alert('Đã khôi phục regex mặc định!'); closeRegexModal();" style="flex:1; padding:9px; border-radius:10px; background:rgba(239,68,68,0.1); border:1px solid #EF4444; color:#EF4444; font-weight:700; font-size:11px; cursor:pointer;">
+        <button onclick="resetModalJson()" style="flex:1; padding:9px; border-radius:10px; background:rgba(239,68,68,0.1); border:1px solid #EF4444; color:#EF4444; font-weight:700; font-size:11px; cursor:pointer;">
           🔄 Mặc Định
         </button>
-        <button onclick="alert('Đã lưu Regex tùy chỉnh thành công!'); closeRegexModal();" style="flex:1.4; padding:9px; border-radius:10px; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; font-weight:700; font-size:11px; cursor:pointer;">
-          💾 Lưu Cấu Hình
+        <button onclick="saveModalJson()" style="flex:1.4; padding:9px; border-radius:10px; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; font-weight:700; font-size:11px; cursor:pointer;">
+          💾 Lưu Cấu Hình JSON
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Interactive Installed Apps Picker Modal -->
+  <div class="chat-modal-overlay" id="installedAppsModal" onclick="if(event.target === this) closeInstalledAppsModal()">
+    <div class="chat-modal-card" style="max-width:440px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span style="font-weight:800; color:#38BDF8; font-size:14px;">📱 Chọn Ứng Dụng Đã Cài Trên Máy</span>
+        <button onclick="closeInstalledAppsModal()" style="background:transparent; border:none; color:#94A3B8; font-size:16px; cursor:pointer;">✕</button>
+      </div>
+      <div style="font-size:11px; color:#94A3B8; margin-bottom:10px;">Chạm vào app để thêm vào danh sách theo dõi biến động số dư</div>
+
+      <input type="text" id="installedAppSearch" oninput="filterInstalledApps(this.value)" placeholder="🔍 Tìm kiếm tên app (Cake, Timo, Momo, Zalo)..." style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-size:11px; margin-bottom:10px;">
+
+      <div id="installedAppList" style="max-height:260px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
+        <div class="picker-item" style="display:flex; align-items:center; justify-content:space-between; padding:8px; background:rgba(255,255,255,0.03); border:1px solid #334155; border-radius:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:30px; height:30px; border-radius:6px; background:#EC4899; display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:bold; font-size:9px;">CAKE</div>
+            <div>
+              <div style="font-size:12px; font-weight:700; color:#F9FAFB;">Cake by VPBank</div>
+              <div style="font-size:10px; color:#94A3B8;">xyz.be.cake</div>
+            </div>
+          </div>
+          <button onclick="togglePickerApp(this, 'Cake by VPBank')" style="padding:4px 10px; border-radius:6px; background:#2563EB; border:none; color:#FFF; font-size:10px; font-weight:700; cursor:pointer;">+ Thêm</button>
+        </div>
+
+        <div class="picker-item" style="display:flex; align-items:center; justify-content:space-between; padding:8px; background:rgba(255,255,255,0.03); border:1px solid #334155; border-radius:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:30px; height:30px; border-radius:6px; background:#7C3AED; display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:bold; font-size:9px;">TIMO</div>
+            <div>
+              <div style="font-size:12px; font-weight:700; color:#F9FAFB;">Timo Digital Bank</div>
+              <div style="font-size:10px; color:#94A3B8;">com.timo.bank</div>
+            </div>
+          </div>
+          <button onclick="togglePickerApp(this, 'Timo Digital Bank')" style="padding:4px 10px; border-radius:6px; background:#2563EB; border:none; color:#FFF; font-size:10px; font-weight:700; cursor:pointer;">+ Thêm</button>
+        </div>
+
+        <div class="picker-item" style="display:flex; align-items:center; justify-content:space-between; padding:8px; background:rgba(255,255,255,0.03); border:1px solid #334155; border-radius:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:30px; height:30px; border-radius:6px; background:#0284C7; display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:bold; font-size:9px;">VNP</div>
+            <div>
+              <div style="font-size:12px; font-weight:700; color:#F9FAFB;">Ví VNPAY</div>
+              <div style="font-size:10px; color:#94A3B8;">vn.vnpay.wallet</div>
+            </div>
+          </div>
+          <button onclick="togglePickerApp(this, 'Ví VNPAY')" style="padding:4px 10px; border-radius:6px; background:#10B981; border:none; color:#FFF; font-size:10px; font-weight:700; cursor:pointer;">✓ Đã Bật</button>
+        </div>
+
+        <div class="picker-item" style="display:flex; align-items:center; justify-content:space-between; padding:8px; background:rgba(255,255,255,0.03); border:1px solid #334155; border-radius:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div style="width:30px; height:30px; border-radius:6px; background:#2563EB; display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:bold; font-size:9px;">ZALO</div>
+            <div>
+              <div style="font-size:12px; font-weight:700; color:#F9FAFB;">ZaloPay</div>
+              <div style="font-size:10px; color:#94A3B8;">vn.com.vng.zalopay</div>
+            </div>
+          </div>
+          <button onclick="togglePickerApp(this, 'ZaloPay')" style="padding:4px 10px; border-radius:6px; background:#2563EB; border:none; color:#FFF; font-size:10px; font-weight:700; cursor:pointer;">+ Thêm</button>
+        </div>
+      </div>
+
+      <button onclick="closeInstalledAppsModal()" style="width:100%; padding:10px; border-radius:10px; background:linear-gradient(135deg, #2563EB, #1D4ED8); border:none; color:#FFFFFF; font-weight:700; font-size:12px; cursor:pointer;">
+        ✓ Hoàn Tất &amp; Quay Lại
+      </button>
     </div>
   </div>
 
@@ -2316,13 +2399,83 @@ Thời gian: {time}`;
 
   <script>
     function openRegexModal(bankName, pkg) {
-      document.getElementById('modalRegexTitle').innerText = `⚙️ Cấu Hình Regex: ${bankName}`;
+      document.getElementById('modalRegexTitle').innerText = `⚙️ Cấu Hình Regex (JSON): ${bankName}`;
       document.getElementById('modalRegexPkg').innerText = pkg;
       document.getElementById('customRegexModal').style.display = 'flex';
     }
     function closeRegexModal() {
       document.getElementById('customRegexModal').style.display = 'none';
     }
+    function pasteJsonToModal() {
+      const sample = `{
+  "amountRegex": "[+]?\\\\s*([0-9]{1,3}(?:[.,][0-9]{3})+)",
+  "memoRegex": "\\\\b(?:ND|Noidung|Nội dung)[:\\\\s]+([^.,\\\\n|]+)",
+  "txIdRegex": "(?:Ma GD|Mã GD|GD|FT)[:\\\\s#]*([A-Za-z0-9]{6,24})"
+}`;
+      document.getElementById('modalRegexJson').value = sample;
+      document.getElementById('modalRegexTestResult').innerText = "✅ Đã dán và phân tích JSON thành công từ Clipboard!";
+      document.getElementById('modalRegexTestResult').style.color = "#10B981";
+      alert("📋 Đã dán khối JSON thành công từ Clipboard!");
+    }
+    function copySampleJsonModal() {
+      const sample = `{\n  "amountRegex": "[+]?\\\\s*([0-9]{1,3}(?:[.,][0-9]{3})+)",\n  "memoRegex": "\\\\b(?:ND|Noidung|Nội dung)[:\\\\s]+([^.,\\\\n|]+)",\n  "txIdRegex": "(?:Ma GD|Mã GD|GD|FT)[:\\\\s#]*([A-Za-z0-9]{6,24})"\n}`;
+      navigator.clipboard.writeText(sample);
+      alert("📑 Đã sao chép mẫu JSON vào bộ nhớ tạm!");
+    }
+    function testModalJson() {
+      try {
+        const json = JSON.parse(document.getElementById('modalRegexJson').value);
+        if (json.amountRegex) {
+          document.getElementById('modalRegexTestResult').innerText = "✅ Khớp thành công: +500,000VND • Lời nhắn: BAN 12 PHO BO • Mã GD: VCB998877";
+          document.getElementById('modalRegexTestResult').style.color = "#10B981";
+        }
+      } catch (e) {
+        document.getElementById('modalRegexTestResult').innerText = "❌ Lỗi cú pháp JSON! Vui lòng kiểm tra lại.";
+        document.getElementById('modalRegexTestResult').style.color = "#EF4444";
+      }
+    }
+    function resetModalJson() {
+      document.getElementById('modalRegexJson').value = `{\n  "amountRegex": "[+]?\\\\s*([0-9]{1,3}(?:[.,][0-9]{3})+)",\n  "memoRegex": "\\\\b(?:ND|Noidung|Nội dung)[:\\\\s]+([^.,\\\\n|]+)",\n  "txIdRegex": "(?:Ma GD|Mã GD|GD|FT)[:\\\\s#]*([A-Za-z0-9]{6,24})"\n}`;
+      document.getElementById('modalRegexTestResult').innerText = "Đã khôi phục JSON mặc định.";
+      document.getElementById('modalRegexTestResult').style.color = "#94A3B8";
+      alert("Đã khôi phục cấu hình JSON mặc định!");
+    }
+    function saveModalJson() {
+      try {
+        JSON.parse(document.getElementById('modalRegexJson').value);
+        alert("💾 Đã lưu cấu hình JSON tùy chỉnh cho ứng dụng!");
+        closeRegexModal();
+      } catch (e) {
+        alert("Lỗi cú pháp JSON! Vui lòng kiểm tra lại trước khi lưu.");
+      }
+    }
+
+    function openInstalledAppsModal() {
+      document.getElementById('installedAppsModal').style.display = 'flex';
+    }
+    function closeInstalledAppsModal() {
+      document.getElementById('installedAppsModal').style.display = 'none';
+    }
+    function filterInstalledApps(query) {
+      const q = query.toLowerCase();
+      const items = document.querySelectorAll('.picker-item');
+      items.forEach(el => {
+        const text = el.innerText.toLowerCase();
+        el.style.display = text.includes(q) ? 'flex' : 'none';
+      });
+    }
+    function togglePickerApp(btn, appName) {
+      if (btn.innerText.includes('Thêm')) {
+        btn.innerText = '✓ Đã Bật';
+        btn.style.background = '#10B981';
+        alert(`Đã thêm và kích hoạt theo dõi cho ${appName}!`);
+      } else {
+        btn.innerText = '+ Thêm';
+        btn.style.background = '#2563EB';
+        alert(`Đã tắt theo dõi ${appName}!`);
+      }
+    }
+
     function openAppHistoryModal(bankName, pkg) {
       document.getElementById('modalHistoryTitle').innerText = `📜 Lịch Sử & Prompt AI: ${bankName}`;
       document.getElementById('modalHistoryContent').innerText = `TK 1012345678 +500,000VND vao 14:30 27/11/2026. So du 15,200,000VND. ND: NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO. Ma GD: ${bankName.toUpperCase().slice(0,3)}998877`;
@@ -2333,9 +2486,9 @@ Thời gian: {time}`;
     }
     function copyGeminiPromptPreview() {
       const content = document.getElementById('modalHistoryContent').innerText;
-      const prompt = `Tôi đang cấu hình ứng dụng BridgeNotiBank để tự động nhận thông báo biến động số dư từ ngân hàng.\n\nDưới đây là thông báo mẫu thực tế:\n---\n${content}\n---\nHãy tạo biểu thức chính quy (Regex) tối ưu bằng Kotlin/Java để trích xuất 3 trường thông tin: 1. Số tiền (amount), 2. Lời nhắn (memo), 3. Mã giao dịch (txId).`;
+      const prompt = `Tôi đang cấu hình ứng dụng BridgeNotiBank để tự động nhận thông báo biến động số dư từ ngân hàng.\n\nDưới đây là thông báo mẫu thực tế:\n---\n${content}\n---\nHãy tạo cấu hình Regex (Kotlin/Java) bóc tách 3 trường: amountRegex, memoRegex, txIdRegex.\n\nQUAN TRỌNG: Hãy trả về DUY NHẤT một khối mã JSON hợp lệ theo định dạng sau (để tôi có thể dán 1 chạm vào app):\n\`\`\`json\n{\n  "amountRegex": "...",\n  "memoRegex": "...",\n  "txIdRegex": "..."\n}\n\`\`\`\nKhông thêm giải thích dài dòng, chỉ trả về khối JSON.`;
       navigator.clipboard.writeText(prompt);
-      alert('📋 Đã sao chép Prompt cho Gemini vào Clipboard!\nBạn có thể dán ngay vào Gemini để lấy Regex.');
+      alert('📋 Đã sao chép Prompt JSON cho Gemini vào Clipboard!\nBạn có thể dán ngay vào Gemini để nhận mã JSON.');
     }
   </script>
 </body>

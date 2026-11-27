@@ -145,4 +145,30 @@ class BankNotificationParserTest {
         assertEquals("NGUYEN VAN C CHUYEN TIEN", memo)
         assertEquals("VCB112233", tx)
     }
+
+    @Test
+    fun testJsonPayloadExtractionAndParsing() {
+        val markdownAiResponse = """
+            Chào bạn, dưới đây là cấu hình Regex bóc tách cho ứng dụng của bạn:
+            ```json
+            {
+              "amountRegex": "\\+([0-9,]+)\\s*VND",
+              "memoRegex": "ND:\\s*(.*)",
+              "txIdRegex": "GD:\\s*([A-Za-z0-9]+)"
+            }
+            ```
+            Chúc bạn thành công!
+        """.trimIndent()
+
+        var cleaned = markdownAiResponse.trim()
+        val startBrace = cleaned.indexOf('{')
+        val endBrace = cleaned.lastIndexOf('}')
+        assertTrue("Must locate opening and closing brace", startBrace != -1 && endBrace > startBrace)
+        cleaned = cleaned.substring(startBrace, endBrace + 1)
+
+        val obj = org.json.JSONObject(cleaned)
+        assertEquals("\\+([0-9,]+)\\s*VND", obj.getString("amountRegex"))
+        assertEquals("ND:\\s*(.*)", obj.getString("memoRegex"))
+        assertEquals("GD:\\s*([A-Za-z0-9]+)", obj.getString("txIdRegex"))
+    }
 }

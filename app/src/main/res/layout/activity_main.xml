@@ -767,11 +767,11 @@
                             android:id="@+id/btnPreviewChatPopup"
                             android:layout_width="0dp"
                             android:layout_height="40dp"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginEnd="3dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_btn_secondary"
                             android:minHeight="0dp"
-                            android:paddingHorizontal="6dp"
+                            android:paddingHorizontal="4dp"
                             android:text="👁️ Xem Trước"
                             android:textAllCaps="false"
                             android:textColor="@color/color_text_primary"
@@ -782,12 +782,12 @@
                             android:id="@+id/btnOpenPopupInApp"
                             android:layout_width="0dp"
                             android:layout_height="40dp"
-                            android:layout_marginHorizontal="4dp"
+                            android:layout_marginHorizontal="3dp"
                             android:layout_weight="1.1"
                             android:background="@drawable/bg_btn_secondary"
                             android:minHeight="0dp"
-                            android:paddingHorizontal="6dp"
-                            android:text="💬 Bong Bóng Nổi"
+                            android:paddingHorizontal="4dp"
+                            android:text="💬 Bong Bóng"
                             android:textAllCaps="false"
                             android:textColor="@color/color_brand_blue"
                             android:textSize="11sp"
@@ -797,14 +797,29 @@
                             android:id="@+id/btnSwitchToPopupMode"
                             android:layout_width="0dp"
                             android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:layout_weight="1.2"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1.1"
                             android:background="@drawable/bg_btn_primary"
                             android:minHeight="0dp"
-                            android:paddingHorizontal="6dp"
+                            android:paddingHorizontal="4dp"
                             android:text="🚀 Chế Độ Nổi"
                             android:textAllCaps="false"
                             android:textColor="@color/color_white"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnDismissFloatingOverlay"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="0.9"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="🛑 Tắt Nổi"
+                            android:textAllCaps="false"
+                            android:textColor="#EF4444"
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1990,11 +2005,25 @@
                         android:layout_marginTop="12dp"
                         android:orientation="vertical" />
 
+                    <!-- Button chọn app đã cài -->
+                    <Button
+                        android:id="@+id/btnPickInstalledApp"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:minHeight="0dp"
+                        android:text="📱 Chọn Ứng Dụng Đã Cài Trên Máy"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
                     <!-- Custom package addition -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -2004,7 +2033,7 @@
                             android:layout_height="40dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_input_field"
-                            android:hint="Thêm package (VD: xyz.be.cake)"
+                            android:hint="Hoặc nhập package thủ công..."
                             android:paddingHorizontal="10dp"
                             android:textColor="@color/color_text_primary"
                             android:textColorHint="@color/color_text_tertiary"
