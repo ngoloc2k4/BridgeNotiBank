@@ -82,6 +82,7 @@ object BridgeSchemaMigrations {
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS idx_inbox_seq ON inbox (recipient_id, server_sequence DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_inbox_server_seq ON inbox (server_sequence DESC)",
         """
         CREATE TABLE IF NOT EXISTS cursor (
             recipient_id TEXT PRIMARY KEY,

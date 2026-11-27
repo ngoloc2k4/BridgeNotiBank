@@ -45,7 +45,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        audioPlayer?.stopAll()
+        audioPlayer?.shutdown()
         ttsPlayer?.shutdown()
         audioPlayer = null
         ttsPlayer = null
@@ -63,9 +63,8 @@ class BankNotificationListenerService : NotificationListenerService() {
 
         val packageName = sbn.packageName ?: return
 
-        // 1. Verify if package is in allowed list (fail-closed if list is configured)
-        val allowedPackages = dbHelper.getAllowedPackages()
-        if (allowedPackages.isNotEmpty() && packageName !in allowedPackages) {
+        // 1. Verify if package is in allowed list (strict fail-closed)
+        if (!dbHelper.isPackageAllowed(packageName)) {
             return
         }
 
@@ -76,9 +75,15 @@ class BankNotificationListenerService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
 
-        Log.d(TAG, "Processing notification from $packageName: title='$title', text='$text'")
+        // 2. Fail-Closed Zero-OTP Gate: reject authentication/OTP notifications without persistence or raw logging
+        val fullContent = "$title\n$text\n$bigText".trim()
+        val verdict = OtpGate.evaluate(fullContent)
+        if (verdict is OtpGate.Verdict.Rejected) {
+            Log.w(TAG, "Notification from $packageName rejected by OtpGate: ${verdict.reason}")
+            return
+        }
 
-        // 2. Parse banking notification
+        // 3. Parse banking notification
         val parsed = BankNotificationParser.parseNotification(packageName, title, text, bigText) ?: return
 
         Log.i(TAG, "Matched transaction: +${parsed.amountMinor} from ${parsed.bankLabel} (${parsed.txId})")

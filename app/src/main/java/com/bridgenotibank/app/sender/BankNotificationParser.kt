@@ -1,6 +1,6 @@
 package com.bridgenotibank.app.sender
 
-import java.text.DecimalFormat
+import com.bridgenotibank.app.util.CurrencyUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,8 +25,6 @@ data class ParsedNotification(
 
 object BankNotificationParser {
 
-    private val numberFormat = DecimalFormat("#,###")
-
     val DEFAULT_BANK_APPS = listOf(
         BankAppItem("com.VCB", "Vietcombank (VCB Digibank)", "Vietcombank", "VCB"),
         BankAppItem("com.vcb", "Vietcombank (Bản phụ)", "Vietcombank", "VCB"),
@@ -46,16 +44,14 @@ object BankNotificationParser {
 
     private val CREDIT_INDICATORS = listOf(
         "+", "cộng", "cong", "nhận", "nhan", "tăng", "tang",
-        "ghi có", "ghi co", "credit", "received", "vào tk", "vao tk", "thanh toán", "thanh toan"
+        "ghi có", "ghi co", "credit", "received", "vào tk", "vao tk"
     )
 
     private val AMOUNT_PATTERNS = listOf(
         // "+ 250,000 VND" or "+250.000d"
         Regex("""[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
         // "Nhan 500000 VND"
-        Regex("""(?:nhan|nhận|cộng|cong|vao|vào|credit)\s*[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})*|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
-        // "So du: +100,000"
-        Regex("""so\s*du[:\s]+[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE)
+        Regex("""(?:nhan|nhận|cộng|cong|vao|vào|credit)\s*[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})*|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE)
     )
 
     private val MEMO_PATTERNS = listOf(
@@ -146,8 +142,7 @@ object BankNotificationParser {
             }
         }
         if (memo.isBlank()) {
-            // Fallback to title or truncated text
-            memo = if (text.isNotBlank()) text.take(60) else "Chuyển khoản thanh toán"
+            memo = "Chuyển khoản thanh toán"
         }
 
         // 5. Extract transaction ID
@@ -160,7 +155,7 @@ object BankNotificationParser {
             }
         }
         if (txId.isBlank()) {
-            val sdf = SimpleDateFormat("yyMMddHHmmss", Locale.getDefault())
+            val sdf = SimpleDateFormat("yyMMddHHmmssSSS", Locale.getDefault())
             txId = "TX${sdf.format(Date())}"
         }
 
@@ -173,6 +168,6 @@ object BankNotificationParser {
     }
 
     fun formatVnd(amount: Long): String {
-        return "${numberFormat.format(amount)} đ"
+        return CurrencyUtils.formatVnd(amount)
     }
 }

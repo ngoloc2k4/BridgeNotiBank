@@ -54,8 +54,19 @@ class TingTingAudioPlayer {
     }
 
     fun stopAll() {
-        audioExecutor.execute {
-            releaseActiveTrackLocked()
+        if (!audioExecutor.isShutdown) {
+            audioExecutor.execute {
+                releaseActiveTrackLocked()
+            }
+        }
+    }
+
+    fun shutdown() {
+        if (!audioExecutor.isShutdown) {
+            audioExecutor.execute {
+                releaseActiveTrackLocked()
+            }
+            audioExecutor.shutdown()
         }
     }
 

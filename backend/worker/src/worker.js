@@ -12,7 +12,7 @@
  */
 
 import { sendTelegramWithFallback, formatEventTelegramMessage } from "./telegram.js";
-import { prepareArchive, verifyArchive, cleanupArchive, restoreArchive } from "./archive.js";
+import { prepareArchive, verifyArchive, cleanupArchive, restoreArchive, sha256Hex } from "./archive.js";
 
 export default {
   async fetch(request, env) {
@@ -20,7 +20,7 @@ export default {
     const now = typeof env.now === "function" ? env.now : () => Date.now();
 
     // 1. Health check (Public)
-    if (request.method === "GET" && url.pathname === "/health") {
+    if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/api/v1/health")) {
       return jsonResponse({ status: "healthy", timestamp: now() }, 200);
     }
 
@@ -833,10 +833,4 @@ function generateSecureToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function sha256Hex(str) {
-  const buf = new TextEncoder().encode(str);
-  const hash = await crypto.subtle.digest("SHA-256", buf);
-  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }

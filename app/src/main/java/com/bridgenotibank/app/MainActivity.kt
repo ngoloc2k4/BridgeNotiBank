@@ -39,7 +39,7 @@ import com.bridgenotibank.app.sender.BankNotificationParser
 import com.bridgenotibank.app.sender.OutboxRepository
 import com.bridgenotibank.app.sender.OutboxStatus
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
-import java.text.DecimalFormat
+import com.bridgenotibank.app.util.CurrencyUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -223,7 +223,6 @@ class MainActivity : Activity() {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var currentMode = AppMode.POS
     private var overlayEnabled = true
-    private val decimalFormat = DecimalFormat("#,###")
     private val realTransactions = mutableListOf<UiTransaction>()
 
     private val transactionReceiver = object : BroadcastReceiver() {
@@ -297,7 +296,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        audioPlayer.stopAll()
+        audioPlayer.shutdown()
         ttsPlayer.shutdown()
         overlayController.removeTier1Banner()
         overlayController.removeTier2DetailCard()
@@ -1334,7 +1333,7 @@ class MainActivity : Activity() {
     }
 
     private fun formatVnd(amount: Long): String {
-        return "${decimalFormat.format(amount)} đ"
+        return CurrencyUtils.formatVnd(amount)
     }
 
     private fun getRelativeTimeSpan(timestamp: Long): String {

@@ -87,13 +87,20 @@ class AppConfigStore(context: Context) {
     ): String {
         val tpl = telegramMessageTemplate.ifBlank { DEFAULT_TELEGRAM_TEMPLATE }
         return tpl
-            .replace("{amount}", amount)
-            .replace("{bank}", bank)
-            .replace("{content}", memo)
-            .replace("{memo}", memo)
-            .replace("{txId}", txId)
-            .replace("{time}", time)
-            .replace("{account}", account)
+            .replace("{amount}", escapeHtml(amount))
+            .replace("{bank}", escapeHtml(bank))
+            .replace("{content}", escapeHtml(memo))
+            .replace("{memo}", escapeHtml(memo))
+            .replace("{txId}", escapeHtml(txId))
+            .replace("{time}", escapeHtml(time))
+            .replace("{account}", escapeHtml(account))
+    }
+
+    private fun escapeHtml(text: String): String {
+        return text
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
     }
 
     companion object {

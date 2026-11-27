@@ -33,10 +33,14 @@ object RuleEngine {
         return null
     }
 
+    private val PYTHON_NAMED_GROUP_REGEX = Regex("""\(\?P<([a-zA-Z0-9]+)>""")
+    private val CLEAN_PUNCTUATION_REGEX = Regex("[.,\\s+]")
+    private val SPLIT_DELIMITERS_REGEX = Regex("[,.]")
+
     private fun tryMatch(rawText: String, rule: ParsedRule): MatchResult? {
         // Tự động chuẩn hóa Python (?P<group>) sang Java (?<group>)
         val normalizedPattern = rule.regexPattern.replace(
-            Regex("""\(\?P<([a-zA-Z0-9]+)>"""),
+            PYTHON_NAMED_GROUP_REGEX,
             "(?<$1>"
         )
 
@@ -113,12 +117,12 @@ object RuleEngine {
         if (trimmed.isEmpty() || trimmed.startsWith("-")) return null
 
         if (scale == 0) {
-            val cleaned = trimmed.replace(Regex("[.,\\s+]"), "")
+            val cleaned = trimmed.replace(CLEAN_PUNCTUATION_REGEX, "")
             val value = cleaned.toLongOrNull() ?: return null
             return if (value > 0) value else null
         } else {
             // Trường hợp có scale thập phân (vd USD scale = 2)
-            val parts = trimmed.replace("+", "").replace(" ", "").split(Regex("[,.]"))
+            val parts = trimmed.replace("+", "").replace(" ", "").split(SPLIT_DELIMITERS_REGEX)
             if (parts.size == 1) {
                 var value = parts[0].toLongOrNull() ?: return null
                 if (value <= 0) return null

@@ -38,6 +38,13 @@ test("Slice 1: Health Check is public and responds with healthy status", async (
   const data = await res.json();
   assert.equal(data.status, "healthy");
   assert.equal(data.timestamp, 1700000000000);
+
+  // Also verify /api/v1/health alias
+  const reqV1 = new Request("https://worker.local/api/v1/health", { method: "GET" });
+  const resV1 = await worker.fetch(reqV1, env);
+  assert.equal(resV1.status, 200);
+  const dataV1 = await resV1.json();
+  assert.equal(dataV1.status, "healthy");
 });
 
 test("Slice 2: Owner Bootstrap requires valid OWNER_ADMIN_SECRET (no TOFU)", async () => {

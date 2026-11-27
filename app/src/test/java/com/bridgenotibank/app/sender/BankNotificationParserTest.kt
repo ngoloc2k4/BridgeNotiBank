@@ -76,6 +76,14 @@ class BankNotificationParserTest {
         )
 
         assertNull("Should reject debit notifications", debitResult)
+
+        val debitPaymentResult = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "Giao dịch thanh toán thành công 45.000 VND tại Highlands Coffee",
+            bigText = ""
+        )
+        assertNull("Should reject purchase payments that lack credit indicators", debitPaymentResult)
     }
 
     @Test
