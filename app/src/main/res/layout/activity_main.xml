@@ -2,139 +2,163 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/color_background"
+    android:background="@color/color_bg_app"
     android:orientation="vertical">
 
-    <!-- Top Status Header -->
+    <!-- 1. Header Bar -->
     <LinearLayout
         android:id="@+id/headerBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/color_surface"
+        android:elevation="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="16dp"
-        android:paddingTop="12dp"
-        android:paddingRight="16dp"
-        android:paddingBottom="12dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="10dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_bolt" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
-                    android:src="@drawable/ic_dot_live" />
+                android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/txtAppTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:fontFamily="sans-serif-black"
+                    android:letterSpacing="0.02"
                     android:text="@string/app_name"
                     android:textColor="@color/color_text_primary"
-                    android:textSize="17sp"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
-            </LinearLayout>
 
-            <TextView
-                android:id="@+id/txtAppSubtitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:text="@string/app_tagline"
-                android:textColor="@color/color_text_secondary"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/txtAppSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/app_tagline"
+                    android:textColor="@color/color_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
         </LinearLayout>
 
+        <!-- Active Mode Badge -->
         <TextView
             android:id="@+id/txtModeBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_badge_success"
-            android:paddingStart="10dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="4dp"
-            android:text="POS THU NGÂN"
-            android:textColor="@color/color_inflow_green"
-            android:textSize="11sp"
+            android:background="@drawable/bg_badge_neutral"
+            android:fontFamily="sans-serif-medium"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="5dp"
+            android:text="POS"
+            android:textColor="@color/color_text_primary"
+            android:textSize="12sp"
             android:textStyle="bold" />
+
+        <!-- Header Demo Lab Button -->
+        <Button
+            android:id="@+id/btnHeaderDemo"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="🧪 Demo"
+            android:textAllCaps="false"
+            android:textColor="@color/color_text_primary"
+            android:textSize="12sp" />
+
+        <!-- Header Settings Button -->
+        <Button
+            android:id="@+id/btnHeaderSettings"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="⚙️ Cài Đặt"
+            android:textAllCaps="false"
+            android:textColor="@color/color_text_primary"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/color_border" />
-
-    <!-- Mode Selector Navigation Bar -->
+    <!-- 2. Dual-Tab Navigation (Active Mode & Settings) -->
     <LinearLayout
         android:id="@+id/navTabsContainer"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="@color/color_surface"
-        android:orientation="horizontal">
+        android:layout_height="wrap_content"
+        android:background="@color/color_surface_secondary"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp">
 
         <Button
-            android:id="@+id/tabPos"
-            style="?android:attr/borderlessButtonStyle"
+            android:id="@+id/tabActiveMode"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
-            android:text="@string/tab_pos"
-            android:textColor="@color/color_brand_blue"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/tabReceiver"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="@string/tab_receiver"
-            android:textColor="@color/color_text_secondary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/tabSender"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="@string/tab_sender"
-            android:textColor="@color/color_text_secondary"
+            android:background="@drawable/bg_btn_primary"
+            android:fontFamily="sans-serif-medium"
+            android:minHeight="0dp"
+            android:text="🏪 MÀN HÌNH THU NGÂN (POS)"
+            android:textAllCaps="false"
+            android:textColor="@color/color_white"
             android:textSize="13sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/tabSetup"
-            style="?android:attr/borderlessButtonStyle"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
-            android:text="@string/tab_setup"
+            android:background="@drawable/bg_btn_secondary"
+            android:fontFamily="sans-serif-medium"
+            android:minHeight="0dp"
+            android:text="⚙️ CÀI ĐẶT HỆ THỐNG"
+            android:textAllCaps="false"
             android:textColor="@color/color_text_secondary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="13sp" />
+
+        <!-- Legacy tabs kept hidden to preserve compatibility -->
+        <Button
+            android:id="@+id/tabPos"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+        <Button
+            android:id="@+id/tabReceiver"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+        <Button
+            android:id="@+id/tabSender"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/color_border" />
-
-    <!-- Scrollable Screen Content Container -->
+    <!-- 3. Main Content Container -->
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -144,27 +168,550 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:orientation="vertical">
 
-            <!-- ================= SCREEN 1: SETUP & SETTINGS ================= -->
+            <!-- ======================================================== -->
+            <!-- SCREEN 0: MODE CHOOSER (First Launch or Switch Mode)     -->
+            <!-- ======================================================== -->
             <LinearLayout
-                android:id="@+id/screenSetup"
+                android:id="@+id/screenModeChooser"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
+                android:padding="16dp"
                 android:visibility="gone">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/setup_title"
+                    android:fontFamily="sans-serif-black"
+                    android:gravity="center"
+                    android:text="@string/mode_chooser_title"
                     android:textColor="@color/color_text_primary"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
-                <!-- Step 1 Card: Role Selection -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="@string/mode_chooser_subtitle"
+                    android:textColor="@color/color_text_secondary"
+                    android:textSize="13sp" />
+
+                <!-- Card Option 1: POS -->
                 <LinearLayout
+                    android:id="@+id/cardChoosePos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_selected"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🏪"
+                            android:textSize="24sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="CHẾ ĐỘ POS (THU NGÂN &amp; LOA)"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_badge_success"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="2dp"
+                                android:text="Khuyên Dùng Cho Quầy Thu Ngân"
+                                android:textColor="@color/color_inflow_green"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <RadioButton
+                            android:id="@+id/rbSelectPos"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:clickable="false" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="• Hiển thị số tiền to rõ ràng khi khách chuyển khoản.\n• Phát chuông TingTing và giọng đọc tiếng Việt tức thì.\n• Cửa sổ nổi (Overlay) đè lên app bán hàng.\n• Thống kê tổng doanh thu ca làm việc."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Card Option 2: SENDER -->
+                <LinearLayout
+                    android:id="@+id/cardChooseSender"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="📡"
+                            android:textSize="24sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="CHẾ ĐỘ SENDER (MÁY ĐỌC NGÂN HÀNG)"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_badge_neutral"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="2dp"
+                                android:text="Cài Trên Máy Nhận SMS / App Bank"
+                                android:textColor="@color/color_text_secondary"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <RadioButton
+                            android:id="@+id/rbSelectSender"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="false"
+                            android:clickable="false" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="• Tự động đọc thông báo biến động từ Vietcombank, MB, Techcombank, MoMo...\n• Chạy ngầm 24/7 với chế độ bỏ qua tối ưu pin.\n• Tự động đẩy tin nhắn biến động vào Telegram và Cloudflare Worker.\n• Chuyển tiếp tức thì đến máy POS thu ngân."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Card Option 3: RECEIVER -->
+                <LinearLayout
+                    android:id="@+id/cardChooseReceiver"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="📥"
+                            android:textSize="24sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="CHẾ ĐỘ RECEIVER (MÁY BÁO ÂM TỪ XA)"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_badge_neutral"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="2dp"
+                                android:text="Máy Phụ Nhận Biến Động Từ Xa"
+                                android:textColor="@color/color_text_secondary"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <RadioButton
+                            android:id="@+id/rbSelectReceiver"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="false"
+                            android:clickable="false" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="• Nhận dữ liệu biến động số dư từ xa qua Cloudflare Worker.\n• Phát chuông TingTing và giọng đọc tiếng Việt độc lập.\n• Hộp thư doanh thu quản lý tập trung."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Save & Start Button -->
+                <Button
+                    android:id="@+id/btnSaveAndStartMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginBottom="24dp"
+                    android:background="@drawable/bg_btn_primary"
+                    android:fontFamily="sans-serif-black"
+                    android:text="@string/mode_chooser_btn_save"
+                    android:textAllCaps="false"
+                    android:textColor="@color/color_white"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- ======================================================== -->
+            <!-- SCREEN 1: POS THU NGÂN                                   -->
+            <!-- ======================================================== -->
+            <LinearLayout
+                android:id="@+id/screenPos"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="visible">
+
+                <!-- Hero Card: Giao dịch mới nhất -->
+                <LinearLayout
+                    android:id="@+id/posHeroCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_hero_pos"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.05"
+                        android:text="@string/pos_glance_label"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/txtPosHeroAmount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="sans-serif-black"
+                        android:text="+0 đ"
+                        android:textColor="@color/color_inflow_green"
+                        android:textSize="34sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtPosHeroBankTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Chưa có giao dịch"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtPosHeroMemo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Chờ khách quét mã QR chuyển khoản..."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="13sp" />
+
+                    <!-- Quick Action Buttons -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnReplayChime"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="@string/pos_replay_chime"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/btnToggleOverlay"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="Cửa Sổ Nổi: BẬT"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Doanh thu ca làm việc -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Tổng Tiền Ca Hôm Nay:"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/txtPosShiftTotal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-black"
+                        android:text="0 đ (0 GD)"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Lịch sử giao dịch -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/pos_history_title"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <!-- Empty State POS -->
+                <LinearLayout
+                    android:id="@+id/emptyStatePos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card_surface"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="28dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="📥"
+                        android:textSize="36sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/empty_state_title"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="@string/empty_state_desc"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnPosGoToDemo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:minHeight="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:text="⚡ Bắn Thử Giao Dịch Ngay"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/posTxContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- ======================================================== -->
+            <!-- SCREEN 2: SENDER NGÂN HÀNG                               -->
+            <!-- ======================================================== -->
+            <LinearLayout
+                android:id="@+id/screenSender"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <!-- Header SENDER -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-black"
+                    android:text="@string/sender_header_title"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/sender_header_desc"
+                    android:textColor="@color/color_text_secondary"
+                    android:textSize="12sp" />
+
+                <!-- Card 1: Quyền Truy Cập Thông Báo (Notification Access) -->
+                <LinearLayout
+                    android:id="@+id/cardSenderPermNotification"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🔔"
+                            android:textSize="20sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="QUYỀN ĐỌC THÔNG BÁO NGÂN HÀNG"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txtStatusPermNotiSender"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="🔴 Chưa cấp quyền đọc thông báo"
+                                android:textColor="@color/color_danger"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnGrantNotiSender"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="Cấp Quyền"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Bắt buộc bật quyền này để BridgeNotiBank tự động bắt thông báo tiền về khi có biến động từ app ngân hàng."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Card 2: Tối Ưu Hóa Pin (Ignore Battery Optimization) -->
+                <LinearLayout
+                    android:id="@+id/cardSenderPermBattery"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
@@ -172,10 +719,293 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="⚡"
+                            android:textSize="20sp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="TỐI ƯU HÓA PIN (CHẠY NGẦM LIÊN TỤC)"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txtStatusPermBatterySender"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="🟡 Chưa tắt tối ưu pin"
+                                android:textColor="@color/color_warning"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnIgnoreBatterySender"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="Tắt Tối Ưu"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Bật tùy chọn này để ngăn Android tự động kill app khi tắt màn hình, đảm bảo thông báo luôn được đọc tức thì 24/7."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Card 3: Danh Sách Ứng Dụng Đọc Thông Báo (Bank Apps Whitelist) -->
+                <LinearLayout
+                    android:id="@+id/cardSenderBankApps"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/sender_allowlist_title"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtBankAppsCount"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_neutral"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:text="Đang bật: 11 app"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Chỉ đọc thông báo biến động từ các ngân hàng và ví điện tử được chọn dưới đây:"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnEnableAllBankApps"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="@string/bank_apps_enable_all"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnDisableAllBankApps"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="@string/bank_apps_disable_all"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_danger"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <!-- Bank Switches -->
+                    <Switch
+                        android:id="@+id/swAppVcb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:checked="true"
+                        android:text="Vietcombank (VCB Digibank)"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppMb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="MB Bank (Ngân hàng Quân Đội)"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppTcb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="Techcombank Mobile"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppVpb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="VPBank NEO"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppAcb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="ACB ONE"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppBidv"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="BIDV SmartBanking"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppAgribank"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="Agribank Plus"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppTpb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="TPBank Mobile"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppVietin"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="VietinBank iPay"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppMomo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="Ví MoMo"
+                        android:textColor="@color/color_text_primary" />
+
+                    <Switch
+                        android:id="@+id/swAppZalopay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:checked="true"
+                        android:text="Ví ZaloPay"
+                        android:textColor="@color/color_text_primary" />
+
+                    <!-- Custom package addition -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/edtCustomPackage"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input_field"
+                            android:hint="Thêm package (VD: xyz.be.cake)"
+                            android:paddingHorizontal="10dp"
+                            android:textColor="@color/color_text_primary"
+                            android:textColorHint="@color/color_text_tertiary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnAddCustomPackage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="+ Thêm"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card 4: Thống Kê Chuyển Tiếp & Hàng Đợi (Outbox) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/setup_step1_title"
+                        android:text="TIẾN ĐỘ CHUYỂN TIẾP BIẾN ĐỘNG"
                         android:textColor="@color/color_text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -183,53 +1013,344 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="12dp"
                         android:orientation="horizontal">
 
-                        <Button
-                            android:id="@+id/btnSelectSender"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:text="@string/setup_role_sender" />
+                            android:background="@drawable/bg_btn_secondary"
+                            android:orientation="vertical"
+                            android:padding="12dp">
 
-                        <Button
-                            android:id="@+id/btnSelectReceiver"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
-                            android:layout_weight="1"
-                            android:text="@string/setup_role_receiver" />
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/sender_outbox_title"
+                                android:textColor="@color/color_text_secondary"
+                                android:textSize="11sp" />
 
-                        <Button
-                            android:id="@+id/btnSelectPos"
-                            style="@style/Widget.BridgeNotiBank.Button.Primary"
+                            <TextView
+                                android:id="@+id/txtSenderOutboxCount"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="0 GD"
+                                android:textColor="@color/color_inflow_green"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:text="@string/setup_role_pos" />
+                            android:background="@drawable/bg_btn_secondary"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/sender_pending_title"
+                                android:textColor="@color/color_text_secondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/txtSenderPendingCount"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="0 GD"
+                                android:textColor="@color/color_warning"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/txtRoleDesc"
+                    <Button
+                        android:id="@+id/btnSenderCreatePairing"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="@string/setup_role_pos_desc"
-                        android:textColor="@color/color_text_secondary"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="@string/sender_create_pairing_btn"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_brand_blue"
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <!-- Step 2 Card: System Permissions -->
+                <!-- Card 5: Nhật Ký Thông Báo Ngân Hàng Vừa Bắt Được -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/sender_recent_events_title"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/senderRecentTxContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <!-- Backward compatibility container -->
+                <Switch
+                    android:id="@+id/swVcb"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+                <Switch
+                    android:id="@+id/swMb"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+                <Switch
+                    android:id="@+id/swTcb"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- ======================================================== -->
+            <!-- SCREEN 3: RECEIVER NHẬN TỪ XA                            -->
+            <!-- ======================================================== -->
+            <LinearLayout
+                android:id="@+id/screenReceiver"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-black"
+                    android:text="@string/receiver_header_title"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtReceiverSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Tổng nhận hôm nay: 0 đ (0 giao dịch)"
+                    android:textColor="@color/color_text_secondary"
+                    android:textSize="13sp" />
+
+                <!-- Ô tìm kiếm -->
+                <EditText
+                    android:id="@+id/edtSearchReceiver"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_input_field"
+                    android:hint="@string/receiver_search_hint"
+                    android:paddingHorizontal="14dp"
+                    android:textColor="@color/color_text_primary"
+                    android:textColorHint="@color/color_text_tertiary"
+                    android:textSize="13sp" />
+
+                <!-- Giờ yên tĩnh -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/receiver_quiet_hours_title"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/receiver_quiet_hours_desc"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/swQuietHours"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="false" />
+                </LinearLayout>
+
+                <!-- Empty State Receiver -->
+                <LinearLayout
+                    android:id="@+id/emptyStateReceiver"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="28dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="📥"
+                        android:textSize="36sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/empty_state_title"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="@string/empty_state_desc"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnReceiverGoToDemo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:minHeight="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:text="⚡ Bắn Thử Giao Dịch Ngay"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/receiverTxContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- ======================================================== -->
+            <!-- SCREEN 4: CÀI ĐẶT HỆ THỐNG (SETTINGS)                     -->
+            <!-- ======================================================== -->
+            <LinearLayout
+                android:id="@+id/screenSetup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-black"
+                    android:text="@string/setup_title"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <!-- Card 1: Chế Độ Hoạt Động Hiện Tại -->
+                <LinearLayout
+                    android:id="@+id/cardCurrentMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/mode_active_label"
+                                android:textColor="@color/color_text_secondary"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txtSettingsCurrentMode"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:fontFamily="sans-serif-black"
+                                android:text="🏪 POS THU NGÂN"
+                                android:textColor="@color/color_inflow_green"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnSwitchMode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="14dp"
+                            android:text="@string/mode_switch_btn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_brand_blue"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Hidden legacy selector buttons to preserve tests -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone">
+                        <Button android:id="@+id/btnSelectSender" android:layout_width="0dp" android:layout_height="0dp" />
+                        <Button android:id="@+id/btnSelectReceiver" android:layout_width="0dp" android:layout_height="0dp" />
+                        <Button android:id="@+id/btnSelectPos" android:layout_width="0dp" android:layout_height="0dp" />
+                        <TextView android:id="@+id/txtRoleDesc" android:layout_width="0dp" android:layout_height="0dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card 2: Cấp Quyền Hệ Thống & Tối Ưu Pin -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_card_surface"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -242,50 +1363,145 @@
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
-                    <Switch
-                        android:id="@+id/swPermOverlay"
+                    <!-- Item: Notification Access -->
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:checked="true"
-                        android:text="@string/perm_overlay"
-                        android:textColor="@color/color_text_primary" />
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <TextView
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/perm_notification_listener"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txtSettingsNotiPermStatus"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="🔴 Chưa cấp quyền"
+                                android:textColor="@color/color_danger"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnSettingsGrantNoti"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="@string/perm_btn_grant"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <!-- Item: Overlay -->
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:text="@string/perm_overlay_desc"
-                        android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp" />
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <View
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/perm_overlay"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/perm_overlay_desc"
+                                android:textColor="@color/color_text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/swPermOverlay"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <!-- Item: Battery Optimization -->
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/color_border" />
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/perm_battery"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txtSettingsBatteryStatus"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="🟡 Chưa tắt tối ưu pin"
+                                android:textColor="@color/color_warning"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnSettingsIgnoreBattery"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="@string/perm_btn_ignore_battery"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
 
                     <Switch
                         android:id="@+id/swPermBattery"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:checked="true"
-                        android:text="@string/perm_battery"
-                        android:textColor="@color/color_text_primary" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/perm_battery_desc"
-                        android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp" />
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Step 3 Card: Device Pairing -->
+                <!-- Card 3: Ghép Đôi Mã 6 Số -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_card_surface"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -298,36 +1514,48 @@
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
-                    <EditText
-                        android:id="@+id/edtPairingCode"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_pin_box"
-                        android:gravity="center"
-                        android:hint="841920"
-                        android:inputType="number"
-                        android:letterSpacing="0.2"
-                        android:maxLength="6"
-                        android:textColor="@color/color_text_primary"
-                        android:textColorHint="@color/color_text_secondary"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnSubmitPairing"
-                        style="@style/Widget.BridgeNotiBank.Button.Primary"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/setup_pair_btn" />
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/edtPairingCode"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pin_box"
+                            android:gravity="center"
+                            android:hint="123456"
+                            android:inputType="number"
+                            android:letterSpacing="0.2"
+                            android:maxLength="6"
+                            android:textColor="@color/color_text_primary"
+                            android:textColorHint="@color/color_text_tertiary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnSubmitPairing"
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="@string/setup_pair_btn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="13sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <!-- Step 4 Card: Audio & TTS Voice Settings -->
+                <!-- Card 4: Âm Thanh & Giọng Đọc (TTS) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_card_surface"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -346,7 +1574,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/setting_audio_desc"
                         android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="11sp" />
 
                     <Switch
                         android:id="@+id/swTingTingAudio"
@@ -361,7 +1589,7 @@
                         android:id="@+id/swTtsVoice"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="6dp"
                         android:checked="true"
                         android:text="@string/setting_tts_switch"
                         android:textColor="@color/color_text_primary" />
@@ -370,25 +1598,28 @@
                         android:id="@+id/swAlarmChannel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:checked="false"
+                        android:layout_marginTop="6dp"
                         android:text="@string/setting_alarm_switch"
                         android:textColor="@color/color_text_primary" />
 
                     <Button
                         android:id="@+id/btnTestAudioAndTts"
-                        style="@style/Widget.BridgeNotiBank.Button.Secondary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="42dp"
                         android:layout_marginTop="12dp"
-                        android:text="@string/setting_audio_test_btn" />
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="@string/setting_audio_test_btn"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
-                <!-- Step 5 Card: Cloudflare Worker Settings -->
+                <!-- Card 5: Cloudflare Worker -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_card_surface"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -407,57 +1638,55 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/setting_worker_desc"
                         android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="11sp" />
 
                     <EditText
                         android:id="@+id/edtWorkerUrl"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="44dp"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_input_field"
                         android:hint="@string/setting_worker_url_hint"
-                        android:inputType="textUri"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="12dp"
                         android:textColor="@color/color_text_primary"
-                        android:textColorHint="@color/color_text_secondary"
+                        android:textColorHint="@color/color_text_tertiary"
                         android:textSize="13sp" />
 
                     <EditText
                         android:id="@+id/edtWorkerToken"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="44dp"
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_input_field"
                         android:hint="@string/setting_worker_token_hint"
-                        android:inputType="textPassword"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="12dp"
                         android:textColor="@color/color_text_primary"
-                        android:textColorHint="@color/color_text_secondary"
+                        android:textColorHint="@color/color_text_tertiary"
                         android:textSize="13sp" />
 
                     <EditText
                         android:id="@+id/edtDeviceId"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="44dp"
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_input_field"
                         android:hint="@string/setting_worker_device_hint"
-                        android:inputType="text"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="12dp"
                         android:textColor="@color/color_text_primary"
-                        android:textColorHint="@color/color_text_secondary"
+                        android:textColorHint="@color/color_text_tertiary"
                         android:textSize="13sp" />
 
                     <Button
                         android:id="@+id/btnSaveAndTestWorker"
-                        style="@style/Widget.BridgeNotiBank.Button.Primary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="@string/setting_worker_test_btn" />
+                        android:layout_height="44dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="@string/setting_worker_test_btn"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_brand_blue"
+                        android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/txtWorkerResult"
@@ -469,11 +1698,11 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Step 6 Card: Telegram Settings -->
+                <!-- Card 6: Tích Hợp Telegram Bot & Mẫu Tin Nhắn Tùy Chỉnh -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_card_surface"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -492,7 +1721,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/setting_telegram_desc"
                         android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="11sp" />
 
                     <Switch
                         android:id="@+id/swTelegramEnabled"
@@ -506,29 +1735,25 @@
                     <EditText
                         android:id="@+id/edtTelegramBotToken"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
-                        android:layout_marginTop="8dp"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
                         android:background="@drawable/bg_input_field"
                         android:hint="@string/setting_telegram_bot_token_hint"
-                        android:inputType="textPassword"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="12dp"
                         android:textColor="@color/color_text_primary"
-                        android:textColorHint="@color/color_text_secondary"
+                        android:textColorHint="@color/color_text_tertiary"
                         android:textSize="13sp" />
 
                     <EditText
                         android:id="@+id/edtTelegramTargetUserId"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="44dp"
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_input_field"
                         android:hint="@string/setting_telegram_target_user_hint"
-                        android:inputType="text"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="12dp"
                         android:textColor="@color/color_text_primary"
-                        android:textColorHint="@color/color_text_secondary"
+                        android:textColorHint="@color/color_text_tertiary"
                         android:textSize="13sp" />
 
                     <LinearLayout
@@ -540,57 +1765,155 @@
                         <EditText
                             android:id="@+id/edtTelegramGroupId"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="44dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_input_field"
                             android:hint="@string/setting_telegram_group_id_hint"
-                            android:inputType="text"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingHorizontal="10dp"
                             android:textColor="@color/color_text_primary"
-                            android:textColorHint="@color/color_text_secondary"
+                            android:textColorHint="@color/color_text_tertiary"
                             android:textSize="12sp" />
 
                         <EditText
                             android:id="@+id/edtTelegramTopicId"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="44dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_input_field"
                             android:hint="@string/setting_telegram_topic_id_hint"
-                            android:inputType="number"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingHorizontal="10dp"
                             android:textColor="@color/color_text_primary"
-                            android:textColorHint="@color/color_text_secondary"
+                            android:textColorHint="@color/color_text_tertiary"
                             android:textSize="12sp" />
                     </LinearLayout>
 
+                    <!-- MẪU TIN NHẮN TÙY CHỈNH (CUSTOM TELEGRAM TEMPLATE) -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/setting_telegram_template_title"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/setting_telegram_template_desc"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/edtTelegramMessageTemplate"
+                        android:layout_width="match_parent"
+                        android:layout_height="120dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_input_field"
+                        android:gravity="top|start"
+                        android:inputType="textMultiLine"
+                        android:padding="12dp"
+                        android:textColor="@color/color_text_primary"
+                        android:textColorHint="@color/color_text_tertiary"
+                        android:textSize="12sp" />
+
+                    <!-- Live Preview Card -->
+                    <LinearLayout
+                        android:id="@+id/cardTelegramPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/setting_telegram_template_preview_title"
+                            android:textColor="@color/color_brand_blue"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtTelegramTemplatePreview"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <!-- Template Action Buttons -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnResetTelegramTemplate"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="@string/setting_telegram_template_reset_btn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="11sp" />
+
+                        <Button
+                            android:id="@+id/btnTestTelegramTemplate"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1.3"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:text="@string/setting_telegram_template_test_btn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Connect buttons -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         android:orientation="horizontal">
 
                         <Button
                             android:id="@+id/btnSaveTelegramWorker"
-                            style="@style/Widget.BridgeNotiBank.Button.Primary"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="40dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
-                            android:text="@string/setting_telegram_save_btn" />
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="@string/setting_telegram_save_btn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_brand_blue"
+                            android:textSize="12sp" />
 
                         <Button
                             android:id="@+id/btnTestTelegram"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="40dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
-                            android:text="@string/setting_telegram_test_btn" />
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="@string/setting_telegram_test_btn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <TextView
@@ -603,11 +1926,11 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Step 7 Card: Dedicated Demo Lab & Data -->
+                <!-- Card 7: Phòng Thử Nghiệm & Dữ Liệu -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_card_surface"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -626,62 +1949,69 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/setting_demo_desc"
                         android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp" />
+                        android:textSize="11sp" />
 
                     <Button
                         android:id="@+id/btnOpenDemoScreen"
-                        style="@style/Widget.BridgeNotiBank.Button.Primary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="44dp"
                         android:layout_marginTop="12dp"
-                        android:text="@string/setting_demo_open_btn" />
+                        android:background="@drawable/bg_btn_primary"
+                        android:minHeight="0dp"
+                        android:text="@string/setting_demo_open_btn"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <Button
                         android:id="@+id/btnClearAllData"
-                        style="@style/Widget.BridgeNotiBank.Button.Secondary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="42dp"
                         android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
                         android:text="@string/setting_clear_data_btn"
-                        android:textColor="@color/color_danger" />
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_danger"
+                        android:textSize="12sp" />
                 </LinearLayout>
-
             </LinearLayout>
 
-            <!-- ================= SCREEN: DEDICATED DEMO LAB ================= -->
+            <!-- ======================================================== -->
+            <!-- SCREEN 5: PHÒNG THỬ NGHIỆM CHUYÊN BIỆT (DEMO LAB)        -->
+            <!-- ======================================================== -->
             <LinearLayout
                 android:id="@+id/screenDemoLab"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
+                android:padding="16dp"
                 android:visibility="gone">
 
                 <Button
                     android:id="@+id/btnBackFromDemo"
-                    style="@style/Widget.BridgeNotiBank.Button.Secondary"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="12dp"
                     android:text="@string/demo_back_btn"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/demo_title"
-                    android:textColor="@color/color_text_primary"
-                    android:textSize="18sp"
+                    android:textAllCaps="false"
+                    android:textColor="@color/color_brand_blue"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Giả lập biến động giao dịch ngân hàng để test chuông, giọng đọc tiếng Việt và cửa sổ nổi POS."
-                    android:textColor="@color/color_text_secondary"
-                    android:textSize="13sp" />
+                    android:layout_marginTop="12dp"
+                    android:fontFamily="sans-serif-black"
+                    android:text="@string/demo_title"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
 
-                <!-- Simulator Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -706,44 +2036,54 @@
 
                         <Button
                             android:id="@+id/btnQuickMb"
-                            style="@style/Widget.BridgeNotiBank.Button.Primary"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="38dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
                             android:text="MB Bank"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
                             android:textSize="11sp" />
 
                         <Button
                             android:id="@+id/btnQuickVcb"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="2dp"
-                            android:layout_marginEnd="2dp"
+                            android:layout_height="38dp"
+                            android:layout_marginHorizontal="2dp"
                             android:layout_weight="1"
-                            android:text="Vietcom"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="VCB"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
                             android:textSize="11sp" />
 
                         <Button
                             android:id="@+id/btnQuickTcb"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="2dp"
-                            android:layout_marginEnd="2dp"
+                            android:layout_height="38dp"
+                            android:layout_marginHorizontal="2dp"
                             android:layout_weight="1"
-                            android:text="Techcom"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="TCB"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
                             android:textSize="11sp" />
 
                         <Button
                             android:id="@+id/btnQuickAcb"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="38dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
                             android:text="ACB"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -759,20 +2099,16 @@
                     <EditText
                         android:id="@+id/edtDemoAmount"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="48dp"
                         android:layout_marginTop="6dp"
                         android:background="@drawable/bg_input_field"
-                        android:gravity="center_vertical"
-                        android:hint="250000"
                         android:inputType="number"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="250000"
                         android:textColor="@color/color_inflow_green"
-                        android:textSize="16sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
-                    <!-- Quick amount chips -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -781,44 +2117,54 @@
 
                         <Button
                             android:id="@+id/chipAmount50k"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
-                            android:text="50k"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="50.000"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_secondary"
                             android:textSize="11sp" />
 
                         <Button
                             android:id="@+id/chipAmount250k"
-                            style="@style/Widget.BridgeNotiBank.Button.Primary"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
-                            android:layout_marginStart="2dp"
-                            android:layout_marginEnd="2dp"
+                            android:layout_height="34dp"
+                            android:layout_marginHorizontal="2dp"
                             android:layout_weight="1"
-                            android:text="250k"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:text="250.000"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
                             android:textSize="11sp" />
 
                         <Button
                             android:id="@+id/chipAmount500k"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
-                            android:layout_marginStart="2dp"
-                            android:layout_marginEnd="2dp"
+                            android:layout_height="34dp"
+                            android:layout_marginHorizontal="2dp"
                             android:layout_weight="1"
-                            android:text="500k"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="500.000"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_secondary"
                             android:textSize="11sp" />
 
                         <Button
                             android:id="@+id/chipAmount1200k"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
-                            android:text="1.2tr"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="1.200.000"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -834,557 +2180,124 @@
                     <EditText
                         android:id="@+id/edtDemoMemo"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
+                        android:layout_height="44dp"
                         android:layout_marginTop="6dp"
                         android:background="@drawable/bg_input_field"
-                        android:hint="BAN 12 TO PHO DAC BIET"
-                        android:inputType="text"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingHorizontal="14dp"
                         android:text="BAN 12 TO PHO DAC BIET"
                         android:textColor="@color/color_text_primary"
                         android:textSize="13sp" />
 
-                    <!-- Main Fire Button -->
                     <Button
                         android:id="@+id/btnExecuteDemoTx"
-                        style="@style/Widget.BridgeNotiBank.Button.Primary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="@string/demo_trigger_btn" />
+                        android:layout_height="50dp"
+                        android:layout_marginTop="18dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:fontFamily="sans-serif-black"
+                        android:minHeight="0dp"
+                        android:text="@string/demo_trigger_btn"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-                    <!-- Quick Audio Tests -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:orientation="horizontal">
 
                         <Button
                             android:id="@+id/btnDemoChimeOnly"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="38dp"
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
-                            android:text="Nghe Chuông" />
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="🔔 Chỉ Chuông"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
 
                         <Button
                             android:id="@+id/btnDemoTtsOnly"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="38dp"
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
-                            android:text="Nghe Giọng Đọc" />
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="🔊 Chỉ Đọc TTS"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <Button
                         android:id="@+id/btnCleanDemoHistory"
-                        style="@style/Widget.BridgeNotiBank.Button.Secondary"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
                         android:text="@string/demo_clear_btn"
-                        android:textColor="@color/color_danger" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- ================= SCREEN 2: SENDER ================= -->
-            <LinearLayout
-                android:id="@+id/screenSender"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/sender_header_title"
-                    android:textColor="@color/color_text_primary"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/sender_header_desc"
-                    android:textColor="@color/color_text_secondary"
-                    android:textSize="13sp" />
-
-                <!-- Telemetry Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card_surface"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/sender_outbox_title"
-                            android:textColor="@color/color_text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/txtSenderOutboxCount"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="0 GD"
-                            android:textColor="@color/color_inflow_green"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginBottom="10dp"
-                        android:background="@color/color_border" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/sender_pending_title"
-                            android:textColor="@color/color_text_secondary"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/txtSenderPendingCount"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_badge_neutral"
-                            android:paddingStart="8dp"
-                            android:paddingTop="2dp"
-                            android:paddingEnd="8dp"
-                            android:paddingBottom="2dp"
-                            android:text="0 tồn đọng"
-                            android:textColor="@color/color_text_secondary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- Bank Allowlist Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card_surface"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/sender_allowlist_title"
-                        android:textColor="@color/color_text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <Switch
-                        android:id="@+id/swVcb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:checked="true"
-                        android:text="Vietcombank (VCB)"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swMb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:checked="true"
-                        android:text="MB Bank"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swTcb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:checked="true"
-                        android:text="Techcombank"
-                        android:textColor="@color/color_text_primary" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btnSenderCreatePairing"
-                    style="@style/Widget.BridgeNotiBank.Button.Secondary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/sender_create_pairing_btn" />
-            </LinearLayout>
-
-            <!-- ================= SCREEN 3: RECEIVER ================= -->
-            <LinearLayout
-                android:id="@+id/screenReceiver"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/receiver_header_title"
-                    android:textColor="@color/color_text_primary"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txtReceiverSummary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Hôm nay: 0 GD · + 0 đ"
-                    android:textColor="@color/color_inflow_green"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <!-- Search Input -->
-                <EditText
-                    android:id="@+id/edtSearchReceiver"
-                    android:layout_width="match_parent"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_input_field"
-                    android:hint="@string/receiver_search_hint"
-                    android:inputType="text"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:textColor="@color/color_text_primary"
-                    android:textColorHint="@color/color_text_secondary"
-                    android:textSize="13sp" />
-
-                <!-- Transaction List Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card_surface"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Giao Dịch Gần Nhất"
-                        android:textColor="@color/color_text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <!-- Empty State for Receiver -->
-                    <LinearLayout
-                        android:id="@+id/emptyStateReceiver"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:layout_marginBottom="16dp"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical"
-                        android:visibility="visible">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/empty_state_title"
-                            android:textColor="@color/color_text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:gravity="center"
-                            android:text="@string/empty_state_desc"
-                            android:textColor="@color/color_text_secondary"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btnReceiverGoToDemo"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/empty_state_cta"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/receiverTxContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="vertical" />
-                </LinearLayout>
-
-                <!-- Quiet Hours Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card_surface"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <Switch
-                        android:id="@+id/swQuietHours"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:text="@string/receiver_quiet_hours_title"
-                        android:textColor="@color/color_text_primary" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/receiver_quiet_hours_desc"
-                        android:textColor="@color/color_text_secondary"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_danger"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
-
-            <!-- ================= SCREEN 4: POS ================= -->
-            <LinearLayout
-                android:id="@+id/screenPos"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="visible">
-
-                <!-- Hero Glance Box -->
-                <LinearLayout
-                    android:id="@+id/posHeroCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_hero_pos"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:padding="22dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/pos_glance_label"
-                        android:textColor="@color/color_text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/txtPosHeroAmount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="+ 0 đ"
-                        android:textColor="@color/color_inflow_green"
-                        android:textSize="34sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/txtPosHeroBankTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Chờ giao dịch tiếp theo..."
-                        android:textColor="@color/color_text_secondary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/txtPosHeroMemo"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="Sẵn sàng nhận thanh toán"
-                        android:textColor="@color/color_text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Quick Actions Bar -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnReplayChime"
-                        style="@style/Widget.BridgeNotiBank.Button.Secondary"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="@string/pos_replay_chime" />
-
-                    <Button
-                        android:id="@+id/btnToggleOverlay"
-                        style="@style/Widget.BridgeNotiBank.Button.Secondary"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="Cửa Sổ Nổi: Bật" />
-                </LinearLayout>
-
-                <!-- History Card -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card_surface"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/pos_history_title"
-                            android:textColor="@color/color_text_primary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/txtPosShiftTotal"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Tổng ca: 0 đ"
-                            android:textColor="@color/color_inflow_green"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <!-- Empty State for POS -->
-                    <LinearLayout
-                        android:id="@+id/emptyStatePos"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:layout_marginBottom="16dp"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical"
-                        android:visibility="visible">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/empty_state_title"
-                            android:textColor="@color/color_text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:gravity="center"
-                            android:text="@string/empty_state_desc"
-                            android:textColor="@color/color_text_secondary"
-                            android:textSize="12sp" />
-
-                        <Button
-                            android:id="@+id/btnPosGoToDemo"
-                            style="@style/Widget.BridgeNotiBank.Button.Secondary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="36dp"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/empty_state_cta"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/posTxContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="vertical" />
-                </LinearLayout>
-            </LinearLayout>
-
         </LinearLayout>
     </ScrollView>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/color_border" />
-
-    <!-- Persistent Bottom Action Bar (Clean Real Merchant Bar) -->
+    <!-- 4. Persistent Bottom Quick Control Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:background="@color/color_surface"
+        android:elevation="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="10dp">
+        android:paddingHorizontal="16dp">
 
         <Button
             android:id="@+id/btnSoundToggle"
-            style="@style/Widget.BridgeNotiBank.Button.Secondary"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
             android:text="@string/sound_on"
+            android:textAllCaps="false"
             android:textColor="@color/color_inflow_green"
             android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnTtsToggle"
-            style="@style/Widget.BridgeNotiBank.Button.Secondary"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="3dp"
-            android:layout_marginEnd="6dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="4dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
             android:text="@string/tts_on"
+            android:textAllCaps="false"
             android:textColor="@color/color_inflow_green"
             android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnOpenSettingsNav"
-            style="@style/Widget.BridgeNotiBank.Button.Secondary"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="3dp"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
             android:text="@string/btn_open_settings"
-            android:textColor="@color/color_brand_blue"
+            android:textAllCaps="false"
+            android:textColor="@color/color_text_primary"
             android:textSize="12sp" />
     </LinearLayout>
-
 </LinearLayout>

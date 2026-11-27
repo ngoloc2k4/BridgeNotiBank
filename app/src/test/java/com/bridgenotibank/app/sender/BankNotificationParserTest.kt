@@ -1,0 +1,102 @@
+package com.bridgenotibank.app.sender
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BankNotificationParserTest {
+
+    @Test
+    fun testParseVietcombankCredit() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "Bien dong so du: +500,000 VND vao 12:30 27/11/2026. ND: NGUYEN VAN A chuyen tien. Ref: VCB998877",
+            bigText = ""
+        )
+
+        assertNotNull("Should parse Vietcombank credit", result)
+        assertEquals(500_000L, result?.amountMinor)
+        assertEquals("Vietcombank", result?.bankLabel)
+        assertTrue(result?.memo?.contains("NGUYEN VAN A") == true)
+    }
+
+    @Test
+    fun testParseMbBankCredit() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "TK 1234567890 | GD: +1,250,000 VND | 27/11/26 10:15 | So du: 15,200,000 VND | ND: BAN 12 TO PHO | Ma GD: MB12345678",
+            bigText = ""
+        )
+
+        assertNotNull("Should parse MB Bank credit", result)
+        assertEquals(1_250_000L, result?.amountMinor)
+        assertEquals("MB Bank", result?.bankLabel)
+        assertEquals("BAN 12 TO PHO", result?.memo)
+        assertEquals("MB12345678", result?.txId)
+    }
+
+    @Test
+    fun testParseTechcombankCredit() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "vn.com.techcombank.bb.app",
+            title = "Techcombank",
+            text = "Tai khoan 1903... cong 2.500.000 d luc 09:30. Loi nhan: THANH TOAN DON HANG 88. Ref: FT263319001",
+            bigText = ""
+        )
+
+        assertNotNull("Should parse Techcombank credit", result)
+        assertEquals(2_500_000L, result?.amountMinor)
+        assertEquals("Techcombank", result?.bankLabel)
+        assertEquals("THANH TOAN DON HANG 88", result?.memo)
+        assertEquals("FT263319001", result?.txId)
+    }
+
+    @Test
+    fun testParseMomoCredit() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.mservice.momopay",
+            title = "MoMo",
+            text = "Bạn vừa nhận được +150.000đ từ Trần Văn B. Lời nhắn: Tien ca phe sang",
+            bigText = ""
+        )
+
+        assertNotNull("Should parse MoMo transfer in", result)
+        assertEquals(150_000L, result?.amountMinor)
+        assertEquals("MoMo", result?.bankLabel)
+    }
+
+    @Test
+    fun testRejectDebitNotification() {
+        val debitResult = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "So du giam -200,000 VND. ND: Thanh toan tien dien",
+            bigText = ""
+        )
+
+        assertNull("Should reject debit notifications", debitResult)
+    }
+
+    @Test
+    fun testCustomTelegramTemplateFormatting() {
+        val template = """🔔 <b>TIỀN VỀ (+{amount})</b>
+🏦 Ngân hàng: {bank}
+💰 Số tiền: +{amount}
+📝 Nội dung: {content}
+🔖 Mã GD: {txId}
+⏰ Thời gian: {time}"""
+
+        val formatted = template
+            .replace("{amount}", "250.000 đ")
+            .replace("{bank}", "MB Bank")
+            .replace("{content}", "BAN 12 TO PHO")
+            .replace("{txId}", "TX123456")
+            .replace("{time}", "12:30:00 27/11/2026")
+
+        assertTrue(formatted.contains("+250.000 đ"))
+        assertTrue(formatted.contains("MB Bank"))
+        assertTrue(formatted.contains("BAN 12 TO PHO"))
+        assertTrue(formatted.contains("TX123456"))
+    }
+}

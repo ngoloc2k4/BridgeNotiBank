@@ -16,26 +16,46 @@
     <string name="status_paired">Đã Ghép Đôi</string>
     <string name="status_sync_ok">Đồng Bộ Bù OK</string>
 
+    <!-- Mode Chooser Screen -->
+    <string name="mode_chooser_title">CHỌN CHẾ ĐỘ HOẠT ĐỘNG</string>
+    <string name="mode_chooser_subtitle">Mỗi máy đóng một vai trò chuyên biệt. Bạn có thể đổi lại trong Cài Đặt bất cứ lúc nào.</string>
+    <string name="mode_chooser_btn_save">LƯU CHẾ ĐỘ &amp; BẮT ĐẦU SỬ DỤNG</string>
+    <string name="mode_switch_btn">🔄 Đổi Chế Độ Sử Dụng</string>
+    <string name="mode_active_label">CHẾ ĐỘ ĐANG CHẠY</string>
+
+    <!-- Mode Roles -->
+    <string name="setup_role_pos">POS THU NGÂN</string>
+    <string name="setup_role_pos_desc">Dành cho quầy bán hàng: Màn hình lớn hiển thị số tiền thanh toán, chuông TingTing, giọng đọc TTS tiếng Việt, bong bóng nổi đa nhiệm.</string>
+    <string name="setup_role_sender">SENDER NGÂN HÀNG</string>
+    <string name="setup_role_sender_desc">Dành cho máy cài app ngân hàng/SIM nhận tin: Tự động bắt biến động tiền vào Vietcombank, MB, Techcombank..., đẩy lên Worker &amp; Telegram.</string>
+    <string name="setup_role_receiver">RECEIVER NHẬN TỪ XA</string>
+    <string name="setup_role_receiver_desc">Dành cho điện thoại/máy tính bảng phụ: Nhận dữ liệu biến động từ xa qua Cloudflare Worker, phát chuông TingTing và giọng đọc độc lập.</string>
+
     <!-- Setup Screen -->
     <string name="setup_title">Cài Đặt &amp; Cấu Hình Hệ Thống</string>
-    <string name="setup_step1_title">1. Chọn vai trò thiết bị này</string>
-    <string name="setup_role_sender">SENDER</string>
-    <string name="setup_role_sender_desc">Máy cắm sạc tại quầy, cài app ngân hàng để bắt biến động tiền về</string>
-    <string name="setup_role_receiver">RECEIVER</string>
-    <string name="setup_role_receiver_desc">Điện thoại quản lý, xem biến động từ xa và đọc giọng nói tiếng Việt</string>
-    <string name="setup_role_pos">POS</string>
-    <string name="setup_role_pos_desc">Màn hình thu ngân, hiển thị số tiền to rõ và chuông Ting Ting tại quầy</string>
-
-    <string name="setup_step2_title">2. Cấp quyền hệ thống</string>
+    <string name="setup_step1_title">1. Chế độ hoạt động hiện tại</string>
+    <string name="setup_step2_title">2. Cấp quyền hệ thống &amp; Tối ưu pin</string>
     <string name="perm_notification_listener">Quyền đọc thông báo ngân hàng</string>
-    <string name="perm_notification_listener_desc">Bắt buộc cho máy SENDER để bắt tin tiền về</string>
+    <string name="perm_notification_listener_desc">Bắt buộc cho máy SENDER để tự động bắt thông báo tiền về</string>
     <string name="perm_overlay">Quyền hiển thị cửa sổ nổi (Overlay)</string>
     <string name="perm_overlay_desc">Hiện banner số tiền đè lên app bán hàng POS</string>
     <string name="perm_battery">Bỏ qua tối ưu hóa pin</string>
     <string name="perm_battery_desc">Ngăn Android dừng dịch vụ nền khi máy khóa màn hình</string>
+    <string name="perm_status_granted">🟢 ĐÃ CẤP QUYỀN</string>
+    <string name="perm_status_denied">🔴 CHƯA CẤP QUYỀN</string>
+    <string name="perm_btn_grant">Cấp Quyền Ngay</string>
+    <string name="perm_battery_ignored">🟢 ĐÃ TỐI ƯU (CHẠY NGẦM KHÔNG TẮT)</string>
+    <string name="perm_battery_not_ignored">🟡 CHƯA TẮT TỐI ƯU PIN</string>
+    <string name="perm_btn_ignore_battery">Tắt Tối Ưu Pin</string>
 
     <string name="setup_step3_title">3. Ghép đôi thiết bị (Mã 6 số)</string>
     <string name="setup_pair_btn">Xác Nhận Ghép Đôi</string>
+
+    <!-- Bank Apps Selection -->
+    <string name="setting_bank_apps_title">3. Ứng Dụng Đọc Thông Báo</string>
+    <string name="setting_bank_apps_desc">Chỉ đọc biến động số dư từ các app ngân hàng &amp; ví điện tử được bật</string>
+    <string name="bank_apps_enable_all">Bật Tất Cả</string>
+    <string name="bank_apps_disable_all">Tắt Tất Cả</string>
 
     <!-- Audio & TTS Settings -->
     <string name="setting_audio_title">4. Âm Thanh &amp; Giọng Đọc (TTS)</string>
@@ -62,7 +82,14 @@
     <string name="setting_telegram_topic_id_hint">Topic ID / Thread ID (Tùy chọn, VD: 12)</string>
     <string name="setting_telegram_switch">Bật gửi thông báo Telegram</string>
     <string name="setting_telegram_save_btn">Lưu Lên Worker</string>
-    <string name="setting_telegram_test_btn">Gửi Thử Tin Nhắn Telegram</string>
+    <string name="setting_telegram_test_btn">Gửi Thử Tin Nhắn Kết Nối</string>
+
+    <!-- Telegram Custom Template -->
+    <string name="setting_telegram_template_title">Mẫu Tin Nhắn Biến Động Số Dư (Telegram Template)</string>
+    <string name="setting_telegram_template_desc">Tùy biến nội dung tin nhắn gửi vào Telegram. Biến hỗ trợ: {bank}, {amount}, {content}, {txId}, {time}, {account}. Hỗ trợ thẻ HTML chuẩn Telegram (&lt;b&gt;, &lt;i&gt;, &lt;code&gt;).</string>
+    <string name="setting_telegram_template_preview_title">Xem Trước Tin Nhắn Trên Telegram:</string>
+    <string name="setting_telegram_template_test_btn">Gửi Thử Tin Nhắn Mẫu ➔ Telegram</string>
+    <string name="setting_telegram_template_reset_btn">Khôi Phục Mẫu Mặc Định</string>
 
     <!-- Demo Lab Card in Settings -->
     <string name="setting_demo_title">7. Dữ Liệu &amp; Phòng Thử Nghiệm</string>
@@ -72,7 +99,7 @@
 
     <!-- Demo Lab Dedicated Screen -->
     <string name="demo_title">Phòng Thử Nghiệm &amp; Giả Lập</string>
-    <string name="demo_back_btn">← Quay Lại Cài Đặt</string>
+    <string name="demo_back_btn">← Quay Lại</string>
     <string name="demo_choose_bank">Ngân hàng thụ hưởng:</string>
     <string name="demo_amount_label">Số tiền nhận (VND):</string>
     <string name="demo_memo_label">Nội dung chuyển khoản (Memo):</string>
@@ -81,11 +108,12 @@
 
     <!-- SENDER Screen -->
     <string name="sender_header_title">Máy Trạm SENDER</string>
-    <string name="sender_header_desc">Giám sát chuyển tiếp biến động ngân hàng</string>
+    <string name="sender_header_desc">Tự động đọc thông báo biến động ngân hàng và chuyển tiếp</string>
     <string name="sender_outbox_title">Đã chuyển hôm nay</string>
     <string name="sender_pending_title">Hàng đợi chưa gửi (Outbox)</string>
     <string name="sender_battery_title">Nguồn điện máy trạm</string>
-    <string name="sender_allowlist_title">Ứng Dụng Ngân Hàng Được Phép</string>
+    <string name="sender_allowlist_title">Ngân Hàng &amp; Ví Điện Tử Theo Dõi</string>
+    <string name="sender_recent_events_title">Nhật Ký Thông Báo Ngân Hàng Bắt Được</string>
     <string name="sender_create_pairing_btn">Tạo Mã Ghép Nối 10 Phút</string>
 
     <!-- RECEIVER Screen -->

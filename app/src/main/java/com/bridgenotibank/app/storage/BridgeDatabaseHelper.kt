@@ -102,6 +102,16 @@ class BridgeDatabaseHelper(context: Context) :
     }
 
     @Synchronized
+    fun isPackageAllowed(packageName: String): Boolean {
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM allowed_packages WHERE package_name = ? LIMIT 1",
+            arrayOf(packageName.trim())
+        ).use { c ->
+            return c.moveToFirst()
+        }
+    }
+
+    @Synchronized
     fun setPackageAllowed(packageName: String, displayName: String, allowed: Boolean, nowMs: Long = System.currentTimeMillis()) {
         if (allowed) {
             val values = ContentValues().apply {
@@ -112,6 +122,41 @@ class BridgeDatabaseHelper(context: Context) :
             writableDatabase.insertWithOnConflict("allowed_packages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         } else {
             writableDatabase.delete("allowed_packages", "package_name = ?", arrayOf(packageName.trim()))
+        }
+    }
+
+    @Synchronized
+    fun seedDefaultBankAppsIfEmpty() {
+        val existing = getAllowedPackages()
+        if (existing.isEmpty()) {
+            val defaultApps = listOf(
+                "com.VCB" to "Vietcombank",
+                "com.mbmobile" to "MB Bank",
+                "vn.com.techcombank.bb.app" to "Techcombank",
+                "com.vpb.neo" to "VPBank",
+                "mobile.acb.com.vn" to "ACB",
+                "com.vnpay.bidv" to "BIDV",
+                "com.vnpay.agribank" to "Agribank",
+                "com.tpb.mb.gprsandroid" to "TPBank",
+                "com.vietinbank.ipay" to "VietinBank",
+                "com.mservice.momopay" to "MoMo",
+                "vn.com.vng.zalopay" to "ZaloPay"
+            )
+            val now = System.currentTimeMillis()
+            writableDatabase.beginTransaction()
+            try {
+                for ((pkg, name) in defaultApps) {
+                    val values = ContentValues().apply {
+                        put("package_name", pkg)
+                        put("display_name", name)
+                        put("added_at", now)
+                    }
+                    writableDatabase.insertWithOnConflict("allowed_packages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                writableDatabase.setTransactionSuccessful()
+            } finally {
+                writableDatabase.endTransaction()
+            }
         }
     }
 
