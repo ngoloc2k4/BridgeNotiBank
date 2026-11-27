@@ -28,14 +28,14 @@ class UiTransactionFilterTest {
 
     @Test
     fun testFilterSubstringMatchesMultiple() {
-        val query = "mb"
+        val query = "combank"
         val filtered = sampleList.filter {
             it.bank.lowercase().contains(query) ||
             it.memo.lowercase().contains(query) ||
             it.amount.toString().contains(query)
         }
         assertEquals(2, filtered.size)
-        assertTrue(filtered.any { it.bank == "MB Bank" })
+        assertTrue(filtered.any { it.bank == "Vietcombank" })
         assertTrue(filtered.any { it.bank == "Techcombank" })
     }
 
