@@ -16,14 +16,27 @@ class UiTransactionFilterTest {
 
     @Test
     fun testFilterByBankCaseInsensitive() {
-        val query = "mb"
+        val query = "vietcom"
         val filtered = sampleList.filter {
             it.bank.lowercase().contains(query) ||
             it.memo.lowercase().contains(query) ||
             it.amount.toString().contains(query)
         }
         assertEquals(1, filtered.size)
-        assertEquals("MB Bank", filtered[0].bank)
+        assertEquals("Vietcombank", filtered[0].bank)
+    }
+
+    @Test
+    fun testFilterSubstringMatchesMultiple() {
+        val query = "mb"
+        val filtered = sampleList.filter {
+            it.bank.lowercase().contains(query) ||
+            it.memo.lowercase().contains(query) ||
+            it.amount.toString().contains(query)
+        }
+        assertEquals(2, filtered.size)
+        assertTrue(filtered.any { it.bank == "MB Bank" })
+        assertTrue(filtered.any { it.bank == "Techcombank" })
     }
 
     @Test
