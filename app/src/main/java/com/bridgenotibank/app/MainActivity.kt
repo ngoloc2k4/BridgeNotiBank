@@ -25,6 +25,7 @@ import android.widget.RadioButton
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import com.bridgenotibank.app.audio.AppTtsPlayer
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
 import com.bridgenotibank.app.audio.VietnameseCurrencySpeller
@@ -281,11 +282,12 @@ class MainActivity : Activity() {
         refreshSenderTelemetry()
 
         val filter = IntentFilter(BankNotificationListenerService.ACTION_NEW_TRANSACTION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(transactionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(transactionReceiver, filter)
-        }
+        ContextCompat.registerReceiver(
+            this,
+            transactionReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     override fun onPause() {
