@@ -882,17 +882,12 @@ class MainActivity : Activity() {
             .setView(dialogView)
             .create()
 
-        dialogView.findViewById<TextView>(R.id.txtDlgAmount).text = "+ ${formatVnd(tx.amount)}"
-        dialogView.findViewById<TextView>(R.id.txtDlgBank).text = tx.bank
-        dialogView.findViewById<TextView>(R.id.txtDlgTime).text = tx.time
-        dialogView.findViewById<TextView>(R.id.txtDlgMemo).text = tx.memo
-        dialogView.findViewById<TextView>(R.id.txtDlgTxId).text = tx.id
+        dialogView.findViewById<TextView>(R.id.txtDialogAmount)?.text = "+ ${formatVnd(tx.amount)}"
+        dialogView.findViewById<TextView>(R.id.txtDialogBankTime)?.text = "${tx.bank} · ${tx.time}"
+        dialogView.findViewById<TextView>(R.id.txtDialogMemo)?.text = tx.memo
+        dialogView.findViewById<TextView>(R.id.txtDialogTxId)?.text = tx.id
 
-        dialogView.findViewById<Button>(R.id.btnDlgPlayTing).setOnClickListener {
-            announceTransaction(tx.amount, tx.bank, forceAnnounce = true)
-        }
-
-        dialogView.findViewById<Button>(R.id.btnDlgClose).setOnClickListener {
+        dialogView.findViewById<Button>(R.id.btnDialogClose)?.setOnClickListener {
             dialog.dismiss()
         }
 
