@@ -1107,7 +1107,56 @@
   </div>
 
   <!-- Mobile / POS Device Frame -->
-  <div class="device-viewport">
+  <div class="device-viewport" style="position:relative;">
+
+    <!-- Messenger Floating Chat Head (Draggable / Clickable Bong Bóng Nổi) -->
+    <div id="messengerChatHeadRoot" style="position:absolute; top:240px; right:12px; z-index:9000; display:flex; align-items:center; gap:8px;">
+      <!-- Snippet Toast -->
+      <div id="messengerSnippetToast" onclick="toggleMessengerWindow()" style="display:none; background:rgba(15,23,42,0.95); border:1px solid #38BDF8; border-radius:12px; padding:6px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.6); cursor:pointer; animation:popIn 0.2s ease;">
+        <div style="font-size:13px; font-weight:900; color:#10B981;">+500.000 ₫</div>
+        <div style="font-size:10px; color:#E2E8F0;">VCB • Chạm để mở</div>
+      </div>
+      <!-- Circular Bubble Avatar -->
+      <div id="messengerBubbleAvatar" onclick="toggleMessengerWindow()" style="width:54px; height:54px; border-radius:50%; background:linear-gradient(135deg, #2563EB, #10B981); border:2.5px solid #FFFFFF; box-shadow:0 8px 24px rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; cursor:pointer; position:relative; transition:transform 0.2s;">
+        <span style="font-size:24px;">💬</span>
+        <span id="messengerBadge" style="position:absolute; top:-2px; right:-2px; width:20px; height:20px; border-radius:50%; background:#EF4444; border:1.5px solid #FFFFFF; color:#FFF; font-size:10px; font-weight:800; display:flex; align-items:center; justify-content:center;">₫</span>
+      </div>
+    </div>
+
+    <!-- Messenger Chat Flyout Window -->
+    <div id="messengerFlyoutWindow" style="position:absolute; top:110px; left:14px; right:14px; z-index:9100; background:linear-gradient(145deg, #0B132B, #1C2541); border:1.5px solid #2563EB; border-radius:20px; padding:16px; box-shadow:0 24px 50px rgba(0,0,0,0.8); display:none; animation:popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg, #2563EB, #10B981); display:flex; align-items:center; justify-content:center; font-size:18px;">🏦</div>
+          <div>
+            <div style="font-size:13px; font-weight:800; color:#F9FAFB;">Vietcombank Thu Ngân</div>
+            <div style="font-size:11px; color:#10B981; display:flex; align-items:center; gap:4px;">
+              <span style="width:6px; height:6px; border-radius:50%; background:#10B981; display:inline-block;"></span>
+              Trực tuyến • Báo tiền tự động
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button onclick="toggleMessengerWindow()" style="background:rgba(255,255,255,0.1); border:none; border-radius:8px; width:28px; height:28px; color:#94A3B8; font-weight:bold; cursor:pointer;">—</button>
+          <button onclick="closeMessengerOverlay()" style="background:rgba(255,255,255,0.1); border:none; border-radius:8px; width:28px; height:28px; color:#94A3B8; cursor:pointer;">✕</button>
+        </div>
+      </div>
+
+      <div style="background:linear-gradient(135deg, #1E293B, #0F172A); border:1px solid #334155; border-radius:16px 16px 16px 4px; padding:12px; margin-bottom:12px;">
+        <div style="font-size:22px; font-weight:900; color:#10B981; font-family:monospace;">+500.000 ₫</div>
+        <div style="font-size:12px; color:#E2E8F0; margin-top:4px;">📝 NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO</div>
+        <div style="font-size:10px; color:#94A3B8; margin-top:4px;">🔖 Mã GD: VCB99887766 • Vừa xong</div>
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button onclick="alert('🔔 Ting Ting!')" style="flex:1; padding:8px; border-radius:10px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#10B981; font-weight:700; font-size:11px; cursor:pointer;">
+          🔔 Nghe Lại Chuông
+        </button>
+        <button onclick="toggleMessengerWindow()" style="flex:1; padding:8px; border-radius:10px; background:linear-gradient(135deg, #2563EB, #1D4ED8); border:none; color:#FFFFFF; font-weight:700; font-size:11px; cursor:pointer;">
+          💬 Thu Về Bong Bóng
+        </button>
+      </div>
+    </div>
 
     <!-- Dynamic Island Dropdown Banner (Auto slides down on new transaction) -->
     <div class="dynamic-island-banner" id="islandBanner" onclick="dismissIsland()">
@@ -1242,23 +1291,23 @@
             <div style="display:flex; align-items:center; gap:8px;">
               <span style="font-size:18px;">💬</span>
               <div>
-                <div style="font-weight:800; font-size:14px; color:#F9FAFB;">Cửa Sổ Nổi & Phiên Chat</div>
-                <div style="font-size:11px; color:#94A3B8;">Hiển thị đè trên app ngân hàng / POS</div>
+                <div style="font-weight:800; font-size:13px; color:#F9FAFB;">Bong Bóng Nổi &amp; Phiên Chat (Messenger)</div>
+                <div style="font-size:11px; color:#94A3B8;">Messenger Chat Heads di chuyển tự do đè trên app</div>
               </div>
             </div>
-            <span class="live-pill" style="border-color:#38BDF8; color:#38BDF8; background:rgba(56,189,248,0.1);">Telegram Style</span>
+            <span class="live-pill" style="border-color:#38BDF8; color:#38BDF8; background:rgba(56,189,248,0.1);">Chat Heads</span>
           </div>
           <p style="font-size:12px; color:#94A3B8; margin-bottom:12px; line-height:1.4;">
-            Popup nổi dạng bong bóng chat thông minh khi nhận tiền về: hiển thị số tiền xanh emerald, ngân hàng, nội dung và nút phát lại chuông.
+            Bong bóng tròn nổi (Messenger Chat Head) di chuyển tự do, chạm mở phiên chat nhận tiền, thu nhỏ và tự động hít vào mép viền.
           </p>
           <div style="display:flex; gap:8px;">
-            <button class="btn-shimmer" onclick="triggerChatPopupPreview()" style="flex:1; padding:9px 6px; font-size:12px; font-weight:700; background:rgba(30,41,59,0.8); border:1px solid rgba(148,163,184,0.3); color:#F9FAFB; border-radius:10px; cursor:pointer;">
+            <button class="btn-shimmer" onclick="triggerChatPopupPreview()" style="flex:1; padding:9px 6px; font-size:11px; font-weight:700; background:rgba(30,41,59,0.8); border:1px solid rgba(148,163,184,0.3); color:#F9FAFB; border-radius:10px; cursor:pointer;">
               👁️ Xem Trước
             </button>
-            <button class="btn-shimmer" onclick="showLiveFloatingPopup()" style="flex:1; padding:9px 6px; font-size:12px; font-weight:700; background:rgba(37,99,235,0.2); border:1px solid rgba(37,99,235,0.5); color:#38BDF8; border-radius:10px; cursor:pointer;">
-              💬 Mở Popup
+            <button class="btn-shimmer" onclick="showLiveFloatingPopup()" style="flex:1; padding:9px 6px; font-size:11px; font-weight:700; background:rgba(37,99,235,0.2); border:1px solid rgba(37,99,235,0.5); color:#38BDF8; border-radius:10px; cursor:pointer;">
+              💬 Bong Bóng Nổi
             </button>
-            <button class="btn-shimmer" onclick="simulateSwitchToPopupMode()" style="flex:1.2; padding:9px 6px; font-size:12px; font-weight:700; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; border-radius:10px; cursor:pointer; box-shadow:0 4px 14px rgba(16,185,129,0.4);">
+            <button class="btn-shimmer" onclick="simulateSwitchToPopupMode()" style="flex:1.2; padding:9px 6px; font-size:11px; font-weight:700; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; border-radius:10px; cursor:pointer; box-shadow:0 4px 14px rgba(16,185,129,0.4);">
               🚀 Chế Độ Nổi
             </button>
           </div>
@@ -1832,26 +1881,42 @@ Thời gian: {time}</textarea>
       document.getElementById('chatPopupModal').style.display = 'none';
     }
 
-    function showLiveFloatingPopup() {
-      const banner = document.getElementById('floatingTierBanner');
-      if (banner) {
-        banner.style.display = 'flex';
-        banner.style.border = '2px solid #38BDF8';
-        banner.innerHTML = `
-          <div style="flex:1;">
-            <div style="font-size:11px; font-weight:700; color:#38BDF8;">💬 VIETCOMBANK • PHIÊN CHAT NỔI</div>
-            <div style="font-size:20px; font-weight:900; color:#10B981;">+500.000 đ</div>
-            <div style="font-size:11px; color:#E2E8F0;">NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO</div>
-          </div>
-          <button onclick="document.getElementById('floatingTierBanner').style.display='none'" style="background:transparent; border:none; color:#94A3B8; font-size:14px; cursor:pointer;">✕</button>
-        `;
-        setTimeout(() => { banner.style.display = 'none'; }, 8000);
+    function toggleMessengerWindow() {
+      const flyout = document.getElementById('messengerFlyoutWindow');
+      const badge = document.getElementById('messengerBadge');
+      const snippet = document.getElementById('messengerSnippetToast');
+      if (snippet) snippet.style.display = 'none';
+      if (!flyout) return;
+      if (flyout.style.display === 'block') {
+        flyout.style.display = 'none';
+      } else {
+        flyout.style.display = 'block';
+        if (badge) badge.style.display = 'none';
       }
+    }
+
+    function showLiveFloatingPopup() {
+      const root = document.getElementById('messengerChatHeadRoot');
+      const badge = document.getElementById('messengerBadge');
+      const snippet = document.getElementById('messengerSnippetToast');
+      if (root) root.style.display = 'flex';
+      if (badge) badge.style.display = 'flex';
+      if (snippet) {
+        snippet.style.display = 'block';
+        setTimeout(() => { snippet.style.display = 'none'; }, 6000);
+      }
+    }
+
+    function closeMessengerOverlay() {
+      const root = document.getElementById('messengerChatHeadRoot');
+      const flyout = document.getElementById('messengerFlyoutWindow');
+      if (flyout) flyout.style.display = 'none';
+      if (root) root.style.display = 'none';
     }
 
     function simulateSwitchToPopupMode() {
       showLiveFloatingPopup();
-      alert('Đã chuyển sang chế độ cửa sổ nổi trên màn hình!');
+      toggleMessengerWindow();
     }
 
     function toggleAllPreviewApps(enable) {

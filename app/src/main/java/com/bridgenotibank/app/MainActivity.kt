@@ -365,6 +365,7 @@ class MainActivity : Activity() {
         ttsPlayer.shutdown()
         overlayController.removeTier1Banner()
         overlayController.removeTier2DetailCard()
+        overlayController.removeMessengerOverlay()
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -901,15 +902,16 @@ class MainActivity : Activity() {
 
         btnOpenPopupInApp.setOnClickListener {
             if (Settings.canDrawOverlays(this)) {
-                overlayController.showChatSessionPopup(
+                overlayController.showMessengerChatHead(
                     amountMinor = 50000000L,
                     bankLabel = "Vietcombank",
                     memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
-                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
+                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6),
+                    autoExpand = false
                 ) {
                     audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                 }
-                Toast.makeText(this, "Đã mở popup phiên chat trên màn hình!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã mở bong bóng nổi Messenger trên màn hình!", Toast.LENGTH_SHORT).show()
             } else {
                 requestOverlayPermission()
             }
@@ -917,15 +919,16 @@ class MainActivity : Activity() {
 
         btnSwitchToPopupMode.setOnClickListener {
             if (Settings.canDrawOverlays(this)) {
-                overlayController.showChatSessionPopup(
+                overlayController.showMessengerChatHead(
                     amountMinor = 50000000L,
                     bankLabel = "Vietcombank",
                     memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
-                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
+                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6),
+                    autoExpand = false
                 ) {
                     audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                 }
-                Toast.makeText(this, "Đang chuyển sang chế độ cửa sổ nổi...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đang chuyển sang bong bóng nổi Messenger...", Toast.LENGTH_SHORT).show()
                 moveTaskToBack(true)
             } else {
                 requestOverlayPermission()
@@ -953,11 +956,12 @@ class MainActivity : Activity() {
         btnOpenOverlay.setOnClickListener {
             dialog.dismiss()
             if (Settings.canDrawOverlays(this)) {
-                overlayController.showChatSessionPopup(
+                overlayController.showMessengerChatHead(
                     amountMinor = 50000000L,
                     bankLabel = "Vietcombank",
                     memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
-                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
+                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6),
+                    autoExpand = true
                 ) {
                     audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                 }
@@ -1714,6 +1718,15 @@ class MainActivity : Activity() {
 
         if (overlayEnabled) {
             overlayController.showOrReplaceBanner(inboxEvent)
+            overlayController.showMessengerChatHead(
+                amountMinor = amount,
+                bankLabel = bank,
+                memo = memo,
+                txId = eventId,
+                autoExpand = false
+            ) {
+                audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+            }
         }
 
         // Forward to Telegram if enabled

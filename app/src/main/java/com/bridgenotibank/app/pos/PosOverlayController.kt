@@ -12,6 +12,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -52,6 +54,19 @@ class PosOverlayController(
 
     private var tier2View: View? = null
     private var chatPopupView: View? = null
+    private var messengerBubbleView: View? = null
+    private var messengerChatWindowView: View? = null
+    private var bubbleLayoutParams: WindowManager.LayoutParams? = null
+    private var chatWindowLayoutParams: WindowManager.LayoutParams? = null
+    private var lastAmountMinor: Long = 50000000L
+    private var lastBankLabel: String = "Vietcombank"
+    private var lastMemo: String = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO"
+    private var lastTxId: String = "VCB889900"
+    private var lastReplayAudio: (() -> Unit)? = null
+    private var isChatWindowExpanded: Boolean = false
+    private val hideSnippetRunnable = Runnable {
+        messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
+    }
     private var activeEvent: InboxEvent? = null
 
     private val dismissTier1Runnable = Runnable { removeTier1Banner() }
@@ -279,8 +294,243 @@ class PosOverlayController(
     }
 
     /**
-     * Shows an interactive Chat-Session style floating popup (Ticket Chat-Popup)
-     * displaying avatar, formatted telegram-like speech bubble, and action buttons.
+     * Shows a Facebook Messenger-style floating circular Chat Head ("Bong bóng nổi")
+     * with snap-to-edge dragging, unread badge indicator, snippet toast preview,
+     * and expandable floating chat window.
+     */
+    fun showMessengerChatHead(
+        amountMinor: Long = lastAmountMinor,
+        bankLabel: String = lastBankLabel,
+        memo: String = lastMemo,
+        txId: String = lastTxId,
+        autoExpand: Boolean = false,
+        onReplayAudio: (() -> Unit)? = null
+    ) {
+        if (!canDrawOverlays()) return
+
+        lastAmountMinor = amountMinor
+        lastBankLabel = bankLabel
+        lastMemo = memo
+        lastTxId = txId
+        if (onReplayAudio != null) {
+            lastReplayAudio = onReplayAudio
+        }
+
+        mainHandler.post {
+            ensureMessengerBubbleView()
+
+            // Update bubble badge & mini preview snippet
+            messengerBubbleView?.let { root ->
+                val badge = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtBubbleBadge)
+                badge?.visibility = View.VISIBLE
+                badge?.text = "₫"
+
+                val snippetCard = root.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)
+                val txtAmount = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtSnippetAmount)
+                val txtBankMemo = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtSnippetBankMemo)
+
+                val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)
+                txtAmount?.text = "+$formatted"
+                txtBankMemo?.text = "$bankLabel • ${if (memo.isNotBlank()) memo else "Nhận tiền"}"
+
+                snippetCard?.visibility = View.VISIBLE
+                mainHandler.removeCallbacks(hideSnippetRunnable)
+                mainHandler.postDelayed(hideSnippetRunnable, 6000L)
+            }
+
+            if (autoExpand || isChatWindowExpanded) {
+                expandMessengerChatWindow(amountMinor, bankLabel, memo, txId, onReplayAudio)
+            }
+        }
+    }
+
+    private fun ensureMessengerBubbleView() {
+        if (messengerBubbleView != null) return
+
+        val inflater = LayoutInflater.from(context)
+        val root = inflater.inflate(com.bridgenotibank.app.R.layout.layout_messenger_bubble, null)
+        val chatHead = root.findViewById<View>(com.bridgenotibank.app.R.id.chatHeadContainer)
+        val snippetCard = root.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(16)
+            y = dp(160)
+        }
+        bubbleLayoutParams = params
+
+        setupBubbleTouchListener(root, chatHead)
+
+        snippetCard?.setOnClickListener {
+            toggleMessengerChatWindow()
+        }
+
+        messengerBubbleView = root
+        runCatching { windowManager.addView(root, params) }
+    }
+
+    private fun setupBubbleTouchListener(bubbleRoot: View, chatHead: View) {
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var isDragging = false
+
+        chatHead.setOnTouchListener { _, event ->
+            val params = bubbleLayoutParams ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    isDragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - initialTouchX
+                    val dy = event.rawY - initialTouchY
+                    if (Math.hypot(dx.toDouble(), dy.toDouble()) > 10) {
+                        isDragging = true
+                    }
+                    params.x = (initialX + dx).toInt()
+                    params.y = (initialY + dy).toInt()
+                    runCatching { windowManager.updateViewLayout(bubbleRoot, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - initialTouchX
+                    val dy = event.rawY - initialTouchY
+                    if (!isDragging || Math.hypot(dx.toDouble(), dy.toDouble()) < 10) {
+                        toggleMessengerChatWindow()
+                    } else {
+                        val screenWidth = context.resources.displayMetrics.widthPixels
+                        val snapLeft = dp(8)
+                        val snapRight = screenWidth - dp(74)
+                        val centerX = params.x + dp(30)
+                        params.x = if (centerX < screenWidth / 2) snapLeft else snapRight
+                        runCatching { windowManager.updateViewLayout(bubbleRoot, params) }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    fun toggleMessengerChatWindow() {
+        if (isChatWindowExpanded) {
+            collapseMessengerChatWindow()
+        } else {
+            expandMessengerChatWindow(
+                lastAmountMinor,
+                lastBankLabel,
+                lastMemo,
+                lastTxId,
+                lastReplayAudio
+            )
+        }
+    }
+
+    fun expandMessengerChatWindow(
+        amountMinor: Long = lastAmountMinor,
+        bankLabel: String = lastBankLabel,
+        memo: String = lastMemo,
+        txId: String = lastTxId,
+        onReplayAudio: (() -> Unit)? = null
+    ) {
+        if (!canDrawOverlays()) return
+
+        mainHandler.post {
+            ensureMessengerBubbleView()
+            messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.txtBubbleBadge)?.visibility = View.GONE
+            messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
+
+            if (messengerChatWindowView == null) {
+                val inflater = LayoutInflater.from(context)
+                val windowRoot = inflater.inflate(com.bridgenotibank.app.R.layout.layout_messenger_chat_window, null)
+
+                val screenW = context.resources.displayMetrics.widthPixels
+                val params = WindowManager.LayoutParams(
+                    (screenW * 0.92).toInt().coerceAtMost(dp(420)),
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayWindowType(),
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
+                    y = dp(70)
+                }
+                chatWindowLayoutParams = params
+
+                windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerMinimize)?.setOnClickListener {
+                    collapseMessengerChatWindow()
+                }
+                windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerClose)?.setOnClickListener {
+                    collapseMessengerChatWindow()
+                }
+                windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerCollapseToBubble)?.setOnClickListener {
+                    collapseMessengerChatWindow()
+                }
+                windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerReplayChime)?.setOnClickListener {
+                    lastReplayAudio?.invoke()
+                }
+
+                messengerChatWindowView = windowRoot
+                runCatching { windowManager.addView(windowRoot, params) }
+            }
+
+            messengerChatWindowView?.let { v ->
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtChatHeaderTitle)?.text = "$bankLabel Thu Ngân"
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtIncomingMsgAvatar)?.text = bankLabel.take(3).uppercase()
+
+                val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerAmount)?.text = "+$formatted"
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerMemo)?.text =
+                    if (memo.isNotBlank()) "📝 $memo" else "📝 Chuyển khoản thanh toán"
+
+                val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerTxIdAndTime)?.text =
+                    "🔖 Mã GD: $txId • ${sdf.format(Date())}"
+            }
+
+            isChatWindowExpanded = true
+        }
+    }
+
+    fun collapseMessengerChatWindow() {
+        mainHandler.post {
+            messengerChatWindowView?.let { v ->
+                runCatching { windowManager.removeView(v) }
+            }
+            messengerChatWindowView = null
+            isChatWindowExpanded = false
+        }
+    }
+
+    fun removeMessengerOverlay() {
+        mainHandler.post {
+            collapseMessengerChatWindow()
+            messengerBubbleView?.let { b ->
+                runCatching { windowManager.removeView(b) }
+            }
+            messengerBubbleView = null
+            bubbleLayoutParams = null
+            mainHandler.removeCallbacks(hideSnippetRunnable)
+        }
+    }
+
+    /**
+     * Backward-compatible delegation to Messenger Chat Head + Floating Window
      */
     fun showChatSessionPopup(
         amountMinor: Long,
@@ -289,160 +539,18 @@ class PosOverlayController(
         txId: String,
         onReplayAudio: (() -> Unit)? = null
     ) {
-        if (!canDrawOverlays()) return
-
-        mainHandler.post {
-            removeChatSessionPopup()
-
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_chat_popup)
-                val padH = dp(16)
-                val padV = dp(14)
-                setPadding(padH, padV, padH, padV)
-                elevation = dp(16).toFloat()
-            }
-
-            // Header Row: Bank Avatar / Name + Close Button
-            val headerRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-
-            val tvBankBadge = TextView(context).apply {
-                text = "💬 $bankLabel • TIỀN VỀ"
-                setTextColor(Color.parseColor("#38BDF8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTypeface(typeface, Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val btnClosePopup = Button(context).apply {
-                text = "✕"
-                setTextColor(Color.parseColor("#94A3B8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setBackgroundColor(Color.TRANSPARENT)
-                setPadding(dp(6), dp(2), dp(6), dp(2))
-                minHeight = 0
-                minWidth = 0
-                setOnClickListener { removeChatSessionPopup() }
-            }
-
-            headerRow.addView(tvBankBadge)
-            headerRow.addView(btnClosePopup)
-
-            // Chat Bubble Container
-            val bubble = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_telegram_bubble)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dp(8)
-                    bottomMargin = dp(8)
-                }
-                layoutParams = lp
-            }
-
-            val formattedAmount = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)
-            val tvAmount = TextView(context).apply {
-                text = "+$formattedAmount"
-                setTextColor(Color.parseColor("#10B981"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-                setTypeface(typeface, Typeface.BOLD)
-            }
-
-            val tvMemo = TextView(context).apply {
-                text = if (memo.isNotBlank()) "📝 $memo" else "📝 Chuyển khoản thanh toán"
-                setTextColor(Color.parseColor("#E2E8F0"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(0, dp(4), 0, dp(4))
-            }
-
-            val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
-            val tvTxId = TextView(context).apply {
-                text = "🔖 Mã GD: $txId • ${sdf.format(Date())}"
-                setTextColor(Color.parseColor("#94A3B8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            }
-
-            bubble.addView(tvAmount)
-            bubble.addView(tvMemo)
-            bubble.addView(tvTxId)
-
-            // Action Buttons Row
-            val actionRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-
-            val btnChime = Button(context).apply {
-                text = "🔔 Nghe Lại"
-                setTextColor(Color.parseColor("#10B981"))
-                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_btn_secondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                minHeight = dp(36)
-                setOnClickListener { onReplayAudio?.invoke() }
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    rightMargin = dp(4)
-                }
-            }
-
-            val btnDismiss = Button(context).apply {
-                text = "Ẩn Popup"
-                setTextColor(Color.parseColor("#CBD5E1"))
-                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_btn_secondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                minHeight = dp(36)
-                setOnClickListener { removeChatSessionPopup() }
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    leftMargin = dp(4)
-                }
-            }
-
-            actionRow.addView(btnChime)
-            actionRow.addView(btnDismiss)
-
-            card.addView(headerRow)
-            card.addView(bubble)
-            card.addView(actionRow)
-
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                overlayWindowType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(40)
-                val screenW = context.resources.displayMetrics.widthPixels
-                width = (screenW * 0.92).toInt().coerceAtMost(dp(400))
-            }
-
-            chatPopupView = card
-            runCatching { windowManager.addView(card, params) }
-        }
+        showMessengerChatHead(
+            amountMinor = amountMinor,
+            bankLabel = bankLabel,
+            memo = memo,
+            txId = txId,
+            autoExpand = true,
+            onReplayAudio = onReplayAudio
+        )
     }
 
     fun removeChatSessionPopup() {
-        mainHandler.post {
-            chatPopupView?.let { view ->
-                runCatching { windowManager.removeView(view) }
-            }
-            chatPopupView = null
-        }
+        collapseMessengerChatWindow()
     }
 
     private fun showHistoryList(recipientId: String) {

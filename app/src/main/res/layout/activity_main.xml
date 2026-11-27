@@ -732,9 +732,9 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:fontFamily="sans-serif-bold"
-                            android:text="💬 CỬA SỔ NỔI &amp; PHIÊN CHAT"
+                            android:text="💬 BONG BÓNG NỔI &amp; PHIÊN CHAT (MESSENGER)"
                             android:textColor="@color/color_text_primary"
-                            android:textSize="14sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -743,7 +743,7 @@
                             android:background="@drawable/bg_badge_neutral"
                             android:paddingHorizontal="6dp"
                             android:paddingVertical="2dp"
-                            android:text="Bong bóng chat"
+                            android:text="Chat Heads"
                             android:textColor="@color/color_brand_blue"
                             android:textSize="10sp"
                             android:textStyle="bold" />
@@ -753,7 +753,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Hiển thị popup nổi trực tiếp đè trên mọi ứng dụng khi nhận tiền về. Bạn có thể xem trước hoặc bật chế độ nổi ngay lập tức."
+                        android:text="Bong bóng tròn nổi (Messenger Chat Head) di chuyển tự do, chạm mở phiên chat nhận tiền, tự động hít vào mép viền màn hình."
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp" />
 
@@ -775,7 +775,7 @@
                             android:text="👁️ Xem Trước"
                             android:textAllCaps="false"
                             android:textColor="@color/color_text_primary"
-                            android:textSize="12sp"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
 
                         <Button
@@ -783,14 +783,14 @@
                             android:layout_width="0dp"
                             android:layout_height="40dp"
                             android:layout_marginHorizontal="4dp"
-                            android:layout_weight="1"
+                            android:layout_weight="1.1"
                             android:background="@drawable/bg_btn_secondary"
                             android:minHeight="0dp"
                             android:paddingHorizontal="6dp"
-                            android:text="💬 Mở Popup"
+                            android:text="💬 Bong Bóng Nổi"
                             android:textAllCaps="false"
                             android:textColor="@color/color_brand_blue"
-                            android:textSize="12sp"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
 
                         <Button
@@ -805,7 +805,7 @@
                             android:text="🚀 Chế Độ Nổi"
                             android:textAllCaps="false"
                             android:textColor="@color/color_white"
-                            android:textSize="12sp"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
