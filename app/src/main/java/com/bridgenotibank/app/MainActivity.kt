@@ -880,7 +880,7 @@ class MainActivity : Activity() {
             }
             NavTab.HISTORY -> {
                 screenReceiver.visibility = View.VISIBLE
-                refreshReceiverHistory()
+                loadRealTransactionsFromDatabase()
             }
             NavTab.INFO -> {
                 screenInfo.visibility = View.VISIBLE
@@ -907,7 +907,7 @@ class MainActivity : Activity() {
                     memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
                     txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
                 ) {
-                    audioPlayer.playTingTing()
+                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                 }
                 Toast.makeText(this, "Đã mở popup phiên chat trên màn hình!", Toast.LENGTH_SHORT).show()
             } else {
@@ -923,7 +923,7 @@ class MainActivity : Activity() {
                     memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
                     txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
                 ) {
-                    audioPlayer.playTingTing()
+                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                 }
                 Toast.makeText(this, "Đang chuyển sang chế độ cửa sổ nổi...", Toast.LENGTH_SHORT).show()
                 moveTaskToBack(true)
@@ -947,7 +947,7 @@ class MainActivity : Activity() {
 
         btnDismiss.setOnClickListener { dialog.dismiss() }
         btnReplay.setOnClickListener {
-            audioPlayer.playTingTing()
+            audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
             Toast.makeText(this, "🔔 Ting Ting!", Toast.LENGTH_SHORT).show()
         }
         btnOpenOverlay.setOnClickListener {
@@ -959,7 +959,7 @@ class MainActivity : Activity() {
                     memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
                     txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
                 ) {
-                    audioPlayer.playTingTing()
+                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                 }
                 moveTaskToBack(true)
             } else {
@@ -1187,10 +1187,10 @@ class MainActivity : Activity() {
             btnInfoGrantBattery.setBackgroundResource(R.drawable.bg_btn_primary)
         }
 
-        val workerUrl = configStore.workerBaseUrl
+        val workerUrl = configStore.workerUrl
         txtInfoWorkerStatus.text = if (workerUrl.isNotBlank()) "Cloudflare Worker D1: Đang kết nối ($workerUrl)" else "Cloudflare Worker D1: Chưa cấu hình URL"
-        val tgChat = configStore.telegramChatId
-        txtInfoTelegramStatus.text = if (tgChat.isNotBlank()) "Telegram Bot: Đã kết nối (Chat ID: $tgChat)" else "Telegram Bot: Chưa cấu hình Chat ID"
+        val tgTarget = configStore.telegramGroupId.ifBlank { configStore.telegramTargetUserId }
+        txtInfoTelegramStatus.text = if (tgTarget.isNotBlank()) "Telegram Bot: Đã kết nối (Target: $tgTarget)" else "Telegram Bot: Chưa cấu hình ID nhận tin"
     }
 
     private fun showActiveModeScreen() {
