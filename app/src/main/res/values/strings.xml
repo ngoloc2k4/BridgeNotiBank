@@ -4,7 +4,7 @@
     <string name="app_tagline">Cầu Nối Biến Động Số Dư Ngân Hàng</string>
 
     <!-- Navigation / Mode Tabs -->
-    <string name="tab_setup">Thiết Lập</string>
+    <string name="tab_setup">Cài Đặt</string>
     <string name="tab_sender">SENDER</string>
     <string name="tab_receiver">RECEIVER</string>
     <string name="tab_pos">POS</string>
@@ -17,7 +17,7 @@
     <string name="status_sync_ok">Đồng Bộ Bù OK</string>
 
     <!-- Setup Screen -->
-    <string name="setup_title">Thiết Lập Ban Đầu</string>
+    <string name="setup_title">Cài Đặt &amp; Cấu Hình Hệ Thống</string>
     <string name="setup_step1_title">1. Chọn vai trò thiết bị này</string>
     <string name="setup_role_sender">SENDER</string>
     <string name="setup_role_sender_desc">Máy cắm sạc tại quầy, cài app ngân hàng để bắt biến động tiền về</string>
@@ -35,7 +35,49 @@
     <string name="perm_battery_desc">Ngăn Android dừng dịch vụ nền khi máy khóa màn hình</string>
 
     <string name="setup_step3_title">3. Ghép đôi thiết bị (Mã 6 số)</string>
-    <string name="setup_pair_btn">Xác Nhận Kết Nối</string>
+    <string name="setup_pair_btn">Xác Nhận Ghép Đôi</string>
+
+    <!-- Audio & TTS Settings -->
+    <string name="setting_audio_title">4. Âm Thanh &amp; Giọng Đọc (TTS)</string>
+    <string name="setting_audio_desc">Thông báo âm thanh tức thời khi có giao dịch tiền vào</string>
+    <string name="setting_tingting_switch">Chuông TingTing</string>
+    <string name="setting_tts_switch">Giọng đọc tiếng Việt (TTS đọc số tiền &amp; ngân hàng)</string>
+    <string name="setting_alarm_switch">Kênh âm lượng Báo thức (Không bị ngắt bởi chế độ rung)</string>
+    <string name="setting_audio_test_btn">Nghe Thử Chuông &amp; Giọng Đọc</string>
+
+    <!-- Worker Settings -->
+    <string name="setting_worker_title">5. Kết Nối Cloudflare Worker</string>
+    <string name="setting_worker_desc">Đồng bộ dữ liệu biến động số dư và lưu trữ an toàn</string>
+    <string name="setting_worker_url_hint">Worker URL (VD: https://bridgenotibank-worker.xxx.workers.dev)</string>
+    <string name="setting_worker_token_hint">Mã bảo mật xác thực (Bearer Secret Token)</string>
+    <string name="setting_worker_device_hint">Tên định danh trạm (VD: pos-quay-01)</string>
+    <string name="setting_worker_test_btn">Kiểm Tra Kết Nối Worker</string>
+
+    <!-- Telegram Settings -->
+    <string name="setting_telegram_title">6. Tích Hợp Thông Báo Telegram</string>
+    <string name="setting_telegram_desc">Chuyển tiếp giao dịch đến kênh hoặc người quản lý</string>
+    <string name="setting_telegram_bot_token_hint">Bot Token (VD: 712345678:AA...)</string>
+    <string name="setting_telegram_target_user_hint">Target User ID / Chat ID (Bắt buộc)</string>
+    <string name="setting_telegram_group_id_hint">Group ID (Tùy chọn, VD: -100123456789)</string>
+    <string name="setting_telegram_topic_id_hint">Topic ID / Thread ID (Tùy chọn, VD: 12)</string>
+    <string name="setting_telegram_switch">Bật gửi thông báo Telegram</string>
+    <string name="setting_telegram_save_btn">Lưu Lên Worker</string>
+    <string name="setting_telegram_test_btn">Gửi Thử Tin Nhắn Telegram</string>
+
+    <!-- Demo Lab Card in Settings -->
+    <string name="setting_demo_title">7. Dữ Liệu &amp; Phòng Thử Nghiệm</string>
+    <string name="setting_demo_desc">Giả lập các trường hợp thanh toán thực tế để kiểm tra âm thanh, hiển thị và mạng</string>
+    <string name="setting_demo_open_btn">Mở Phòng Thử Nghiệm (Demo Lab) ➔</string>
+    <string name="setting_clear_data_btn">Xóa Sạch Lịch Sử Giao Dịch</string>
+
+    <!-- Demo Lab Dedicated Screen -->
+    <string name="demo_title">Phòng Thử Nghiệm &amp; Giả Lập</string>
+    <string name="demo_back_btn">← Quay Lại Cài Đặt</string>
+    <string name="demo_choose_bank">Ngân hàng thụ hưởng:</string>
+    <string name="demo_amount_label">Số tiền nhận (VND):</string>
+    <string name="demo_memo_label">Nội dung chuyển khoản (Memo):</string>
+    <string name="demo_trigger_btn">⚡ Bắn Giao Dịch Thử Nghiệm Ngay</string>
+    <string name="demo_clear_btn">Xóa Hết Dữ Liệu Test</string>
 
     <!-- SENDER Screen -->
     <string name="sender_header_title">Máy Trạm SENDER</string>
@@ -57,10 +99,17 @@
     <string name="pos_glance_label">GIAO DỊCH VỪA NHẬN</string>
     <string name="pos_replay_chime">Nghe Lại Chuông</string>
     <string name="pos_overlay_toggle">Cửa Sổ Nổi</string>
-    <string name="pos_history_title">50 Giao Dịch Ca Trực</string>
+    <string name="pos_history_title">Lịch Sử Giao Dịch Hôm Nay</string>
 
-    <!-- Floating Bar -->
-    <string name="btn_test_transaction">⚡ Bắn Thử 1 Giao Dịch</string>
+    <!-- Empty State -->
+    <string name="empty_state_title">Chưa Có Giao Dịch Nào</string>
+    <string name="empty_state_desc">Hệ thống đang hoạt động và sẵn sàng nhận biến động khi có thông báo ngân hàng chuyển tiền vào.</string>
+    <string name="empty_state_cta">Vào Cài Đặt -> Phòng Thử Nghiệm để bắn thử giao dịch ➔</string>
+
+    <!-- Persistent Bottom Bar -->
     <string name="sound_on">Chuông: Bật</string>
     <string name="sound_off">Chuông: Tắt</string>
+    <string name="tts_on">Giọng đọc: Bật</string>
+    <string name="tts_off">Giọng đọc: Tắt</string>
+    <string name="btn_open_settings">Cài Đặt</string>
 </resources>
