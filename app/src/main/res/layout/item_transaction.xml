@@ -2,86 +2,83 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?android:attr/selectableItemBackground"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/bg_card_surface"
     android:clickable="true"
     android:focusable="true"
-    android:orientation="vertical">
+    android:orientation="horizontal"
+    android:padding="14dp">
 
+    <!-- Bank Icon Avatar -->
+    <TextView
+        android:id="@+id/txtItemBankBadge"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_bank_avatar"
+        android:fontFamily="sans-serif-black"
+        android:gravity="center"
+        android:text="MB"
+        android:textColor="@color/color_text_primary"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <!-- Bank & Memo Content -->
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp">
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <TextView
-            android:id="@+id/txtItemBankBadge"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_badge_neutral"
-            android:gravity="center"
-            android:text="MB"
-            android:textColor="@color/color_text_primary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="12dp"
-            android:layout_marginRight="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/txtItemBank"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="MB Bank"
-                android:textColor="@color/color_text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtItemMemo"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="BAN 12 TO PHO DAC BIET"
-                android:textColor="@color/color_text_secondary"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
+            android:id="@+id/txtItemBank"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="end"
-            android:orientation="vertical">
+            android:fontFamily="sans-serif-bold"
+            android:text="MB Bank"
+            android:textColor="@color/color_text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/txtItemAmount"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="+ 350.000 đ"
-                android:textColor="@color/color_inflow_green"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtItemTime"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Vừa xong"
-                android:textColor="@color/color_text_secondary"
-                android:textSize="12sp" />
-        </LinearLayout>
+        <TextView
+            android:id="@+id/txtItemMemo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="BAN 08 TO PHO BO"
+            android:textColor="@color/color_text_secondary"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/color_border" />
+    <!-- Amount & Timestamp -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/txtItemAmount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-black"
+            android:text="+ 350.000 đ"
+            android:textColor="@color/color_inflow_green"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtItemTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="monospace"
+            android:text="14:32:05"
+            android:textColor="@color/color_text_muted"
+            android:textSize="11sp" />
+    </LinearLayout>
 
 </LinearLayout>

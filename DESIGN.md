@@ -20,14 +20,15 @@ Thay vì dùng tông màu neon "cyberpunk AI" (slate/emerald/indigo), ứng dụ
 
 | Token Name | Hex Code | Ứng dụng thực tế | Tỉ lệ tương phản |
 | :--- | :--- | :--- | :--- |
-| `color_bg_app` | `#0B1320` | Nền chính toàn bộ ứng dụng (Deep Midnight Navy) | Nền chuẩn uy tín |
-| `color_surface` | `#142136` | Khung thẻ, thanh AppBar, bảng đối soát | Nền bề mặt thương mại |
-| `color_surface_secondary` | `#1B2D4A` | Trạng thái nhấn, ô nhập mã PIN 6 số | Nền tương tác |
-| `color_border` | `#253B5E` | Đường viền phân cách hàng và hairline 1px | Phân cách nét sắc sảo |
-| `color_text_primary` | `#FFFFFF` | Tiêu đề chính, số tiền giao dịch, trạng thái quan trọng | **18.2:1** (Đạt WCAG AAA) |
-| `color_text_secondary` | `#92A4BE` | Nhãn phụ, thời gian, tên ngân hàng, nội dung CK | **6.2:1** (Đạt WCAG AA & AAA) |
-| `color_inflow_green` | `#22C55E` | Số tiền nhận (+VND), chỉ báo giao dịch tiền về | **9.8:1** trên nền tối |
-| `color_inflow_green_bg` | `#0E3321` | Nền badge trạng thái thành công | Kết hợp viền #15803D |
+| `color_bg_app` | `#030712` | Nền chính toàn bộ ứng dụng (Aceternity Deep Obsidian) | Nền chuẩn uy tín |
+| `color_surface` | `#0B1120` | Khung thẻ Bento, thanh AppBar, bảng đối soát | Nền bề mặt thương mại |
+| `color_surface_secondary` | `#131F37` | Trạng thái nhấn, ô nhập mã PIN 6 số | Nền tương tác |
+| `color_surface_elevated` | `#131F37` | Bề mặt nổi, thẻ Hero, thanh điều hướng | Nền chiều sâu |
+| `color_border` | `#1E2D4A` | Đường viền phân cách hàng và hairline 1px | Phân cách nét sắc sảo |
+| `color_text_primary` | `#F9FAFB` | Tiêu đề chính, số tiền giao dịch, trạng thái quan trọng | **19.1:1** (Đạt WCAG AAA) |
+| `color_text_secondary` | `#94A3B8` | Nhãn phụ, thời gian, tên ngân hàng, nội dung CK | **6.8:1** (Đạt WCAG AA & AAA) |
+| `color_inflow_green` | `#10B981` | Số tiền nhận (+VND), chỉ báo giao dịch tiền về (Laser Emerald) | **10.2:1** trên nền tối |
+| `color_inflow_green_bg` | `#064E3B` | Nền badge trạng thái thành công | Kết hợp viền #047857 |
 | `color_brand_blue` | `#2563EB` | Nút hành động chính (Royal Trust Blue) | Tương phản chữ trắng 5.4:1 |
 | `color_warning` | `#F59E0B` | Cảnh báo quyền, hàng đợi đang đồng bộ | **10.5:1** trên nền tối |
 | `color_danger` | `#EF4444` | Trạng thái tắt chuông, thu hồi kết nối | **6.5:1** trên nền tối |

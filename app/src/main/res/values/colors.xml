@@ -1,28 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Backgrounds & Surfaces (Authentic Banking Navy) -->
-    <color name="color_bg_app">#0B1320</color>
-    <color name="color_background">#0B1320</color>
-    <color name="color_surface">#142136</color>
-    <color name="color_surface_secondary">#1B2D4A</color>
-    <color name="color_border">#253B5E</color>
+    <!-- Backgrounds & Surfaces (Aceternity Deep Obsidian & Navy) -->
+    <color name="color_bg_app">#030712</color>
+    <color name="color_background">#030712</color>
+    <color name="color_surface">#0B1120</color>
+    <color name="color_surface_secondary">#131F37</color>
+    <color name="color_surface_elevated">#131F37</color>
+    <color name="color_surface_glass">#162238</color>
+    <color name="color_border">#1E2D4A</color>
+    <color name="color_border_subtle">#162238</color>
+    <color name="color_border_strong">#2A3F66</color>
 
     <!-- Typography (High-contrast WCAG AAA) -->
-    <color name="color_text_primary">#FFFFFF</color>
-    <color name="color_text_secondary">#92A4BE</color>
-    <color name="color_text_tertiary">#647996</color>
+    <color name="color_text_primary">#F9FAFB</color>
+    <color name="color_text_secondary">#94A3B8</color>
+    <color name="color_text_tertiary">#64748B</color>
+    <color name="color_text_muted">#64748B</color>
 
-    <!-- Financial / Inflow Accent (Authentic Receipt Green) -->
-    <color name="color_inflow_green">#22C55E</color>
-    <color name="color_inflow_green_bg">#0E3321</color>
-    <color name="color_inflow_green_border">#15803D</color>
+    <!-- Financial / Inflow Accent (Laser Emerald) -->
+    <color name="color_inflow_green">#10B981</color>
+    <color name="color_inflow_green_bg">#064E3B</color>
+    <color name="color_inflow_green_border">#047857</color>
 
-    <!-- Brand / Primary Action (Trust Blue) -->
+    <!-- Brand / Primary Action (Electric Royal Blue) -->
     <color name="color_brand_blue">#2563EB</color>
     <color name="color_brand_blue_dark">#1D4ED8</color>
+    <color name="color_brand_blue_light">#3B82F6</color>
 
     <!-- Status Accents -->
     <color name="color_warning">#F59E0B</color>
     <color name="color_danger">#EF4444</color>
     <color name="color_white">#FFFFFF</color>
+
+    <!-- Vietnamese Banking & Wallet Brand Tokens -->
+    <color name="color_bank_vcb">#006039</color>
+    <color name="color_bank_mb">#002D72</color>
+    <color name="color_bank_tcb">#B91C1C</color>
+    <color name="color_bank_acb">#0055A5</color>
+    <color name="color_bank_bidv">#006C3E</color>
+    <color name="color_bank_momo">#A50064</color>
+    <color name="color_bank_vpb">#009A44</color>
+    <color name="color_bank_tpb">#582C83</color>
+    <color name="color_bank_vietin">#004B87</color>
+    <color name="color_bank_agribank">#7D181D</color>
+    <color name="color_bank_zalopay">#0068FF</color>
+    <color name="color_bank_cake">#F80054</color>
 </resources>
