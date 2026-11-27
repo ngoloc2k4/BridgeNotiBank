@@ -59,8 +59,8 @@ object BankNotificationParser {
     )
 
     private val MEMO_PATTERNS = listOf(
-        Regex("""(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Ref|Content)[:\s]+([^.,\n]+)""", RegexOption.IGNORE_CASE),
-        Regex("""(?:tu|từ|from)\s+([A-Za-z0-9\s]+?)(?:den|đến|toi|tới|vao|vào|\.)""", RegexOption.IGNORE_CASE)
+        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)""", RegexOption.IGNORE_CASE),
+        Regex("""(?:tu|từ|from)\s+([A-Za-z0-9\s]+?)(?:den|đến|toi|tới|vao|vào|\.|\|)""", RegexOption.IGNORE_CASE)
     )
 
     private val TX_ID_PATTERNS = listOf(
