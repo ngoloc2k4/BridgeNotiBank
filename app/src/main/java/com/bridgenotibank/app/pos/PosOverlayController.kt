@@ -51,6 +51,7 @@ class PosOverlayController(
     private var tier1Subtitle: TextView? = null
 
     private var tier2View: View? = null
+    private var chatPopupView: View? = null
     private var activeEvent: InboxEvent? = null
 
     private val dismissTier1Runnable = Runnable { removeTier1Banner() }
@@ -274,6 +275,173 @@ class PosOverlayController(
                 runCatching { windowManager.removeView(view) }
             }
             tier2View = null
+        }
+    }
+
+    /**
+     * Shows an interactive Chat-Session style floating popup (Ticket Chat-Popup)
+     * displaying avatar, formatted telegram-like speech bubble, and action buttons.
+     */
+    fun showChatSessionPopup(
+        amountMinor: Long,
+        bankLabel: String,
+        memo: String,
+        txId: String,
+        onReplayAudio: (() -> Unit)? = null
+    ) {
+        if (!canDrawOverlays()) return
+
+        mainHandler.post {
+            removeChatSessionPopup()
+
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_chat_popup)
+                val padH = dp(16)
+                val padV = dp(14)
+                setPadding(padH, padV, padH, padV)
+                elevation = dp(16).toFloat()
+            }
+
+            // Header Row: Bank Avatar / Name + Close Button
+            val headerRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            val tvBankBadge = TextView(context).apply {
+                text = "💬 $bankLabel • TIỀN VỀ"
+                setTextColor(Color.parseColor("#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTypeface(typeface, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val btnClosePopup = Button(context).apply {
+                text = "✕"
+                setTextColor(Color.parseColor("#94A3B8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setBackgroundColor(Color.TRANSPARENT)
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                minHeight = 0
+                minWidth = 0
+                setOnClickListener { removeChatSessionPopup() }
+            }
+
+            headerRow.addView(tvBankBadge)
+            headerRow.addView(btnClosePopup)
+
+            // Chat Bubble Container
+            val bubble = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_telegram_bubble)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(8)
+                    bottomMargin = dp(8)
+                }
+                layoutParams = lp
+            }
+
+            val formattedAmount = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)
+            val tvAmount = TextView(context).apply {
+                text = "+$formattedAmount"
+                setTextColor(Color.parseColor("#10B981"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTypeface(typeface, Typeface.BOLD)
+            }
+
+            val tvMemo = TextView(context).apply {
+                text = if (memo.isNotBlank()) "📝 $memo" else "📝 Chuyển khoản thanh toán"
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(0, dp(4), 0, dp(4))
+            }
+
+            val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+            val tvTxId = TextView(context).apply {
+                text = "🔖 Mã GD: $txId • ${sdf.format(Date())}"
+                setTextColor(Color.parseColor("#94A3B8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            }
+
+            bubble.addView(tvAmount)
+            bubble.addView(tvMemo)
+            bubble.addView(tvTxId)
+
+            // Action Buttons Row
+            val actionRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            val btnChime = Button(context).apply {
+                text = "🔔 Nghe Lại"
+                setTextColor(Color.parseColor("#10B981"))
+                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_btn_secondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                minHeight = dp(36)
+                setOnClickListener { onReplayAudio?.invoke() }
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    rightMargin = dp(4)
+                }
+            }
+
+            val btnDismiss = Button(context).apply {
+                text = "Ẩn Popup"
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setBackgroundResource(com.bridgenotibank.app.R.drawable.bg_btn_secondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                minHeight = dp(36)
+                setOnClickListener { removeChatSessionPopup() }
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    leftMargin = dp(4)
+                }
+            }
+
+            actionRow.addView(btnChime)
+            actionRow.addView(btnDismiss)
+
+            card.addView(headerRow)
+            card.addView(bubble)
+            card.addView(actionRow)
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = dp(40)
+                val screenW = context.resources.displayMetrics.widthPixels
+                width = (screenW * 0.92).toInt().coerceAtMost(dp(400))
+            }
+
+            chatPopupView = card
+            runCatching { windowManager.addView(card, params) }
+        }
+    }
+
+    fun removeChatSessionPopup() {
+        mainHandler.post {
+            chatPopupView?.let { view ->
+                runCatching { windowManager.removeView(view) }
+            }
+            chatPopupView = null
         }
     }
 

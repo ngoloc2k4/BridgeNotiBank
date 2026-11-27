@@ -1136,15 +1136,19 @@
       <div class="top-telemetry-chip">EDGE 28ms</div>
     </header>
 
-    <!-- Sub Navigation Tabs -->
-    <nav class="sub-nav" id="deviceSubNav">
-      <button class="nav-tab-btn active" id="tabPrimary" onclick="navigateTab('primary')">
-        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
-        <span id="txtPrimaryTabLabel">Màn Hình Thu Ngân</span>
+    <!-- 4-Tab Navigation Bar -->
+    <nav class="sub-nav" id="deviceSubNav" style="display:flex; gap:4px; padding:6px; background:var(--bg-surface-glass); border-bottom:1px solid var(--border-card);">
+      <button class="nav-tab-btn active" id="tabDashboard" onclick="navigateTab('dashboard')" style="flex:1; padding:8px 4px; font-size:12px; font-weight:700;">
+        <span>📊 Thu Ngân</span>
       </button>
-      <button class="nav-tab-btn" id="tabSettingsNav" onclick="navigateTab('settings')">
-        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-        <span>Cài Đặt</span>
+      <button class="nav-tab-btn" id="tabHistory" onclick="navigateTab('history')" style="flex:1; padding:8px 4px; font-size:12px; font-weight:700;">
+        <span>📜 Lịch Sử</span>
+      </button>
+      <button class="nav-tab-btn" id="tabInfo" onclick="navigateTab('info')" style="flex:1; padding:8px 4px; font-size:12px; font-weight:700;">
+        <span>ℹ️ Thông Tin</span>
+      </button>
+      <button class="nav-tab-btn" id="tabSettings" onclick="navigateTab('settings')" style="flex:1; padding:8px 4px; font-size:12px; font-weight:700;">
+        <span>⚙️ Cài Đặt</span>
       </button>
     </nav>
 
@@ -1229,6 +1233,34 @@
                 <span id="txtOverlayLabel">Bật Cửa Sổ Nổi</span>
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Card: Chat-Session Popup Overlay (Bong Bóng Nổi) -->
+        <div class="bento-card" style="border:1px solid rgba(56, 189, 248, 0.3); background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(8,47,73,0.3));">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="font-size:18px;">💬</span>
+              <div>
+                <div style="font-weight:800; font-size:14px; color:#F9FAFB;">Cửa Sổ Nổi & Phiên Chat</div>
+                <div style="font-size:11px; color:#94A3B8;">Hiển thị đè trên app ngân hàng / POS</div>
+              </div>
+            </div>
+            <span class="live-pill" style="border-color:#38BDF8; color:#38BDF8; background:rgba(56,189,248,0.1);">Telegram Style</span>
+          </div>
+          <p style="font-size:12px; color:#94A3B8; margin-bottom:12px; line-height:1.4;">
+            Popup nổi dạng bong bóng chat thông minh khi nhận tiền về: hiển thị số tiền xanh emerald, ngân hàng, nội dung và nút phát lại chuông.
+          </p>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-shimmer" onclick="triggerChatPopupPreview()" style="flex:1; padding:9px 6px; font-size:12px; font-weight:700; background:rgba(30,41,59,0.8); border:1px solid rgba(148,163,184,0.3); color:#F9FAFB; border-radius:10px; cursor:pointer;">
+              👁️ Xem Trước
+            </button>
+            <button class="btn-shimmer" onclick="showLiveFloatingPopup()" style="flex:1; padding:9px 6px; font-size:12px; font-weight:700; background:rgba(37,99,235,0.2); border:1px solid rgba(37,99,235,0.5); color:#38BDF8; border-radius:10px; cursor:pointer;">
+              💬 Mở Popup
+            </button>
+            <button class="btn-shimmer" onclick="simulateSwitchToPopupMode()" style="flex:1.2; padding:9px 6px; font-size:12px; font-weight:700; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; border-radius:10px; cursor:pointer; box-shadow:0 4px 14px rgba(16,185,129,0.4);">
+              🚀 Chế Độ Nổi
+            </button>
           </div>
         </div>
 
@@ -1475,7 +1507,76 @@
         </button>
       </section>
 
-      <!-- ================= 5. VIEW: SETTINGS & SAAS INTEGRATIONS ================= -->
+      <!-- ================= VIEW: INFO (THÔNG TIN HỆ THỐNG) ================= -->
+      <section class="view-panel" id="v-info">
+        <div class="bento-card">
+          <div style="font-weight:800; font-size:15px; color:#F9FAFB; margin-bottom:12px; display:flex; align-items:center; gap:8px;">
+            <span>📱</span> Định Danh Thiết Bị & Phiên Bản
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px; font-size:13px;">
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,0.03); border-radius:8px;">
+              <span style="color:#94A3B8;">Mã thiết bị:</span>
+              <span style="font-weight:700; color:#F9FAFB; font-family:monospace;">BR-POS-A89F2C11</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,0.03); border-radius:8px;">
+              <span style="color:#94A3B8;">Chế độ hiện tại:</span>
+              <span style="font-weight:700; color:#10B981;">POS Thu Ngân (Chính thức)</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,0.03); border-radius:8px;">
+              <span style="color:#94A3B8;">Phiên bản:</span>
+              <span style="font-weight:700; color:#38BDF8;">v1.0.0 (Build 48) • Keystore Verified</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:rgba(255,255,255,0.03); border-radius:8px;">
+              <span style="color:#94A3B8;">Mạng kết nối:</span>
+              <span style="font-weight:700; color:#10B981;">Trực tuyến (Online) • Wifi 5GHz</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-card">
+          <div style="font-weight:800; font-size:15px; color:#F9FAFB; margin-bottom:12px; display:flex; align-items:center; gap:8px;">
+            <span>🛡️</span> Trạng Thái Cấp Quyền Hệ Thống
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:rgba(255,255,255,0.03); border-radius:10px;">
+              <div>
+                <div style="font-weight:700; font-size:13px; color:#F9FAFB;">Đọc thông báo ngân hàng</div>
+                <div style="font-size:11px; color:#10B981;">Đã cấp quyền NotificationListener</div>
+              </div>
+              <button style="padding:6px 12px; border-radius:8px; border:1px solid #10B981; background:rgba(16,185,129,0.1); color:#10B981; font-size:12px; font-weight:700;">Đã Bật</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:rgba(255,255,255,0.03); border-radius:10px;">
+              <div>
+                <div style="font-weight:700; font-size:13px; color:#F9FAFB;">Hiển thị nổi trên app khác</div>
+                <div style="font-size:11px; color:#10B981;">Đã cấp quyền SYSTEM_ALERT_WINDOW</div>
+              </div>
+              <button style="padding:6px 12px; border-radius:8px; border:1px solid #10B981; background:rgba(16,185,129,0.1); color:#10B981; font-size:12px; font-weight:700;">Đã Bật</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:rgba(255,255,255,0.03); border-radius:10px;">
+              <div>
+                <div style="font-weight:700; font-size:13px; color:#F9FAFB;">Bỏ qua tối ưu pin (Chạy ngầm)</div>
+                <div style="font-size:11px; color:#10B981;">Đã tối ưu hóa pin</div>
+              </div>
+              <button style="padding:6px 12px; border-radius:8px; border:1px solid #10B981; background:rgba(16,185,129,0.1); color:#10B981; font-size:12px; font-weight:700;">Đã Tối Ưu</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bento-card">
+          <div style="font-weight:800; font-size:15px; color:#F9FAFB; margin-bottom:12px; display:flex; align-items:center; gap:8px;">
+            <span>☁️</span> Kết Nối Đám Mây & Telegram
+          </div>
+          <div style="font-size:13px; display:flex; flex-direction:column; gap:8px;">
+            <div style="color:#94A3B8;">Cloudflare Worker D1: <strong style="color:#10B981;">Đã kết nối (Worker Edge)</strong></div>
+            <div style="color:#94A3B8;">Telegram Forwarder: <strong style="color:#38BDF8;">Sẵn sàng (Chat ID: -10023456789)</strong></div>
+            <button class="btn-shimmer" onclick="alert('Đã kiểm tra kết nối: Tất cả dịch vụ đang hoạt động bình thường!')" style="margin-top:8px; padding:10px; border-radius:10px; background:rgba(255,255,255,0.06); border:1px solid var(--border-card); color:#F9FAFB; font-weight:700; cursor:pointer;">
+              🔄 Kiểm Tra Kết Nối Ngay
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 5. VIEW: SETTINGS ================= -->
       <section class="view-panel" id="v-settings">
         <!-- Switch Role Alert -->
         <div class="bento-card" style="border-color: var(--primary-color);">
@@ -1488,7 +1589,91 @@
           </div>
         </div>
 
-        <!-- Telegram Webhook Customizer -->
+        <!-- Card 2B: Danh Sách App Ngân Hàng & Bật/Tắt Nhanh (App Allowlist) -->
+        <div class="bento-card" style="border:1px solid rgba(16, 185, 129, 0.3);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div style="font-weight:800; font-size:15px; color:#F9FAFB; display:flex; align-items:center; gap:8px;">
+              <span>🛡️</span> Danh Sách App Ngân Hàng
+            </div>
+            <span id="txtPreviewBankCount" style="padding:3px 8px; border-radius:12px; background:rgba(16,185,129,0.15); color:#10B981; font-size:11px; font-weight:700;">Đang bật: 13 / 13 app</span>
+          </div>
+          <p style="font-size:12px; color:#94A3B8; margin-bottom:12px;">Cho phép ứng dụng tự động lắng nghe và trích xuất biến động số dư từ các app ngân hàng/ví sau:</p>
+
+          <div style="display:flex; gap:8px; margin-bottom:14px;">
+            <button onclick="toggleAllPreviewApps(true)" style="flex:1; padding:8px; border-radius:8px; background:rgba(16,185,129,0.1); border:1px solid #10B981; color:#10B981; font-size:12px; font-weight:700; cursor:pointer;">
+              ✅ Bật Tất Cả
+            </button>
+            <button onclick="toggleAllPreviewApps(false)" style="flex:1; padding:8px; border-radius:8px; background:rgba(239,68,68,0.1); border:1px solid #EF4444; color:#EF4444; font-size:12px; font-weight:700; cursor:pointer;">
+              ⛔ Tắt Tất Cả
+            </button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;" id="previewAppList">
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Vietcombank</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> MB Bank</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Techcombank</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> VPBank NEO</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> ACB ONE</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> BIDV Smart</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Agribank Plus</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> TPBank Mobile</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> VietinBank iPay</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Ví MoMo</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Ví ZaloPay</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Cake by VPBank</label>
+            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Viettel Money</label>
+          </div>
+
+          <div style="display:flex; gap:6px; margin-top:14px;">
+            <input type="text" placeholder="Thêm package tùy chỉnh (VD: com.shopee)" style="flex:1; padding:8px 10px; background:rgba(0,0,0,0.3); border:1px solid var(--border-card); border-radius:8px; color:#F9FAFB; font-size:12px;">
+            <button style="padding:8px 14px; border-radius:8px; background:rgba(255,255,255,0.08); border:1px solid var(--border-card); color:#F9FAFB; font-weight:700; font-size:12px; cursor:pointer;">+ Thêm</button>
+          </div>
+        </div>
+
+        <!-- Card 2C: Lịch Thời Gian Im Lặng Nâng Cao (Quiet Hours Scheduler) -->
+        <div class="bento-card" style="border:1px solid rgba(168, 85, 247, 0.3);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <div style="font-weight:800; font-size:15px; color:#F9FAFB; display:flex; align-items:center; gap:8px;">
+              <span>🌙</span> Thời Gian Im Lặng Nâng Cao
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="chkPreviewQuietHours" checked onchange="updateQuietHoursSummaryPreview()">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p style="font-size:12px; color:#94A3B8; margin-bottom:12px;">Tự động tắt tiếng chuông và giọng đọc theo các ngày trong tuần và khung giờ:</p>
+
+          <div style="font-size:12px; font-weight:700; color:#94A3B8; margin-bottom:6px;">Ngày áp dụng trong tuần:</div>
+          <div style="display:flex; gap:4px; margin-bottom:14px;" id="weekdayChips">
+            <button class="day-chip active" onclick="toggleDayChip(this)">T2</button>
+            <button class="day-chip active" onclick="toggleDayChip(this)">T3</button>
+            <button class="day-chip active" onclick="toggleDayChip(this)">T4</button>
+            <button class="day-chip active" onclick="toggleDayChip(this)">T5</button>
+            <button class="day-chip active" onclick="toggleDayChip(this)">T6</button>
+            <button class="day-chip active" onclick="toggleDayChip(this)">T7</button>
+            <button class="day-chip active" onclick="toggleDayChip(this)">CN</button>
+          </div>
+
+          <div style="font-size:12px; font-weight:700; color:#94A3B8; margin-bottom:6px;">Khung giờ trong ngày:</div>
+          <div style="display:flex; gap:8px; margin-bottom:12px;">
+            <button style="flex:1; padding:8px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid var(--border-card); color:#F9FAFB; font-size:12px; font-weight:700;">
+              🕒 Bắt đầu: 22:00
+            </button>
+            <button style="flex:1; padding:8px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid var(--border-card); color:#F9FAFB; font-size:12px; font-weight:700;">
+              🕒 Kết thúc: 07:00
+            </button>
+          </div>
+
+          <div id="txtQuietHoursSummaryPreview" style="padding:10px; border-radius:8px; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.3); color:#38BDF8; font-size:12px; font-weight:700; margin-bottom:12px;">
+            📋 Đang áp dụng: T2, T3, T4, T5, T6, T7, CN từ 22:00 đến 07:00
+          </div>
+
+          <button class="btn-shimmer" onclick="alert('Đã lưu lịch thời gian im lặng thành công!')" style="width:100%; padding:10px; border-radius:10px; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; font-weight:700; font-size:13px; cursor:pointer;">
+            💾 Lưu Lịch Im Lặng
+          </button>
+        </div>
+
+        <!-- Card 3: Code Pair -->
         <div class="bento-card">
           <div class="card-meta-row">
             <span style="font-size: 13px; font-weight: 800; text-transform: uppercase; color: var(--text-sub);">Mẫu Tin Nhắn Telegram</span>
@@ -1619,18 +1804,80 @@ Thời gian: {time}</textarea>
 
     // Tab Navigation
     let activeUserRole = 'POS';
-    function navigateTab(tabKey) {
-      document.getElementById('tabPrimary').classList.toggle('active', tabKey === 'primary');
-      document.getElementById('tabSettingsNav').classList.toggle('active', tabKey === 'settings');
 
-      if (tabKey === 'settings') {
-        openView('v-settings', null);
-      } else {
-        if (activeUserRole === 'POS') openView('v-pos', null);
-        else if (activeUserRole === 'SENDER') openView('v-sender', null);
-        else if (activeUserRole === 'RECEIVER') openView('v-receiver', null);
+    function navigateTab(tabKey) {
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+
+      if (tabKey === 'dashboard' || tabKey === 'primary') {
+        document.getElementById('tabDashboard').classList.add('active');
+        document.getElementById('v-pos').classList.add('active');
+      } else if (tabKey === 'history') {
+        document.getElementById('tabHistory').classList.add('active');
+        document.getElementById('v-receiver').classList.add('active');
+      } else if (tabKey === 'info') {
+        document.getElementById('tabInfo').classList.add('active');
+        document.getElementById('v-info').classList.add('active');
+      } else if (tabKey === 'settings') {
+        document.getElementById('tabSettings').classList.add('active');
+        document.getElementById('v-settings').classList.add('active');
       }
     }
+
+    function triggerChatPopupPreview() {
+      document.getElementById('chatPopupModal').style.display = 'flex';
+    }
+
+    function closeChatPopupPreview() {
+      document.getElementById('chatPopupModal').style.display = 'none';
+    }
+
+    function showLiveFloatingPopup() {
+      const banner = document.getElementById('floatingTierBanner');
+      if (banner) {
+        banner.style.display = 'flex';
+        banner.style.border = '2px solid #38BDF8';
+        banner.innerHTML = `
+          <div style="flex:1;">
+            <div style="font-size:11px; font-weight:700; color:#38BDF8;">💬 VIETCOMBANK • PHIÊN CHAT NỔI</div>
+            <div style="font-size:20px; font-weight:900; color:#10B981;">+500.000 đ</div>
+            <div style="font-size:11px; color:#E2E8F0;">NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO</div>
+          </div>
+          <button onclick="document.getElementById('floatingTierBanner').style.display='none'" style="background:transparent; border:none; color:#94A3B8; font-size:14px; cursor:pointer;">✕</button>
+        `;
+        setTimeout(() => { banner.style.display = 'none'; }, 8000);
+      }
+    }
+
+    function simulateSwitchToPopupMode() {
+      showLiveFloatingPopup();
+      alert('Đã chuyển sang chế độ cửa sổ nổi trên màn hình!');
+    }
+
+    function toggleAllPreviewApps(enable) {
+      document.querySelectorAll('#previewAppList input[type="checkbox"]').forEach(cb => cb.checked = enable);
+      updatePreviewAppCount();
+    }
+
+    function updatePreviewAppCount() {
+      const total = document.querySelectorAll('#previewAppList input[type="checkbox"]').length;
+      const checked = document.querySelectorAll('#previewAppList input[type="checkbox"]:checked').length;
+      document.getElementById('txtPreviewBankCount').innerText = `Đang bật: ${checked} / ${total} app`;
+    }
+
+    function toggleDayChip(chip) {
+      chip.classList.toggle('active');
+      updateQuietHoursSummaryPreview();
+    }
+
+    function updateQuietHoursSummaryPreview() {
+      const activeChips = Array.from(document.querySelectorAll('#weekdayChips .day-chip.active')).map(c => c.innerText);
+      const isEnabled = document.getElementById('chkPreviewQuietHours').checked;
+      const daysStr = activeChips.length === 7 ? 'Tất cả các ngày' : (activeChips.length > 0 ? activeChips.join(', ') : 'Chưa chọn ngày');
+      const statusStr = isEnabled ? 'Đang áp dụng' : 'Đang tắt';
+      document.getElementById('txtQuietHoursSummaryPreview').innerText = `📋 ${statusStr}: ${daysStr} từ 22:00 đến 07:00`;
+    }
+
 
     // Role Picker
     let chosenRole = 'POS';
@@ -1801,5 +2048,78 @@ Thời gian: {time}`;
     // Initial run
     refreshTgPreview();
   </script>
+
+  <style>
+    .day-chip {
+      flex: 1;
+      padding: 6px 0;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(30, 41, 59, 0.6);
+      color: #94A3B8;
+      transition: all 0.2s;
+    }
+    .day-chip.active {
+      background: #10B981;
+      color: #FFFFFF;
+      border-color: #34D399;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.4);
+    }
+
+    /* Interactive Telegram Chat Bubble Modal */
+    .chat-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    .chat-modal-card {
+      width: 90%;
+      max-width: 380px;
+      background: linear-gradient(135deg, #0F172A, #020617);
+      border: 1.5dp solid #334155;
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+      animation: popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes popIn {
+      from { transform: scale(0.9) translateY(20px); opacity: 0; }
+      to { transform: scale(1) translateY(0); opacity: 1; }
+    }
+  </style>
+
+  <!-- Interactive Modal Dialog Preview -->
+  <div class="chat-modal-overlay" id="chatPopupModal" onclick="if(event.target === this) closeChatPopupPreview()">
+    <div class="chat-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <span style="font-weight:800; color:#38BDF8; font-size:13px;">💬 Vietcombank • TIỀN VỀ THÀNH CÔNG</span>
+        <button onclick="closeChatPopupPreview()" style="background:transparent; border:none; color:#94A3B8; font-size:16px; cursor:pointer;">✕</button>
+      </div>
+
+      <div style="background:linear-gradient(135deg, #1E293B, #0F172A); border:1px solid #334155; border-radius:14px; padding:14px; margin-bottom:14px;">
+        <div style="font-size:26px; font-weight:900; color:#10B981; font-family:monospace;">+500.000 đ</div>
+        <div style="font-size:13px; color:#E2E8F0; margin-top:6px;">📝 NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO</div>
+        <div style="font-size:11px; color:#94A3B8; margin-top:6px;">🔖 Mã GD: VCB99887766 • Vừa xong</div>
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button onclick="alert('🔔 Ting Ting!')" style="flex:1; padding:10px; border-radius:10px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#10B981; font-weight:700; font-size:12px; cursor:pointer;">
+          🔔 Nghe Lại
+        </button>
+        <button onclick="closeChatPopupPreview(); showLiveFloatingPopup();" style="flex:1.2; padding:10px; border-radius:10px; background:linear-gradient(135deg, #2563EB, #1D4ED8); border:none; color:#FFFFFF; font-weight:700; font-size:12px; cursor:pointer;">
+          🚀 Mở Nổi Màn Hình
+        </button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

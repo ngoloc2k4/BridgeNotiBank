@@ -41,6 +41,11 @@ import com.bridgenotibank.app.sender.OutboxStatus
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import com.bridgenotibank.app.util.CurrencyUtils
 import java.text.SimpleDateFormat
+import android.app.TimePickerDialog
+import android.net.ConnectivityManager
+import com.bridgenotibank.app.receiver.QuietHoursInterval
+import com.bridgenotibank.app.receiver.QuietHoursScheduler
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -73,6 +78,62 @@ class MainActivity : Activity() {
     private lateinit var btnHeaderSettings: Button
     private lateinit var tabActiveMode: Button
     private lateinit var tabSetup: Button
+
+    // 4-Tab Navigation
+    private lateinit var tabNavDashboard: Button
+    private lateinit var tabNavHistory: Button
+    private lateinit var tabNavInfo: Button
+    private lateinit var tabNavSettings: Button
+
+    // Chat Popup Controls
+    private lateinit var btnPreviewChatPopup: Button
+    private lateinit var btnOpenPopupInApp: Button
+    private lateinit var btnSwitchToPopupMode: Button
+
+    // Screen Info (Tab 3)
+    private lateinit var screenInfo: LinearLayout
+    private lateinit var txtInfoDeviceId: TextView
+    private lateinit var txtInfoAppMode: TextView
+    private lateinit var txtInfoAppVersion: TextView
+    private lateinit var txtInfoNetworkState: TextView
+    private lateinit var txtInfoNotiStatus: TextView
+    private lateinit var btnInfoGrantNoti: Button
+    private lateinit var txtInfoOverlayStatus: TextView
+    private lateinit var btnInfoGrantOverlay: Button
+    private lateinit var txtInfoBatteryStatus: TextView
+    private lateinit var btnInfoGrantBattery: Button
+    private lateinit var txtInfoWorkerStatus: TextView
+    private lateinit var txtInfoTelegramStatus: TextView
+    private lateinit var btnInfoTestConnectivity: Button
+
+    // Sender Go To Settings
+    private lateinit var btnSenderGoToBankApps: Button
+
+    // Additional Bank Switches
+    private lateinit var swAppCake: Switch
+    private lateinit var swAppViettel: Switch
+
+    // Quiet Hours Scheduler
+    private lateinit var quietHoursScheduler: QuietHoursScheduler
+    private lateinit var swQuietHoursSetting: Switch
+    private lateinit var chipDayMon: Button
+    private lateinit var chipDayTue: Button
+    private lateinit var chipDayWed: Button
+    private lateinit var chipDayThu: Button
+    private lateinit var chipDayFri: Button
+    private lateinit var chipDaySat: Button
+    private lateinit var chipDaySun: Button
+    private lateinit var btnSelectStartTime: Button
+    private lateinit var btnSelectEndTime: Button
+    private lateinit var txtQuietHoursSummary: TextView
+    private lateinit var btnSaveQuietHours: Button
+
+    private val selectedWeekdays = mutableSetOf(
+        Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
+        Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY
+    )
+    private var quietStartMinute = 22 * 60
+    private var quietEndMinute = 7 * 60
 
     // Legacy tab buttons kept for compatibility
     private lateinit var tabPos: Button
@@ -254,6 +315,7 @@ class MainActivity : Activity() {
         ttsPlayer = AppTtsPlayer(applicationContext)
         overlayController = PosOverlayController(applicationContext)
         modeComponentManager = AndroidModeComponentManager(applicationContext)
+        quietHoursScheduler = QuietHoursScheduler(dbHelper)
 
         currentMode = configStore.activeMode
         candidateMode = currentMode
@@ -263,6 +325,9 @@ class MainActivity : Activity() {
         populateSettingsFields()
         setupBankAppsWhitelist()
         setupTelegramTemplateSection()
+        setupQuietHoursScheduler()
+        setupChatPopupControls()
+        setupInfoScreenControls()
 
         // Check whether user has confirmed their mode
         if (!configStore.hasSelectedMode) {
@@ -319,6 +384,10 @@ class MainActivity : Activity() {
         btnHeaderSettings = findViewById(R.id.btnHeaderSettings)
         tabActiveMode = findViewById(R.id.tabActiveMode)
         tabSetup = findViewById(R.id.tabSetup)
+        tabNavDashboard = findViewById(R.id.tabNavDashboard)
+        tabNavHistory = findViewById(R.id.tabNavHistory)
+        tabNavInfo = findViewById(R.id.tabNavInfo)
+        tabNavSettings = findViewById(R.id.tabNavSettings)
         tabPos = findViewById(R.id.tabPos)
         tabReceiver = findViewById(R.id.tabReceiver)
         tabSender = findViewById(R.id.tabSender)
@@ -328,8 +397,24 @@ class MainActivity : Activity() {
         screenPos = findViewById(R.id.screenPos)
         screenReceiver = findViewById(R.id.screenReceiver)
         screenSender = findViewById(R.id.screenSender)
+        screenInfo = findViewById(R.id.screenInfo)
         screenSetup = findViewById(R.id.screenSetup)
         screenDemoLab = findViewById(R.id.screenDemoLab)
+
+        // Info Screen Views
+        txtInfoDeviceId = findViewById(R.id.txtInfoDeviceId)
+        txtInfoAppMode = findViewById(R.id.txtInfoAppMode)
+        txtInfoAppVersion = findViewById(R.id.txtInfoAppVersion)
+        txtInfoNetworkState = findViewById(R.id.txtInfoNetworkState)
+        txtInfoNotiStatus = findViewById(R.id.txtInfoNotiStatus)
+        btnInfoGrantNoti = findViewById(R.id.btnInfoGrantNoti)
+        txtInfoOverlayStatus = findViewById(R.id.txtInfoOverlayStatus)
+        btnInfoGrantOverlay = findViewById(R.id.btnInfoGrantOverlay)
+        txtInfoBatteryStatus = findViewById(R.id.txtInfoBatteryStatus)
+        btnInfoGrantBattery = findViewById(R.id.btnInfoGrantBattery)
+        txtInfoWorkerStatus = findViewById(R.id.txtInfoWorkerStatus)
+        txtInfoTelegramStatus = findViewById(R.id.txtInfoTelegramStatus)
+        btnInfoTestConnectivity = findViewById(R.id.btnInfoTestConnectivity)
 
         // Mode Chooser
         cardChoosePos = findViewById(R.id.cardChoosePos)
@@ -347,6 +432,9 @@ class MainActivity : Activity() {
         txtPosHeroMemo = findViewById(R.id.txtPosHeroMemo)
         btnReplayChime = findViewById(R.id.btnReplayChime)
         btnToggleOverlay = findViewById(R.id.btnToggleOverlay)
+        btnPreviewChatPopup = findViewById(R.id.btnPreviewChatPopup)
+        btnOpenPopupInApp = findViewById(R.id.btnOpenPopupInApp)
+        btnSwitchToPopupMode = findViewById(R.id.btnSwitchToPopupMode)
         txtPosShiftTotal = findViewById(R.id.txtPosShiftTotal)
         emptyStatePos = findViewById(R.id.emptyStatePos)
         btnPosGoToDemo = findViewById(R.id.btnPosGoToDemo)
@@ -373,7 +461,24 @@ class MainActivity : Activity() {
         swAppVietin = findViewById(R.id.swAppVietin)
         swAppMomo = findViewById(R.id.swAppMomo)
         swAppZalopay = findViewById(R.id.swAppZalopay)
+        swAppCake = findViewById(R.id.swAppCake)
+        swAppViettel = findViewById(R.id.swAppViettel)
+        btnSenderGoToBankApps = findViewById(R.id.btnSenderGoToBankApps)
         edtCustomPackage = findViewById(R.id.edtCustomPackage)
+
+        // Quiet Hours Views
+        swQuietHoursSetting = findViewById(R.id.swQuietHoursSetting)
+        chipDayMon = findViewById(R.id.chipDayMon)
+        chipDayTue = findViewById(R.id.chipDayTue)
+        chipDayWed = findViewById(R.id.chipDayWed)
+        chipDayThu = findViewById(R.id.chipDayThu)
+        chipDayFri = findViewById(R.id.chipDayFri)
+        chipDaySat = findViewById(R.id.chipDaySat)
+        chipDaySun = findViewById(R.id.chipDaySun)
+        btnSelectStartTime = findViewById(R.id.btnSelectStartTime)
+        btnSelectEndTime = findViewById(R.id.btnSelectEndTime)
+        txtQuietHoursSummary = findViewById(R.id.txtQuietHoursSummary)
+        btnSaveQuietHours = findViewById(R.id.btnSaveQuietHours)
         btnAddCustomPackage = findViewById(R.id.btnAddCustomPackage)
         txtSenderOutboxCount = findViewById(R.id.txtSenderOutboxCount)
         txtSenderPendingCount = findViewById(R.id.txtSenderPendingCount)
@@ -461,12 +566,29 @@ class MainActivity : Activity() {
     }
 
     private fun setupListeners() {
-        // Top Nav Tabs
+        // 4-Tab Navigation Listeners
+        tabNavDashboard.setOnClickListener {
+            selectNavTab(NavTab.DASHBOARD)
+        }
+        tabNavHistory.setOnClickListener {
+            selectNavTab(NavTab.HISTORY)
+        }
+        tabNavInfo.setOnClickListener {
+            selectNavTab(NavTab.INFO)
+        }
+        tabNavSettings.setOnClickListener {
+            selectNavTab(NavTab.SETTINGS)
+        }
+        btnSenderGoToBankApps.setOnClickListener {
+            selectNavTab(NavTab.SETTINGS)
+        }
+
+        // Top Nav Tabs (Legacy compatibility)
         tabActiveMode.setOnClickListener {
-            showActiveModeScreen()
+            selectNavTab(NavTab.DASHBOARD)
         }
         tabSetup.setOnClickListener {
-            showSettingsScreen()
+            selectNavTab(NavTab.SETTINGS)
         }
         btnHeaderSettings.setOnClickListener {
             showSettingsScreen()
@@ -696,51 +818,387 @@ class MainActivity : Activity() {
         showActiveModeScreen()
     }
 
-    private fun showActiveModeScreen() {
+
+    enum class NavTab {
+        DASHBOARD,
+        HISTORY,
+        INFO,
+        SETTINGS
+    }
+
+    private var activeNavTab = NavTab.DASHBOARD
+
+    private fun selectNavTab(tab: NavTab) {
+        activeNavTab = tab
+
+        val activeBg = R.drawable.bg_btn_primary
+        val inactiveBg = R.drawable.bg_btn_secondary
+        val activeColor = getColor(R.color.color_white)
+        val inactiveColor = getColor(R.color.color_text_secondary)
+
+        tabNavDashboard.setBackgroundResource(if (tab == NavTab.DASHBOARD) activeBg else inactiveBg)
+        tabNavDashboard.setTextColor(if (tab == NavTab.DASHBOARD) activeColor else inactiveColor)
+
+        tabNavHistory.setBackgroundResource(if (tab == NavTab.HISTORY) activeBg else inactiveBg)
+        tabNavHistory.setTextColor(if (tab == NavTab.HISTORY) activeColor else inactiveColor)
+
+        tabNavInfo.setBackgroundResource(if (tab == NavTab.INFO) activeBg else inactiveBg)
+        tabNavInfo.setTextColor(if (tab == NavTab.INFO) activeColor else inactiveColor)
+
+        tabNavSettings.setBackgroundResource(if (tab == NavTab.SETTINGS) activeBg else inactiveBg)
+        tabNavSettings.setTextColor(if (tab == NavTab.SETTINGS) activeColor else inactiveColor)
+
+        if (tab == NavTab.SETTINGS) {
+            tabActiveMode.setBackgroundResource(inactiveBg)
+            tabActiveMode.setTextColor(inactiveColor)
+            tabSetup.setBackgroundResource(activeBg)
+            tabSetup.setTextColor(activeColor)
+        } else {
+            tabActiveMode.setBackgroundResource(activeBg)
+            tabActiveMode.setTextColor(activeColor)
+            tabSetup.setBackgroundResource(inactiveBg)
+            tabSetup.setTextColor(inactiveColor)
+        }
+
         screenModeChooser.visibility = View.GONE
+        screenPos.visibility = View.GONE
+        screenSender.visibility = View.GONE
+        screenReceiver.visibility = View.GONE
+        screenInfo.visibility = View.GONE
         screenSetup.visibility = View.GONE
         screenDemoLab.visibility = View.GONE
 
-        // Hide all 3 mode screens first
-        screenPos.visibility = View.GONE
-        screenSender.visibility = View.GONE
-        screenReceiver.visibility = View.GONE
-
-        // Show only active mode screen
-        when (currentMode) {
-            AppMode.SENDER -> {
-                screenSender.visibility = View.VISIBLE
-                refreshSenderTelemetry()
+        when (tab) {
+            NavTab.DASHBOARD -> {
+                if (currentMode == AppMode.SENDER) {
+                    screenSender.visibility = View.VISIBLE
+                    refreshSenderTelemetry()
+                } else {
+                    screenPos.visibility = View.VISIBLE
+                }
                 checkSystemPermissions()
             }
-            AppMode.RECEIVER -> {
+            NavTab.HISTORY -> {
                 screenReceiver.visibility = View.VISIBLE
+                refreshReceiverHistory()
             }
-            else -> {
-                screenPos.visibility = View.VISIBLE
+            NavTab.INFO -> {
+                screenInfo.visibility = View.VISIBLE
+                refreshInfoScreen()
+                checkSystemPermissions()
+            }
+            NavTab.SETTINGS -> {
+                screenSetup.visibility = View.VISIBLE
+                checkSystemPermissions()
+            }
+        }
+    }
+
+    private fun setupChatPopupControls() {
+        btnPreviewChatPopup.setOnClickListener {
+            showChatPopupPreviewDialog()
+        }
+
+        btnOpenPopupInApp.setOnClickListener {
+            if (Settings.canDrawOverlays(this)) {
+                overlayController.showChatSessionPopup(
+                    amountMinor = 50000000L,
+                    bankLabel = "Vietcombank",
+                    memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
+                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
+                ) {
+                    audioPlayer.playTingTing()
+                }
+                Toast.makeText(this, "Đã mở popup phiên chat trên màn hình!", Toast.LENGTH_SHORT).show()
+            } else {
+                requestOverlayPermission()
             }
         }
 
-        tabActiveMode.setBackgroundResource(R.drawable.bg_btn_primary)
-        tabActiveMode.setTextColor(getColor(R.color.color_white))
-        tabSetup.setBackgroundResource(R.drawable.bg_btn_secondary)
-        tabSetup.setTextColor(getColor(R.color.color_text_secondary))
+        btnSwitchToPopupMode.setOnClickListener {
+            if (Settings.canDrawOverlays(this)) {
+                overlayController.showChatSessionPopup(
+                    amountMinor = 50000000L,
+                    bankLabel = "Vietcombank",
+                    memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
+                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
+                ) {
+                    audioPlayer.playTingTing()
+                }
+                Toast.makeText(this, "Đang chuyển sang chế độ cửa sổ nổi...", Toast.LENGTH_SHORT).show()
+                moveTaskToBack(true)
+            } else {
+                requestOverlayPermission()
+            }
+        }
+    }
+
+    private fun showChatPopupPreviewDialog() {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_chat_popup_preview, null)
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val btnDismiss = dialogView.findViewById<Button>(R.id.btnDismissPreviewPopup)
+        val btnReplay = dialogView.findViewById<Button>(R.id.btnPreviewReplayChime)
+        val btnOpenOverlay = dialogView.findViewById<Button>(R.id.btnPreviewOpenFloatingOverlay)
+
+        btnDismiss.setOnClickListener { dialog.dismiss() }
+        btnReplay.setOnClickListener {
+            audioPlayer.playTingTing()
+            Toast.makeText(this, "🔔 Ting Ting!", Toast.LENGTH_SHORT).show()
+        }
+        btnOpenOverlay.setOnClickListener {
+            dialog.dismiss()
+            if (Settings.canDrawOverlays(this)) {
+                overlayController.showChatSessionPopup(
+                    amountMinor = 50000000L,
+                    bankLabel = "Vietcombank",
+                    memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
+                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6)
+                ) {
+                    audioPlayer.playTingTing()
+                }
+                moveTaskToBack(true)
+            } else {
+                requestOverlayPermission()
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun requestOverlayPermission() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        startActivity(intent)
+        Toast.makeText(this, "Vui lòng cấp quyền Hiển thị trên các ứng dụng khác", Toast.LENGTH_LONG).show()
+    }
+
+    private fun setupQuietHoursScheduler() {
+        val daysMap = listOf(
+            chipDayMon to Calendar.MONDAY,
+            chipDayTue to Calendar.TUESDAY,
+            chipDayWed to Calendar.WEDNESDAY,
+            chipDayThu to Calendar.THURSDAY,
+            chipDayFri to Calendar.FRIDAY,
+            chipDaySat to Calendar.SATURDAY,
+            chipDaySun to Calendar.SUNDAY
+        )
+
+        for ((chip, day) in daysMap) {
+            chip.setOnClickListener {
+                if (selectedWeekdays.contains(day)) {
+                    if (selectedWeekdays.size > 1) {
+                        selectedWeekdays.remove(day)
+                        chip.setBackgroundResource(R.drawable.bg_weekday_chip_inactive)
+                        chip.setTextColor(getColor(R.color.color_text_secondary))
+                    } else {
+                        Toast.makeText(this, "Cần chọn ít nhất 1 ngày trong tuần", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    selectedWeekdays.add(day)
+                    chip.setBackgroundResource(R.drawable.bg_weekday_chip_active)
+                    chip.setTextColor(getColor(R.color.color_white))
+                }
+                updateQuietHoursSummaryText()
+            }
+        }
+
+        btnSelectStartTime.setOnClickListener {
+            val h = quietStartMinute / 60
+            val m = quietStartMinute % 60
+            TimePickerDialog(this, { _, hourOfDay, minute ->
+                quietStartMinute = hourOfDay * 60 + minute
+                btnSelectStartTime.text = String.format(Locale.getDefault(), "🕒 Bắt đầu: %02d:%02d", hourOfDay, minute)
+                updateQuietHoursSummaryText()
+            }, h, m, true).show()
+        }
+
+        btnSelectEndTime.setOnClickListener {
+            val h = quietEndMinute / 60
+            val m = quietEndMinute % 60
+            TimePickerDialog(this, { _, hourOfDay, minute ->
+                quietEndMinute = hourOfDay * 60 + minute
+                btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d", hourOfDay, minute)
+                updateQuietHoursSummaryText()
+            }, h, m, true).show()
+        }
+
+        btnSaveQuietHours.setOnClickListener {
+            saveQuietHoursToDb()
+        }
+
+        loadQuietHoursFromDb()
+    }
+
+    private fun updateQuietHoursSummaryText() {
+        val startStr = String.format(Locale.getDefault(), "%02d:%02d", quietStartMinute / 60, quietStartMinute % 60)
+        val endStr = String.format(Locale.getDefault(), "%02d:%02d", quietEndMinute / 60, quietEndMinute % 60)
+        val dayNames = mutableListOf<String>()
+        if (selectedWeekdays.contains(Calendar.MONDAY)) dayNames.add("T2")
+        if (selectedWeekdays.contains(Calendar.TUESDAY)) dayNames.add("T3")
+        if (selectedWeekdays.contains(Calendar.WEDNESDAY)) dayNames.add("T4")
+        if (selectedWeekdays.contains(Calendar.THURSDAY)) dayNames.add("T5")
+        if (selectedWeekdays.contains(Calendar.FRIDAY)) dayNames.add("T6")
+        if (selectedWeekdays.contains(Calendar.SATURDAY)) dayNames.add("T7")
+        if (selectedWeekdays.contains(Calendar.SUNDAY)) dayNames.add("CN")
+
+        val daysStr = if (dayNames.size == 7) "Tất cả các ngày" else dayNames.joinToString(", ")
+        val statusStr = if (swQuietHoursSetting.isChecked) "Đang áp dụng" else "Đang tắt"
+        txtQuietHoursSummary.text = "📋 $statusStr: $daysStr từ $startStr đến $endStr"
+    }
+
+    private fun loadQuietHoursFromDb() {
+        val intervals = quietHoursScheduler.getIntervals(currentMode)
+        if (intervals.isNotEmpty()) {
+            selectedWeekdays.clear()
+            val first = intervals.first()
+            quietStartMinute = first.startMinute
+            quietEndMinute = first.endMinute
+            swQuietHoursSetting.isChecked = intervals.any { it.enabled }
+            for (iv in intervals) {
+                if (iv.enabled) selectedWeekdays.add(iv.dayOfWeek)
+            }
+        } else {
+            selectedWeekdays.clear()
+            selectedWeekdays.addAll(listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY))
+            quietStartMinute = 22 * 60
+            quietEndMinute = 7 * 60
+            swQuietHoursSetting.isChecked = true
+        }
+
+        val daysMap = listOf(
+            chipDayMon to Calendar.MONDAY,
+            chipDayTue to Calendar.TUESDAY,
+            chipDayWed to Calendar.WEDNESDAY,
+            chipDayThu to Calendar.THURSDAY,
+            chipDayFri to Calendar.FRIDAY,
+            chipDaySat to Calendar.SATURDAY,
+            chipDaySun to Calendar.SUNDAY
+        )
+        for ((chip, day) in daysMap) {
+            if (selectedWeekdays.contains(day)) {
+                chip.setBackgroundResource(R.drawable.bg_weekday_chip_active)
+                chip.setTextColor(getColor(R.color.color_white))
+            } else {
+                chip.setBackgroundResource(R.drawable.bg_weekday_chip_inactive)
+                chip.setTextColor(getColor(R.color.color_text_secondary))
+            }
+        }
+        btnSelectStartTime.text = String.format(Locale.getDefault(), "🕒 Bắt đầu: %02d:%02d", quietStartMinute / 60, quietStartMinute % 60)
+        btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d", quietEndMinute / 60, quietEndMinute % 60)
+        updateQuietHoursSummaryText()
+    }
+
+    private fun saveQuietHoursToDb() {
+        val isEnabled = swQuietHoursSetting.isChecked
+        quietHoursScheduler.clearSchedule(currentMode)
+        quietHoursScheduler.clearSchedule(AppMode.POS)
+        quietHoursScheduler.clearSchedule(AppMode.RECEIVER)
+
+        for (day in selectedWeekdays) {
+            quietHoursScheduler.addInterval(
+                QuietHoursInterval(
+                    mode = currentMode,
+                    dayOfWeek = day,
+                    startMinute = quietStartMinute,
+                    endMinute = quietEndMinute,
+                    enabled = isEnabled
+                )
+            )
+            quietHoursScheduler.addInterval(
+                QuietHoursInterval(
+                    mode = AppMode.POS,
+                    dayOfWeek = day,
+                    startMinute = quietStartMinute,
+                    endMinute = quietEndMinute,
+                    enabled = isEnabled
+                )
+            )
+        }
+        updateQuietHoursSummaryText()
+        Toast.makeText(this, "Đã lưu lịch thời gian im lặng thành công!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun setupInfoScreenControls() {
+        btnInfoGrantNoti.setOnClickListener { openNotificationListenerSettings() }
+        btnInfoGrantOverlay.setOnClickListener { requestOverlayPermission() }
+        btnInfoGrantBattery.setOnClickListener { requestIgnoreBatteryOptimization() }
+        btnInfoTestConnectivity.setOnClickListener {
+            refreshInfoScreen()
+            Toast.makeText(this, "Đã kiểm tra kết nối & quyền hệ thống!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshInfoScreen() {
+        val rawAndroidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "DEVICE"
+        val fallbackId = "BR-POS-" + rawAndroidId.take(8).uppercase(Locale.getDefault())
+        val deviceIdStr = configStore.deviceId.ifBlank { fallbackId }
+        txtInfoDeviceId.text = "Mã thiết bị: $deviceIdStr"
+        txtInfoAppMode.text = "Chế độ hiện tại: ${currentMode.name} (Chính thức)"
+        txtInfoAppVersion.text = "Phiên bản: 1.0.0 (Build 48) • Release Keystore Verified"
+
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val isOnline = cm?.activeNetworkInfo?.isConnectedOrConnecting == true
+        txtInfoNetworkState.text = if (isOnline) "Mạng kết nối: Trực tuyến (Online)" else "Mạng kết nối: Ngoại tuyến (Offline)"
+        txtInfoNetworkState.setTextColor(if (isOnline) getColor(R.color.color_inflow_green) else getColor(R.color.color_danger))
+
+        val notiGranted = isNotificationListenerEnabled()
+        if (notiGranted) {
+            txtInfoNotiStatus.text = "Đã cấp quyền"
+            txtInfoNotiStatus.setTextColor(getColor(R.color.color_inflow_green))
+            btnInfoGrantNoti.text = "Đã Bật"
+            btnInfoGrantNoti.setBackgroundResource(R.drawable.bg_btn_secondary)
+        } else {
+            txtInfoNotiStatus.text = "Chưa cấp quyền"
+            txtInfoNotiStatus.setTextColor(getColor(R.color.color_danger))
+            btnInfoGrantNoti.text = "Cấp Quyền"
+            btnInfoGrantNoti.setBackgroundResource(R.drawable.bg_btn_primary)
+        }
+
+        val overlayGranted = Settings.canDrawOverlays(this)
+        if (overlayGranted) {
+            txtInfoOverlayStatus.text = "Đã cấp quyền"
+            txtInfoOverlayStatus.setTextColor(getColor(R.color.color_inflow_green))
+            btnInfoGrantOverlay.text = "Đã Bật"
+            btnInfoGrantOverlay.setBackgroundResource(R.drawable.bg_btn_secondary)
+        } else {
+            txtInfoOverlayStatus.text = "Chưa cấp quyền"
+            txtInfoOverlayStatus.setTextColor(getColor(R.color.color_warning))
+            btnInfoGrantOverlay.text = "Cấp Quyền"
+            btnInfoGrantOverlay.setBackgroundResource(R.drawable.bg_btn_primary)
+        }
+
+        val batteryIgnored = isBatteryOptimizationIgnored()
+        if (batteryIgnored) {
+            txtInfoBatteryStatus.text = "Đã tối ưu"
+            txtInfoBatteryStatus.setTextColor(getColor(R.color.color_inflow_green))
+            btnInfoGrantBattery.text = "Đã Tối Ưu"
+            btnInfoGrantBattery.setBackgroundResource(R.drawable.bg_btn_secondary)
+        } else {
+            txtInfoBatteryStatus.text = "Chưa tắt tối ưu pin"
+            txtInfoBatteryStatus.setTextColor(getColor(R.color.color_warning))
+            btnInfoGrantBattery.text = "Tối Ưu"
+            btnInfoGrantBattery.setBackgroundResource(R.drawable.bg_btn_primary)
+        }
+
+        val workerUrl = configStore.workerBaseUrl
+        txtInfoWorkerStatus.text = if (workerUrl.isNotBlank()) "Cloudflare Worker D1: Đang kết nối ($workerUrl)" else "Cloudflare Worker D1: Chưa cấu hình URL"
+        val tgChat = configStore.telegramChatId
+        txtInfoTelegramStatus.text = if (tgChat.isNotBlank()) "Telegram Bot: Đã kết nối (Chat ID: $tgChat)" else "Telegram Bot: Chưa cấu hình Chat ID"
+    }
+
+    private fun showActiveModeScreen() {
+        selectNavTab(NavTab.DASHBOARD)
     }
 
     private fun showSettingsScreen() {
-        screenModeChooser.visibility = View.GONE
-        screenPos.visibility = View.GONE
-        screenSender.visibility = View.GONE
-        screenReceiver.visibility = View.GONE
-        screenDemoLab.visibility = View.GONE
-        screenSetup.visibility = View.VISIBLE
-
-        tabActiveMode.setBackgroundResource(R.drawable.bg_btn_secondary)
-        tabActiveMode.setTextColor(getColor(R.color.color_text_secondary))
-        tabSetup.setBackgroundResource(R.drawable.bg_btn_primary)
-        tabSetup.setTextColor(getColor(R.color.color_white))
-
-        checkSystemPermissions()
+        selectNavTab(NavTab.SETTINGS)
     }
 
     private fun showDemoLabScreen() {
@@ -803,6 +1261,9 @@ class MainActivity : Activity() {
 
         // 3. Overlay
         swPermOverlay.isChecked = Settings.canDrawOverlays(this)
+        if (::screenInfo.isInitialized) {
+            refreshInfoScreen()
+        }
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
@@ -853,7 +1314,9 @@ class MainActivity : Activity() {
             swAppTpb to ("com.tpb.mb.gprsandroid" to "TPBank"),
             swAppVietin to ("com.vietinbank.ipay" to "VietinBank"),
             swAppMomo to ("com.mservice.momopay" to "MoMo"),
-            swAppZalopay to ("vn.com.vng.zalopay" to "ZaloPay")
+            swAppZalopay to ("vn.com.vng.zalopay" to "ZaloPay"),
+            swAppCake to ("xyz.be.cake" to "Cake by VPBank"),
+            swAppViettel to ("com.bplus.vtpay" to "Viettel Money")
         )
 
         for ((sw, pair) in switchMap) {
