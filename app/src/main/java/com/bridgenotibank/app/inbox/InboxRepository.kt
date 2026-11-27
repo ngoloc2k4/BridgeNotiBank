@@ -187,12 +187,39 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
+    fun getRecentEvents(limit: Int = 50): List<InboxEvent> {
+        val list = mutableListOf<InboxEvent>()
+        val safeLimit = limit.coerceIn(1, 200)
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
+                   bank_label, direction, amount_minor, currency, scale, account_masked,
+                   memo, observed_at, accepted_at, persisted_at, acked_at
+            FROM inbox
+            ORDER BY server_sequence DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(safeLimit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(mapCursorToEvent(c))
+            }
+        }
+        return list
+    }
+
+    @Synchronized
     fun clearInbox(recipientId: String): Int {
         return dbHelper.writableDatabase.delete(
             "inbox",
             "recipient_id = ?",
             arrayOf(recipientId.trim())
         )
+    }
+
+    @Synchronized
+    fun clearAll(): Int {
+        return dbHelper.writableDatabase.delete("inbox", null, null)
     }
 
     private fun mapCursorToEvent(c: Cursor): InboxEvent {
