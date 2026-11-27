@@ -83,8 +83,21 @@ class BankNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // 3. Parse banking notification
-        val parsed = BankNotificationParser.parseNotification(packageName, title, text, bigText) ?: return
+        // Save into raw_notifications table (only non-OTP notifications)
+        runCatching {
+            dbHelper.insertRawNotification(
+                packageName = packageName,
+                bankLabel = BankNotificationParser.resolveBankLabel(packageName, title),
+                title = title,
+                text = text,
+                bigText = bigText,
+                postTime = sbn.postTime
+            )
+        }
+
+        // 3. Parse banking notification with custom regex if configured
+        val customRegex = runCatching { dbHelper.getCustomRegex(packageName) }.getOrNull()
+        val parsed = BankNotificationParser.parseNotification(packageName, title, text, bigText, customRegex) ?: return
 
         Log.i(TAG, "Matched transaction: +${parsed.amountMinor} from ${parsed.bankLabel} (${parsed.txId})")
 

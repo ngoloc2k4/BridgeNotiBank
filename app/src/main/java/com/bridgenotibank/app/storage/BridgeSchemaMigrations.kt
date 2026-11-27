@@ -106,6 +106,27 @@ object BridgeSchemaMigrations {
             display_name TEXT NOT NULL DEFAULT '',
             added_at INTEGER NOT NULL
         )
+        """.trimIndent(),
+        """
+        CREATE TABLE IF NOT EXISTS raw_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            package_name TEXT NOT NULL,
+            bank_label TEXT NOT NULL,
+            title TEXT NOT NULL,
+            text TEXT NOT NULL,
+            big_text TEXT NOT NULL,
+            post_time INTEGER NOT NULL
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS idx_raw_notif_pkg ON raw_notifications (package_name, post_time DESC)",
+        """
+        CREATE TABLE IF NOT EXISTS custom_app_regex (
+            package_name TEXT PRIMARY KEY,
+            amount_regex TEXT NOT NULL,
+            memo_regex TEXT NOT NULL,
+            txid_regex TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        )
         """.trimIndent()
     )
 }

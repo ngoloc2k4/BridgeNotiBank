@@ -107,4 +107,42 @@ class BankNotificationParserTest {
         assertTrue(formatted.contains("BAN 12 TO PHO"))
         assertTrue(formatted.contains("TX123456"))
     }
+
+    @Test
+    fun testCustomAppRegexOverride() {
+        val customConfig = com.bridgenotibank.app.storage.CustomAppRegexConfig(
+            packageName = "com.custom.bank",
+            amountRegex = """tien ve\s*:\s*([0-9.]+)""",
+            memoRegex = """loi nhan\s*:\s*([a-zA-Z0-9\s]+)""",
+            txIdRegex = """ma\s*:\s*([A-Z0-9]+)"""
+        )
+
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.custom.bank",
+            title = "Custom Bank Alert",
+            text = "Cong tien! tien ve: 750.000, loi nhan: DON HANG BAN 9, ma: CUST9988",
+            bigText = "",
+            customConfig = customConfig
+        )
+
+        assertNotNull("Should parse via custom regex override", result)
+        assertEquals(750_000L, result?.amountMinor)
+        assertEquals("DON HANG BAN 9", result?.memo)
+        assertEquals("CUST9988", result?.txId)
+    }
+
+    @Test
+    fun testTestRegexOnSample() {
+        val sample = "Cong tai khoan +350,000 VND. ND: NGUYEN VAN C CHUYEN TIEN. GD: VCB112233"
+        val (amt, memo, tx) = BankNotificationParser.testRegexOnSample(
+            sampleText = sample,
+            amountRegexStr = BankNotificationParser.DEFAULT_AMOUNT_REGEX,
+            memoRegexStr = BankNotificationParser.DEFAULT_MEMO_REGEX,
+            txIdRegexStr = BankNotificationParser.DEFAULT_TXID_REGEX
+        )
+
+        assertEquals("350,000", amt)
+        assertEquals("NGUYEN VAN C CHUYEN TIEN", memo)
+        assertEquals("VCB112233", tx)
+    }
 }

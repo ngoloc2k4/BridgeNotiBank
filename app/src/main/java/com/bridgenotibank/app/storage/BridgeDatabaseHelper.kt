@@ -31,6 +31,13 @@ class BridgeDatabaseHelper(context: Context) :
         }
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        for (sql in BridgeSchemaMigrations.V1_STATEMENTS) {
+            runCatching { db.execSQL(sql) }
+        }
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     @Synchronized
@@ -161,6 +168,90 @@ class BridgeDatabaseHelper(context: Context) :
     }
 
     @Synchronized
+    fun insertRawNotification(
+        packageName: String,
+        bankLabel: String,
+        title: String,
+        text: String,
+        bigText: String,
+        postTime: Long = System.currentTimeMillis()
+    ): Long {
+        val cv = ContentValues().apply {
+            put("package_name", packageName.trim())
+            put("bank_label", bankLabel.trim())
+            put("title", title.trim())
+            put("text", text.trim())
+            put("big_text", bigText.trim())
+            put("post_time", postTime)
+        }
+        return writableDatabase.insert("raw_notifications", null, cv)
+    }
+
+    @Synchronized
+    fun getRawNotifications(packageName: String? = null, limit: Int = 30): List<RawNotificationRecord> {
+        val out = mutableListOf<RawNotificationRecord>()
+        val hasPkg = !packageName.isNullOrBlank()
+        val query = if (hasPkg) {
+            "SELECT id, package_name, bank_label, title, text, big_text, post_time FROM raw_notifications WHERE package_name = ? ORDER BY post_time DESC LIMIT ?"
+        } else {
+            "SELECT id, package_name, bank_label, title, text, big_text, post_time FROM raw_notifications ORDER BY post_time DESC LIMIT ?"
+        }
+        val args = if (hasPkg) arrayOf(packageName!!.trim(), limit.toString()) else arrayOf(limit.toString())
+        readableDatabase.rawQuery(query, args).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    RawNotificationRecord(
+                        id = c.getLong(0),
+                        packageName = c.getString(1),
+                        bankLabel = c.getString(2),
+                        title = c.getString(3),
+                        text = c.getString(4),
+                        bigText = c.getString(5),
+                        postTime = c.getLong(6)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    @Synchronized
+    fun getCustomRegex(packageName: String): CustomAppRegexConfig? {
+        readableDatabase.rawQuery(
+            "SELECT package_name, amount_regex, memo_regex, txid_regex, updated_at FROM custom_app_regex WHERE package_name = ? LIMIT 1",
+            arrayOf(packageName.trim())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                return CustomAppRegexConfig(
+                    packageName = c.getString(0),
+                    amountRegex = c.getString(1),
+                    memoRegex = c.getString(2),
+                    txIdRegex = c.getString(3),
+                    updatedAt = c.getLong(4)
+                )
+            }
+        }
+        return null
+    }
+
+    @Synchronized
+    fun saveCustomRegex(config: CustomAppRegexConfig) {
+        val cv = ContentValues().apply {
+            put("package_name", config.packageName.trim())
+            put("amount_regex", config.amountRegex.trim())
+            put("memo_regex", config.memoRegex.trim())
+            put("txid_regex", config.txIdRegex.trim())
+            put("updated_at", config.updatedAt)
+        }
+        writableDatabase.insertWithOnConflict("custom_app_regex", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized
+    fun deleteCustomRegex(packageName: String) {
+        writableDatabase.delete("custom_app_regex", "package_name = ?", arrayOf(packageName.trim()))
+    }
+
+    @Synchronized
     fun getSchemaDiagnostics(): String {
         val tables = mutableListOf<String>()
         readableDatabase.rawQuery(
@@ -174,3 +265,21 @@ class BridgeDatabaseHelper(context: Context) :
         return "DB v${BridgeSchemaMigrations.CURRENT_VERSION} tables=${tables.joinToString(",")}"
     }
 }
+
+data class RawNotificationRecord(
+    val id: Long,
+    val packageName: String,
+    val bankLabel: String,
+    val title: String,
+    val text: String,
+    val bigText: String,
+    val postTime: Long
+)
+
+data class CustomAppRegexConfig(
+    val packageName: String,
+    val amountRegex: String,
+    val memoRegex: String,
+    val txIdRegex: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)

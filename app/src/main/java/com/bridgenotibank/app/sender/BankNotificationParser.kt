@@ -88,14 +88,20 @@ object BankNotificationParser {
         }
     }
 
+    const val DEFAULT_AMOUNT_REGEX = """[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?"""
+    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)"""
+    const val DEFAULT_TXID_REGEX = """(?:Ma GD|Mã GD|GD|FT|Ref|Trace)[:\s#]*([A-Za-z0-9]{6,24})"""
+
     /**
      * Parses notification text to check if it's an incoming credit transaction.
+     * Supports per-app custom regex overrides with graceful fallback to default heuristics.
      */
     fun parseNotification(
         packageName: String,
         title: String,
         text: String,
-        bigText: String
+        bigText: String,
+        customConfig: com.bridgenotibank.app.storage.CustomAppRegexConfig? = null
     ): ParsedNotification? {
         val fullContent = "$title\n$text\n$bigText".trim()
         val lowerContent = fullContent.lowercase()
@@ -113,7 +119,58 @@ object BankNotificationParser {
             return null
         }
 
-        // 2. Extract amount
+        // Try custom regex extraction first if provided
+        if (customConfig != null && customConfig.amountRegex.isNotBlank()) {
+            val customParsed = runCatching {
+                val amountRegex = customConfig.amountRegex.toRegex(RegexOption.IGNORE_CASE)
+                val memoRegex = customConfig.memoRegex.ifBlank { DEFAULT_MEMO_REGEX }.toRegex(RegexOption.IGNORE_CASE)
+                val txIdRegex = customConfig.txIdRegex.ifBlank { DEFAULT_TXID_REGEX }.toRegex(RegexOption.IGNORE_CASE)
+
+                val amtMatch = amountRegex.find(fullContent)
+                val amtStr = if (amtMatch != null) {
+                    if (amtMatch.groupValues.size > 1) amtMatch.groupValues[1] else amtMatch.value
+                } else null
+
+                val cleanDigits = amtStr?.replace(".", "")?.replace(",", "")?.filter { it.isDigit() }
+                val parsedAmount = cleanDigits?.toLongOrNull()
+
+                if (parsedAmount != null && parsedAmount >= 1_000L) {
+                    val memoMatch = memoRegex.find(fullContent)
+                    val extractedMemo = if (memoMatch != null && memoMatch.groupValues.size > 1) {
+                        memoMatch.groupValues[1].trim()
+                    } else if (memoMatch != null) {
+                        memoMatch.value.trim()
+                    } else {
+                        "Chuyển khoản thanh toán"
+                    }
+
+                    val txMatch = txIdRegex.find(fullContent)
+                    val extractedTxId = if (txMatch != null && txMatch.groupValues.size > 1) {
+                        txMatch.groupValues[1].trim()
+                    } else if (txMatch != null) {
+                        txMatch.value.trim()
+                    } else {
+                        val sdf = SimpleDateFormat("yyMMddHHmmssSSS", Locale.getDefault())
+                        "TX${sdf.format(Date())}"
+                    }
+
+                    ParsedNotification(
+                        amountMinor = parsedAmount,
+                        bankLabel = resolveBankLabel(packageName, title),
+                        memo = extractedMemo,
+                        txId = extractedTxId
+                    )
+                } else {
+                    null
+                }
+            }.getOrNull()
+
+            if (customParsed != null) {
+                return customParsed
+            }
+        }
+
+        // 2. Extract amount using default patterns
         var detectedAmount: Long? = null
         for (pattern in AMOUNT_PATTERNS) {
             val match = pattern.find(fullContent)
@@ -165,6 +222,36 @@ object BankNotificationParser {
             memo = memo,
             txId = txId
         )
+    }
+
+    /**
+     * Test custom regexes against a sample notification text for instant UI validation.
+     */
+    fun testRegexOnSample(
+        sampleText: String,
+        amountRegexStr: String,
+        memoRegexStr: String,
+        txIdRegexStr: String
+    ): Triple<String?, String?, String?> {
+        val amt = runCatching {
+            val r = amountRegexStr.ifBlank { DEFAULT_AMOUNT_REGEX }.toRegex(RegexOption.IGNORE_CASE)
+            val m = r.find(sampleText)
+            if (m != null && m.groupValues.size > 1) m.groupValues[1] else m?.value
+        }.getOrNull()
+
+        val memo = runCatching {
+            val r = memoRegexStr.ifBlank { DEFAULT_MEMO_REGEX }.toRegex(RegexOption.IGNORE_CASE)
+            val m = r.find(sampleText)
+            if (m != null && m.groupValues.size > 1) m.groupValues[1] else m?.value
+        }.getOrNull()
+
+        val txId = runCatching {
+            val r = txIdRegexStr.ifBlank { DEFAULT_TXID_REGEX }.toRegex(RegexOption.IGNORE_CASE)
+            val m = r.find(sampleText)
+            if (m != null && m.groupValues.size > 1) m.groupValues[1] else m?.value
+        }.getOrNull()
+
+        return Triple(amt, memo, txId)
     }
 
     fun formatVnd(amount: Long): String {

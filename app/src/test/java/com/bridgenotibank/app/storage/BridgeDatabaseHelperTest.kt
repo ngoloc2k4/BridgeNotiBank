@@ -42,7 +42,7 @@ class BridgeDatabaseHelperTest {
     @Test
     fun `tất cả tables phải tồn tại`() {
         val diagnostics = db.getSchemaDiagnostics()
-        listOf("settings", "rules", "outbox", "inbox", "cursor", "device_auth", "allowed_packages", "quiet_hours_schedule")
+        listOf("settings", "rules", "outbox", "inbox", "cursor", "device_auth", "allowed_packages", "quiet_hours_schedule", "raw_notifications", "custom_app_regex")
             .forEach { table ->
                 assertTrue("Table '$table' phải tồn tại trong: $diagnostics", diagnostics.contains(table))
             }
@@ -144,5 +144,44 @@ class BridgeDatabaseHelperTest {
         assertTrue("Diagnostics phải chứa 'DB v1'", diag.contains("DB v1"))
         assertTrue("Diagnostics phải chứa 'settings'", diag.contains("settings"))
         assertTrue("Diagnostics phải chứa 'outbox'", diag.contains("outbox"))
+    }
+
+    @Test
+    fun `insertRawNotification và getRawNotifications hoạt động đúng`() {
+        db.insertRawNotification("com.example.bank", "Title 1", "Content 1 - SD 50,000VND", 1000L)
+        db.insertRawNotification("com.example.bank", "Title 2", "Content 2 - SD 100,000VND", 2000L)
+        db.insertRawNotification("com.other.bank", "Title 3", "Content 3", 3000L)
+
+        val bankNotifs = db.getRawNotifications("com.example.bank", limit = 10)
+        assertEquals(2, bankNotifs.size)
+        assertEquals("Content 2 - SD 100,000VND", bankNotifs[0].content)
+        assertEquals("Content 1 - SD 50,000VND", bankNotifs[1].content)
+
+        val allNotifs = db.getRawNotifications(packageName = null, limit = 10)
+        assertEquals(3, allNotifs.size)
+    }
+
+    @Test
+    fun `custom regex CRUD hoạt động đúng`() {
+        assertNull(db.getCustomRegex("com.example.bank"))
+
+        db.saveCustomRegex(
+            packageName = "com.example.bank",
+            amountRegex = "\\+([0-9,]+)d",
+            memoRegex = "ND: (.*)",
+            txIdRegex = "GD: ([A-Z0-9]+)",
+            sampleText = "Test sample notification",
+            nowMs = 5000L
+        )
+
+        val config = db.getCustomRegex("com.example.bank")
+        assertNotNull(config)
+        assertEquals("\\+([0-9,]+)d", config?.amountRegex)
+        assertEquals("ND: (.*)", config?.memoRegex)
+        assertEquals("GD: ([A-Z0-9]+)", config?.txIdRegex)
+        assertEquals("Test sample notification", config?.sampleText)
+
+        db.deleteCustomRegex("com.example.bank")
+        assertNull(db.getCustomRegex("com.example.bank"))
     }
 }

@@ -1982,123 +1982,13 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- Bank Switches -->
-                    <Switch
-                        android:id="@+id/swAppVcb"
+                    <!-- Dynamic Bank Apps Whitelist Container with Real App Icons, Custom Regex & AI History -->
+                    <LinearLayout
+                        android:id="@+id/layoutBankAppsListContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:checked="true"
-                        android:text="Vietcombank (VCB Digibank)"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppMb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="MB Bank (Ngân hàng Quân Đội)"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppTcb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="Techcombank Mobile"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppVpb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="VPBank NEO"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppAcb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="ACB ONE"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppBidv"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="BIDV SmartBanking"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppAgribank"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="Agribank Plus"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppTpb"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="TPBank Mobile"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppVietin"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="VietinBank iPay"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppMomo"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="Ví MoMo"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppZalopay"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="Ví ZaloPay"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppCake"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="Cake by VPBank"
-                        android:textColor="@color/color_text_primary" />
-
-                    <Switch
-                        android:id="@+id/swAppViettel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:checked="true"
-                        android:text="Viettel Money"
-                        android:textColor="@color/color_text_primary" />
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical" />
 
                     <!-- Custom package addition -->
                     <LinearLayout

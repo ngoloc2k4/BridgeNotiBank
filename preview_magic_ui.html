@@ -1657,20 +1657,79 @@
             </button>
           </div>
 
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;" id="previewAppList">
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Vietcombank</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> MB Bank</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Techcombank</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> VPBank NEO</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> ACB ONE</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> BIDV Smart</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Agribank Plus</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> TPBank Mobile</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> VietinBank iPay</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Ví MoMo</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Ví ZaloPay</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Cake by VPBank</label>
-            <label style="display:flex; align-items:center; gap:6px; color:#F9FAFB; cursor:pointer;"><input type="checkbox" checked onchange="updatePreviewAppCount()"> Viettel Money</label>
+          <!-- App List with Real Icons, Custom Regex & AI History -->
+          <div style="display:flex; flex-direction:column; gap:8px;" id="previewAppList">
+            <!-- VCB -->
+            <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:12px; padding:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <div style="width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg, #059669, #10B981); display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:800; font-size:11px;">VCB</div>
+                  <div>
+                    <div style="font-weight:700; color:#F9FAFB; font-size:12px;">Vietcombank (Digibank)</div>
+                    <div style="font-size:10px; color:#94A3B8;">com.VCB • <span style="color:#10B981;">⚡ Regex: Tuỳ chỉnh</span></div>
+                  </div>
+                </div>
+                <input type="checkbox" checked onchange="updatePreviewAppCount()" style="width:18px; height:18px; accent-color:#10B981; cursor:pointer;">
+              </div>
+              <div style="display:flex; gap:6px; margin-top:8px;">
+                <button onclick="openRegexModal('Vietcombank', 'com.VCB')" style="flex:1; padding:5px; border-radius:6px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#CBD5E1; font-size:10px; font-weight:700; cursor:pointer;">⚙️ Regex</button>
+                <button onclick="openAppHistoryModal('Vietcombank', 'com.VCB')" style="flex:1.2; padding:5px; border-radius:6px; background:rgba(16,185,129,0.1); border:1px solid #10B981; color:#10B981; font-size:10px; font-weight:700; cursor:pointer;">📋 Prompt AI</button>
+              </div>
+            </div>
+
+            <!-- MB -->
+            <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:12px; padding:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <div style="width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg, #1E40AF, #3B82F6); display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:800; font-size:11px;">MB</div>
+                  <div>
+                    <div style="font-weight:700; color:#F9FAFB; font-size:12px;">MB Bank (Quân Đội)</div>
+                    <div style="font-size:10px; color:#94A3B8;">com.mbmobile • <span style="color:#38BDF8;">⚙️ Regex: Mặc định</span></div>
+                  </div>
+                </div>
+                <input type="checkbox" checked onchange="updatePreviewAppCount()" style="width:18px; height:18px; accent-color:#10B981; cursor:pointer;">
+              </div>
+              <div style="display:flex; gap:6px; margin-top:8px;">
+                <button onclick="openRegexModal('MB Bank', 'com.mbmobile')" style="flex:1; padding:5px; border-radius:6px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#CBD5E1; font-size:10px; font-weight:700; cursor:pointer;">⚙️ Regex</button>
+                <button onclick="openAppHistoryModal('MB Bank', 'com.mbmobile')" style="flex:1.2; padding:5px; border-radius:6px; background:rgba(16,185,129,0.1); border:1px solid #10B981; color:#10B981; font-size:10px; font-weight:700; cursor:pointer;">📋 Prompt AI</button>
+              </div>
+            </div>
+
+            <!-- Techcombank -->
+            <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:12px; padding:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <div style="width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg, #DC2626, #EF4444); display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:800; font-size:11px;">TCB</div>
+                  <div>
+                    <div style="font-weight:700; color:#F9FAFB; font-size:12px;">Techcombank Mobile</div>
+                    <div style="font-size:10px; color:#94A3B8;">vn.com.techcombank.bb.app</div>
+                  </div>
+                </div>
+                <input type="checkbox" checked onchange="updatePreviewAppCount()" style="width:18px; height:18px; accent-color:#10B981; cursor:pointer;">
+              </div>
+              <div style="display:flex; gap:6px; margin-top:8px;">
+                <button onclick="openRegexModal('Techcombank', 'vn.com.techcombank.bb.app')" style="flex:1; padding:5px; border-radius:6px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#CBD5E1; font-size:10px; font-weight:700; cursor:pointer;">⚙️ Regex</button>
+                <button onclick="openAppHistoryModal('Techcombank', 'vn.com.techcombank.bb.app')" style="flex:1.2; padding:5px; border-radius:6px; background:rgba(16,185,129,0.1); border:1px solid #10B981; color:#10B981; font-size:10px; font-weight:700; cursor:pointer;">📋 Prompt AI</button>
+              </div>
+            </div>
+
+            <!-- MoMo -->
+            <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:12px; padding:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <div style="width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg, #BE185D, #EC4899); display:flex; align-items:center; justify-content:center; color:#FFF; font-weight:800; font-size:10px;">MOMO</div>
+                  <div>
+                    <div style="font-weight:700; color:#F9FAFB; font-size:12px;">Ví MoMo Pay</div>
+                    <div style="font-size:10px; color:#94A3B8;">com.mservice.momopay</div>
+                  </div>
+                </div>
+                <input type="checkbox" checked onchange="updatePreviewAppCount()" style="width:18px; height:18px; accent-color:#10B981; cursor:pointer;">
+              </div>
+              <div style="display:flex; gap:6px; margin-top:8px;">
+                <button onclick="openRegexModal('Ví MoMo', 'com.mservice.momopay')" style="flex:1; padding:5px; border-radius:6px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#CBD5E1; font-size:10px; font-weight:700; cursor:pointer;">⚙️ Regex</button>
+                <button onclick="openAppHistoryModal('Ví MoMo', 'com.mservice.momopay')" style="flex:1.2; padding:5px; border-radius:6px; background:rgba(16,185,129,0.1); border:1px solid #10B981; color:#10B981; font-size:10px; font-weight:700; cursor:pointer;">📋 Prompt AI</button>
+              </div>
+            </div>
           </div>
 
           <div style="display:flex; gap:6px; margin-top:14px;">
@@ -2186,5 +2245,98 @@ Thời gian: {time}`;
     </div>
   </div>
 
+  <!-- Interactive Custom Regex Modal -->
+  <div class="chat-modal-overlay" id="customRegexModal" onclick="if(event.target === this) closeRegexModal()">
+    <div class="chat-modal-card" style="max-width:440px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span style="font-weight:800; color:#38BDF8; font-size:14px;" id="modalRegexTitle">⚙️ Cấu Hình Regex: Vietcombank</span>
+        <button onclick="closeRegexModal()" style="background:transparent; border:none; color:#94A3B8; font-size:16px; cursor:pointer;">✕</button>
+      </div>
+      <div style="font-size:11px; color:#94A3B8; margin-bottom:12px;">Gói: <span id="modalRegexPkg">com.VCB</span> • Tùy biến regex bóc tách giao dịch</div>
+
+      <div style="margin-bottom:10px;">
+        <label style="font-size:11px; font-weight:700; color:#10B981; display:block; margin-bottom:4px;">1. Regex Số Tiền (Amount):</label>
+        <input type="text" id="modalRegexAmount" value="[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?" style="width:100%; box-sizing:border-box; padding:8px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-family:monospace; font-size:11px;">
+      </div>
+
+      <div style="margin-bottom:10px;">
+        <label style="font-size:11px; font-weight:700; color:#38BDF8; display:block; margin-bottom:4px;">2. Regex Nội Dung (Memo):</label>
+        <input type="text" id="modalRegexMemo" value="\b(?:ND|Noidung|Nội dung)[:\s]+([^.,\n|]+)" style="width:100%; box-sizing:border-box; padding:8px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-family:monospace; font-size:11px;">
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label style="font-size:11px; font-weight:700; color:#F59E0B; display:block; margin-bottom:4px;">3. Regex Mã Giao Dịch (TxId):</label>
+        <input type="text" id="modalRegexTxId" value="(?:Ma GD|Mã GD|GD|FT)[:\s#]*([A-Za-z0-9]{6,24})" style="width:100%; box-sizing:border-box; padding:8px; border-radius:8px; background:rgba(0,0,0,0.4); border:1px solid #334155; color:#FFF; font-family:monospace; font-size:11px;">
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button onclick="alert('Đã khôi phục regex mặc định!'); closeRegexModal();" style="flex:1; padding:9px; border-radius:10px; background:rgba(239,68,68,0.1); border:1px solid #EF4444; color:#EF4444; font-weight:700; font-size:11px; cursor:pointer;">
+          🔄 Mặc Định
+        </button>
+        <button onclick="alert('Đã lưu Regex tùy chỉnh thành công!'); closeRegexModal();" style="flex:1.4; padding:9px; border-radius:10px; background:linear-gradient(135deg, #10B981, #059669); border:none; color:#FFFFFF; font-weight:700; font-size:11px; cursor:pointer;">
+          💾 Lưu Cấu Hình
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive App Notification History & Gemini Prompt Modal -->
+  <div class="chat-modal-overlay" id="appHistoryModal" onclick="if(event.target === this) closeAppHistoryModal()">
+    <div class="chat-modal-card" style="max-width:440px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span style="font-weight:800; color:#38BDF8; font-size:14px;" id="modalHistoryTitle">📜 Lịch Sử &amp; Prompt AI: Vietcombank</span>
+        <button onclick="closeAppHistoryModal()" style="background:transparent; border:none; color:#94A3B8; font-size:16px; cursor:pointer;">✕</button>
+      </div>
+      <div style="font-size:11px; color:#94A3B8; margin-bottom:12px;">Lưu trữ thông báo biến động số dư thực tế</div>
+
+      <!-- Gemini AI Prompt Banner -->
+      <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:12px; padding:10px; margin-bottom:12px;">
+        <div style="font-size:12px; font-weight:800; color:#10B981; margin-bottom:4px;">🤖 TRỢ LÝ AI: TẠO REGEX BẰNG GEMINI</div>
+        <div style="font-size:11px; color:#E2E8F0; margin-bottom:8px;">Sao chép toàn bộ thông báo kèm cấu trúc prompt chuẩn để dán cho Gemini / ChatGPT.</div>
+        <button onclick="copyGeminiPromptPreview()" style="width:100%; padding:9px; border-radius:8px; background:linear-gradient(135deg, #2563EB, #1D4ED8); border:none; color:#FFF; font-weight:700; font-size:11px; cursor:pointer;">
+          📋 Sao Chép Prompt Cho Gemini
+        </button>
+      </div>
+
+      <div style="font-size:11px; font-weight:700; color:#CBD5E1; margin-bottom:6px;">Thông báo gần đây:</div>
+      <div style="background:rgba(0,0,0,0.3); border:1px solid #334155; border-radius:10px; padding:10px; font-family:monospace; font-size:11px; color:#E2E8F0; margin-bottom:12px; max-height:120px; overflow-y:auto;" id="modalHistoryContent">
+        TK 1012345678 +500,000VND vao 14:30 27/11/2026. So du 15,200,000VND. ND: NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO. Ma GD: VCB998877
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button onclick="window.open('https://gemini.google.com', '_blank')" style="flex:1; padding:9px; border-radius:10px; background:rgba(255,255,255,0.06); border:1px solid #334155; color:#38BDF8; font-weight:700; font-size:11px; cursor:pointer;">
+          🌐 Mở Gemini Web
+        </button>
+        <button onclick="closeAppHistoryModal()" style="flex:1; padding:9px; border-radius:10px; background:rgba(255,255,255,0.1); border:none; color:#FFFFFF; font-weight:700; font-size:11px; cursor:pointer;">
+          Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function openRegexModal(bankName, pkg) {
+      document.getElementById('modalRegexTitle').innerText = `⚙️ Cấu Hình Regex: ${bankName}`;
+      document.getElementById('modalRegexPkg').innerText = pkg;
+      document.getElementById('customRegexModal').style.display = 'flex';
+    }
+    function closeRegexModal() {
+      document.getElementById('customRegexModal').style.display = 'none';
+    }
+    function openAppHistoryModal(bankName, pkg) {
+      document.getElementById('modalHistoryTitle').innerText = `📜 Lịch Sử & Prompt AI: ${bankName}`;
+      document.getElementById('modalHistoryContent').innerText = `TK 1012345678 +500,000VND vao 14:30 27/11/2026. So du 15,200,000VND. ND: NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO. Ma GD: ${bankName.toUpperCase().slice(0,3)}998877`;
+      document.getElementById('appHistoryModal').style.display = 'flex';
+    }
+    function closeAppHistoryModal() {
+      document.getElementById('appHistoryModal').style.display = 'none';
+    }
+    function copyGeminiPromptPreview() {
+      const content = document.getElementById('modalHistoryContent').innerText;
+      const prompt = `Tôi đang cấu hình ứng dụng BridgeNotiBank để tự động nhận thông báo biến động số dư từ ngân hàng.\n\nDưới đây là thông báo mẫu thực tế:\n---\n${content}\n---\nHãy tạo biểu thức chính quy (Regex) tối ưu bằng Kotlin/Java để trích xuất 3 trường thông tin: 1. Số tiền (amount), 2. Lời nhắn (memo), 3. Mã giao dịch (txId).`;
+      navigator.clipboard.writeText(prompt);
+      alert('📋 Đã sao chép Prompt cho Gemini vào Clipboard!\nBạn có thể dán ngay vào Gemini để lấy Regex.');
+    }
+  </script>
 </body>
 </html>
