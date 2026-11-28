@@ -2479,7 +2479,7 @@ class MainActivity : Activity() {
         for (tx in realTransactions) {
             val cleanBank = tx.bank.replace(",", " ")
             val cleanMemo = tx.memo.replace(",", " ").replace("\n", " ")
-            sb.append("\"${tx.time}\",\"${cleanBank}\",${tx.amount},\"${cleanMemo}\",\"${tx.txId}\"\n")
+            sb.append("\"${tx.time}\",\"${cleanBank}\",${tx.amount},\"${cleanMemo}\",\"${tx.id}\"\n")
         }
 
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
