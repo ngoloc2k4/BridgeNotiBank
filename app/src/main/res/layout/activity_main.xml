@@ -825,6 +825,120 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Card: Bắn Giao Dịch Test Nhanh 1-Chạm (Quick Mock) -->
+                <LinearLayout
+                    android:id="@+id/cardQuickMockDashboard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="sans-serif-bold"
+                            android:text="⚡ BẮN TEST GIAO DỊCH NHANH (1-CHẠM)"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_success"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="2dp"
+                            android:text="Thử Nghiệm"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Bấm để kích hoạt thông báo nhận tiền ngay: phát Ting-Ting, đọc TTS tiếng Việt, hiện bong bóng Messenger và cập nhật doanh thu."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnQuickMockVcb"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="+50k VCB"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnQuickMockMb"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="+200k MB"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnQuickMockTcb"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:layout_weight="1.1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="+1.5M TCB"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnQuickMockRandom"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="🎲 Khác"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- Doanh thu ca làm việc -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1296,6 +1410,42 @@
                     android:textColor="@color/color_text_primary"
                     android:textColorHint="@color/color_text_tertiary"
                     android:textSize="13sp" />
+
+                <!-- Thanh công cụ lịch sử: Xuất CSV & Xóa nhanh -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnExportHistoryCsv"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="📋 Sao Chép Báo Cáo CSV"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_brand_blue"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnClearHistoryReceiver"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="🗑️ Xóa Lịch Sử"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_danger"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <!-- Giờ yên tĩnh -->
                 <LinearLayout
@@ -2722,6 +2872,189 @@
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp"
                         android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Card: Tích Hợp Webhook (Máy Chủ POS / ERP / Server Riêng) -->
+                <LinearLayout
+                    android:id="@+id/cardWebhook"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="🌐 Tích Hợp Webhook (Máy Chủ POS / ERP)"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <Switch
+                            android:id="@+id/swWebhookEnabled"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="false" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Tự động POST dữ liệu JSON giao dịch về server nội bộ hoặc phần mềm bán hàng mỗi khi có thông báo tiền vào."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/edtWebhookUrl"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_input_field"
+                        android:hint="URL Webhook (vd: https://api.mypos.vn/webhook)"
+                        android:inputType="textUri"
+                        android:paddingHorizontal="14dp"
+                        android:textColor="@color/color_text_primary"
+                        android:textColorHint="@color/color_text_tertiary"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/edtWebhookSecret"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_input_field"
+                        android:hint="Webhook Secret / Bearer Token (Tùy chọn)"
+                        android:inputType="textPassword"
+                        android:paddingHorizontal="14dp"
+                        android:textColor="@color/color_text_primary"
+                        android:textColorHint="@color/color_text_tertiary"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSaveWebhook"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="Lưu Webhook"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_brand_blue"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnTestWebhook"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="Gửi Thử Webhook"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card: Chạy Ngầm 24/7 & Chống Bị Tắt (Keep-Alive) -->
+                <LinearLayout
+                    android:id="@+id/cardKeepAlive"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="🔋 Chạy Ngầm 24/7 &amp; Bảo Vệ Tiến Trình"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtBatteryOptimizationBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_neutral"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="2dp"
+                            android:text="Kiểm tra..."
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txtBatteryOptimizationDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Hệ điều hành Android có thể tự ngắt ứng dụng ngầm nếu bật tối ưu pin. Cần tắt tối ưu pin và bật tự khởi chạy để đảm bảo nhận thông báo 24/7."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnIgnoreBatteryOptimization"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="⚡ Tắt Tối Ưu Pin"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnOpenAutostartSettings"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="🚀 Tự Khởi Chạy"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- Card 7: Phòng Thử Nghiệm & Dữ Liệu -->

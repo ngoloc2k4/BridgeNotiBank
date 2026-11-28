@@ -77,6 +77,18 @@ class AppConfigStore(context: Context) {
         get() = prefs.getBoolean(KEY_USE_ALARM, false)
         set(value) = prefs.edit().putBoolean(KEY_USE_ALARM, value).apply()
 
+    var webhookUrl: String
+        get() = prefs.getString(KEY_WEBHOOK_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_WEBHOOK_URL, value.trim()).apply()
+
+    var webhookSecret: String
+        get() = prefs.getString(KEY_WEBHOOK_SECRET, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_WEBHOOK_SECRET, value.trim()).apply()
+
+    var webhookEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WEBHOOK_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_WEBHOOK_ENABLED, value).apply()
+
     fun formatTelegramMessage(
         amount: String,
         bank: String,
@@ -125,5 +137,8 @@ class AppConfigStore(context: Context) {
         private const val KEY_TINGTING_ENABLED = "tingting_enabled"
         private const val KEY_TTS_ENABLED = "tts_enabled"
         private const val KEY_USE_ALARM = "use_alarm_audio"
+        private const val KEY_WEBHOOK_URL = "webhook_url"
+        private const val KEY_WEBHOOK_SECRET = "webhook_secret"
+        private const val KEY_WEBHOOK_ENABLED = "webhook_enabled"
     }
 }

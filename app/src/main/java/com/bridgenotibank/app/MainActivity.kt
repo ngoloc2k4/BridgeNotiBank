@@ -48,6 +48,7 @@ import com.bridgenotibank.app.sender.BankNotificationListenerService
 import com.bridgenotibank.app.sender.BankNotificationParser
 import com.bridgenotibank.app.sender.OutboxRepository
 import com.bridgenotibank.app.sender.OutboxStatus
+import com.bridgenotibank.app.webhook.AppWebhookClient
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import com.bridgenotibank.app.storage.CustomAppRegexConfig
 import com.bridgenotibank.app.util.CurrencyUtils
@@ -284,6 +285,29 @@ class MainActivity : Activity() {
     private lateinit var btnDemoTtsOnly: Button
     private lateinit var btnCleanDemoHistory: Button
     private var selectedDemoBank = "MB Bank"
+
+    // Dashboard Quick Mock Views
+    private lateinit var btnQuickMockVcb: Button
+    private lateinit var btnQuickMockMb: Button
+    private lateinit var btnQuickMockTcb: Button
+    private lateinit var btnQuickMockRandom: Button
+
+    // History Action Bar Views
+    private lateinit var btnExportHistoryCsv: Button
+    private lateinit var btnClearHistoryReceiver: Button
+
+    // Webhook Settings Views
+    private lateinit var swWebhookEnabled: Switch
+    private lateinit var edtWebhookUrl: EditText
+    private lateinit var edtWebhookSecret: EditText
+    private lateinit var btnSaveWebhook: Button
+    private lateinit var btnTestWebhook: Button
+
+    // Keep-Alive / Battery Optimization Views
+    private lateinit var txtBatteryOptimizationBadge: TextView
+    private lateinit var txtBatteryOptimizationDesc: TextView
+    private lateinit var btnIgnoreBatteryOptimization: Button
+    private lateinit var btnOpenAutostartSettings: Button
 
     // Persistent Bottom Bar
     private lateinit var btnSoundToggle: Button
@@ -564,6 +588,29 @@ class MainActivity : Activity() {
         btnSoundToggle = findViewById(R.id.btnSoundToggle)
         btnTtsToggle = findViewById(R.id.btnTtsToggle)
         btnOpenSettingsNav = findViewById(R.id.btnOpenSettingsNav)
+
+        // Dashboard Quick Mock Views
+        btnQuickMockVcb = findViewById(R.id.btnQuickMockVcb)
+        btnQuickMockMb = findViewById(R.id.btnQuickMockMb)
+        btnQuickMockTcb = findViewById(R.id.btnQuickMockTcb)
+        btnQuickMockRandom = findViewById(R.id.btnQuickMockRandom)
+
+        // History Actions
+        btnExportHistoryCsv = findViewById(R.id.btnExportHistoryCsv)
+        btnClearHistoryReceiver = findViewById(R.id.btnClearHistoryReceiver)
+
+        // Webhook
+        swWebhookEnabled = findViewById(R.id.swWebhookEnabled)
+        edtWebhookUrl = findViewById(R.id.edtWebhookUrl)
+        edtWebhookSecret = findViewById(R.id.edtWebhookSecret)
+        btnSaveWebhook = findViewById(R.id.btnSaveWebhook)
+        btnTestWebhook = findViewById(R.id.btnTestWebhook)
+
+        // Keep-Alive / Battery Optimization
+        txtBatteryOptimizationBadge = findViewById(R.id.txtBatteryOptimizationBadge)
+        txtBatteryOptimizationDesc = findViewById(R.id.txtBatteryOptimizationDesc)
+        btnIgnoreBatteryOptimization = findViewById(R.id.btnIgnoreBatteryOptimization)
+        btnOpenAutostartSettings = findViewById(R.id.btnOpenAutostartSettings)
     }
 
     private fun setupListeners() {
@@ -764,6 +811,61 @@ class MainActivity : Activity() {
             renderTransactionsList()
             updatePosShiftTotal()
             Toast.makeText(this, "Đã xóa lịch sử thử nghiệm", Toast.LENGTH_SHORT).show()
+        }
+
+        // Dashboard Quick Mock 1-Touch
+        btnQuickMockVcb.setOnClickListener {
+            executeDemoTransactionWith("Vietcombank", 50_000L, "TIEN CAFE SANG")
+        }
+        btnQuickMockMb.setOnClickListener {
+            executeDemoTransactionWith("MB Bank", 200_000L, "TIEN HANG BAN 4")
+        }
+        btnQuickMockTcb.setOnClickListener {
+            executeDemoTransactionWith("Techcombank", 1_500_000L, "THANH TOAN DON HANG #882")
+        }
+        btnQuickMockRandom.setOnClickListener {
+            val banks = listOf("Vietcombank", "MB Bank", "Techcombank", "ACB", "VPBank", "BIDV")
+            val amounts = listOf(35_000L, 80_000L, 120_000L, 250_000L, 450_000L, 750_000L, 1_200_000L, 3_500_000L)
+            val memos = listOf("TIEN AN TRUA", "CHUYEN KHOAN MUA HANG", "TIEN DICH VU POS", "THANH TOAN TIEN PHONG", "THANH TOAN CAFE")
+            val bank = banks.random()
+            val amount = amounts.random()
+            val memo = memos.random()
+            executeDemoTransactionWith(bank, amount, memo)
+        }
+
+        // History Export CSV & Clear Actions
+        btnExportHistoryCsv.setOnClickListener {
+            exportHistoryToCsv()
+        }
+        btnClearHistoryReceiver.setOnClickListener {
+            inboxRepository.clearAll()
+            realTransactions.clear()
+            renderTransactionsList()
+            updatePosShiftTotal()
+            Toast.makeText(this, "Đã xóa sạch lịch sử giao dịch", Toast.LENGTH_SHORT).show()
+        }
+
+        // Webhook settings
+        swWebhookEnabled.setOnCheckedChangeListener { _, isChecked ->
+            configStore.webhookEnabled = isChecked
+            Toast.makeText(this, if (isChecked) "Đã bật Webhook" else "Đã tắt Webhook", Toast.LENGTH_SHORT).show()
+        }
+        btnSaveWebhook.setOnClickListener {
+            configStore.webhookUrl = edtWebhookUrl.text.toString().trim()
+            configStore.webhookSecret = edtWebhookSecret.text.toString().trim()
+            configStore.webhookEnabled = swWebhookEnabled.isChecked
+            Toast.makeText(this, "Đã lưu cấu hình Webhook!", Toast.LENGTH_SHORT).show()
+        }
+        btnTestWebhook.setOnClickListener {
+            testWebhookIntegration()
+        }
+
+        // Battery Optimization & Keep-Alive
+        btnIgnoreBatteryOptimization.setOnClickListener {
+            requestIgnoreBatteryOptimization()
+        }
+        btnOpenAutostartSettings.setOnClickListener {
+            openAutostartSettings()
         }
     }
 
@@ -1270,6 +1372,7 @@ class MainActivity : Activity() {
 
         // 3. Overlay
         swPermOverlay.isChecked = Settings.canDrawOverlays(this)
+        checkBatteryOptimizationStatus()
         if (::screenInfo.isInitialized) {
             refreshInfoScreen()
         }
@@ -2039,6 +2142,12 @@ class MainActivity : Activity() {
         edtTelegramTargetUserId.setText(configStore.telegramTargetUserId)
         edtTelegramGroupId.setText(configStore.telegramGroupId)
         edtTelegramTopicId.setText(configStore.telegramTopicId)
+
+        swWebhookEnabled.isChecked = configStore.webhookEnabled
+        edtWebhookUrl.setText(configStore.webhookUrl)
+        edtWebhookSecret.setText(configStore.webhookSecret)
+
+        checkBatteryOptimizationStatus()
     }
 
     private fun updateSoundButtonsState() {
@@ -2194,8 +2303,12 @@ class MainActivity : Activity() {
         val amount = edtDemoAmount.text.toString().toLongOrNull() ?: 250_000L
         val memo = edtDemoMemo.text.toString().trim().ifEmpty { "BAN 12 TO PHO DAC BIET" }
         val bank = selectedDemoBank
+        executeDemoTransactionWith(bank, amount, memo)
+    }
+
+    private fun executeDemoTransactionWith(bank: String, amount: Long, memo: String) {
         val now = System.currentTimeMillis()
-        val eventId = "DEMO-" + UUID.randomUUID().toString().take(12)
+        val eventId = "TX-" + UUID.randomUUID().toString().take(10).uppercase()
 
         val inboxEvent = InboxEvent(
             recipientId = "POS-01",
@@ -2247,7 +2360,137 @@ class MainActivity : Activity() {
             ) { _, _ -> }
         }
 
-        Toast.makeText(this, "Đã tạo giao dịch thử nghiệm: +${formatVnd(amount)} từ $bank", Toast.LENGTH_SHORT).show()
+        // Forward to Webhook if enabled
+        if (configStore.webhookEnabled && configStore.webhookUrl.isNotBlank()) {
+            val payload = AppWebhookClient.WebhookPayload(
+                bank = bank,
+                amount = amount,
+                memo = memo,
+                txId = eventId,
+                timestamp = now
+            )
+            AppWebhookClient.sendWebhookAsync(
+                webhookUrl = configStore.webhookUrl,
+                secret = configStore.webhookSecret,
+                payload = payload
+            ) { _, _, _ -> }
+        }
+
+        Toast.makeText(this, "⚡ Đã nhận: +${formatVnd(amount)} từ $bank", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun testWebhookIntegration() {
+        val url = edtWebhookUrl.text.toString().trim()
+        val secret = edtWebhookSecret.text.toString().trim()
+        if (url.isBlank()) {
+            Toast.makeText(this, "Vui lòng nhập URL Webhook trước khi thử", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "Đang gửi thử nghiệm Webhook...", Toast.LENGTH_SHORT).show()
+        val testPayload = AppWebhookClient.WebhookPayload(
+            event = "webhook_test",
+            bank = "BridgeNotiBank_Demo",
+            amount = 100_000L,
+            memo = "TEST WEBHOOK CONNECTION",
+            txId = "TEST-${System.currentTimeMillis()}"
+        )
+        AppWebhookClient.sendWebhookAsync(
+            webhookUrl = url,
+            secret = secret,
+            payload = testPayload
+        ) { success, code, msg ->
+            mainHandler.post {
+                val icon = if (success) "✅" else "❌"
+                AlertDialog.Builder(this)
+                    .setTitle("$icon Kết Quả Webhook (HTTP $code)")
+                    .setMessage(msg)
+                    .setPositiveButton("Đóng", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun checkBatteryOptimizationStatus() {
+        if (!::txtBatteryOptimizationBadge.isInitialized) return
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val isIgnoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            powerManager?.isIgnoringBatteryOptimizations(packageName) ?: false
+        } else {
+            true
+        }
+
+        if (isIgnoring) {
+            txtBatteryOptimizationBadge.text = "🟢 ĐÃ BẢO VỆ"
+            txtBatteryOptimizationBadge.setTextColor(getColor(R.color.color_inflow_green))
+            txtBatteryOptimizationBadge.setBackgroundResource(R.drawable.bg_badge_success)
+            txtBatteryOptimizationDesc.text = "Ứng dụng đã được cấp quyền chạy ngầm không giới hạn. Dịch vụ sẵn sàng lắng nghe thông báo 24/7."
+            btnIgnoreBatteryOptimization.text = "Đã Tắt Tối Ưu"
+            btnIgnoreBatteryOptimization.isEnabled = false
+        } else {
+            txtBatteryOptimizationBadge.text = "🟡 CHƯA TỐI ƯU"
+            txtBatteryOptimizationBadge.setTextColor(getColor(R.color.color_danger))
+            txtBatteryOptimizationBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
+            txtBatteryOptimizationDesc.text = "Cần tắt tối ưu pin để hệ điều hành không ngắt app khi màn hình tắt hoặc khi máy ở chế độ Doze."
+            btnIgnoreBatteryOptimization.text = "⚡ Tắt Tối Ưu Pin"
+            btnIgnoreBatteryOptimization.isEnabled = true
+        }
+    }
+
+    private fun openAutostartSettings() {
+        val intents = listOf(
+            Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+            Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+            Intent().setComponent(ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")),
+            Intent().setComponent(ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")),
+            Intent().setComponent(ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+            Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity")),
+            Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity")),
+            Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+        )
+
+        var opened = false
+        for (intent in intents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                opened = true
+                Toast.makeText(this, "Đang mở màn hình quản lý tự khởi chạy...", Toast.LENGTH_SHORT).show()
+                break
+            } catch (_: Exception) {
+            }
+        }
+
+        if (!opened) {
+            Toast.makeText(this, "Vui lòng bật 'Tự khởi chạy' (Autostart) trong Cài đặt ứng dụng của máy.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun exportHistoryToCsv() {
+        if (realTransactions.isEmpty()) {
+            Toast.makeText(this, "Chưa có giao dịch nào để xuất!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val sb = StringBuilder()
+        sb.append("Thời gian,Ngân hàng,Số tiền,Nội dung,Mã GD\n")
+        for (tx in realTransactions) {
+            val cleanBank = tx.bank.replace(",", " ")
+            val cleanMemo = tx.memo.replace(",", " ").replace("\n", " ")
+            sb.append("\"${tx.time}\",\"${cleanBank}\",${tx.amount},\"${cleanMemo}\",\"${tx.txId}\"\n")
+        }
+
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("BridgeNotiBank_Report", sb.toString())
+        clipboard.setPrimaryClip(clip)
+
+        Toast.makeText(
+            this,
+            "📋 Đã sao chép ${realTransactions.size} giao dịch định dạng CSV vào bộ nhớ tạm!",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun announceTransaction(amount: Long, bankLabel: String, forceAnnounce: Boolean = false) {

@@ -1317,6 +1317,34 @@
           </div>
         </div>
 
+        <!-- Quick Mock Bento Card -->
+        <div class="bento-box" style="margin-top:14px; background: rgba(30,41,59,0.7); border:1px solid rgba(16,185,129,0.3); border-radius:14px; padding:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span style="font-size:14px;">⚡</span>
+              <span style="font-size:13px; font-weight:800; color:#F8FAFC;">BẮN GIAO DỊCH TEST NHANH</span>
+            </div>
+            <span style="font-size:10px; font-weight:800; background:rgba(16,185,129,0.2); color:#10B981; padding:2px 8px; border-radius:12px; border:1px solid rgba(16,185,129,0.4);">1-Chạm</span>
+          </div>
+          <p style="font-size:12px; color:#94A3B8; margin-bottom:10px; line-height:1.4;">
+            Kích hoạt mô phỏng nhận tiền: phát Ting-Ting, đọc giọng nói TTS, hiện bong bóng nổi Messenger và lưu lịch sử.
+          </p>
+          <div style="display:flex; gap:6px;">
+            <button class="btn-shimmer" onclick="simulateQuickMock('Vietcombank', 50000, 'TIEN CAFE SANG')" style="flex:1; padding:8px 2px; font-size:11px; font-weight:700; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#34D399; border-radius:8px; cursor:pointer;">
+              +50k VCB
+            </button>
+            <button class="btn-shimmer" onclick="simulateQuickMock('MB Bank', 200000, 'TIEN HANG BAN 4')" style="flex:1; padding:8px 2px; font-size:11px; font-weight:700; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#34D399; border-radius:8px; cursor:pointer;">
+              +200k MB
+            </button>
+            <button class="btn-shimmer" onclick="simulateQuickMock('Techcombank', 1500000, 'THANH TOAN DON HANG #882')" style="flex:1.1; padding:8px 2px; font-size:11px; font-weight:700; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.4); color:#34D399; border-radius:8px; cursor:pointer;">
+              +1.5M TCB
+            </button>
+            <button class="btn-shimmer" onclick="simulateQuickMockRandom()" style="flex:1; padding:8px 2px; font-size:11px; font-weight:700; background:linear-gradient(135deg, #3B82F6, #2563EB); border:none; color:#FFFFFF; border-radius:8px; cursor:pointer;">
+              🎲 Khác
+            </button>
+          </div>
+        </div>
+
         <!-- Shift KPI Bento Grid -->
         <div class="kpi-row">
           <div class="kpi-mini-card">
@@ -1983,6 +2011,23 @@ Thời gian: {time}</textarea>
     function simulateSwitchToPopupMode() {
       showLiveFloatingPopup();
       toggleMessengerWindow();
+    }
+
+    function simulateQuickMock(bank, amount, memo) {
+      if (typeof triggerCustomTx === 'function') {
+        triggerCustomTx(bank, amount, memo);
+      }
+      showLiveFloatingPopup();
+    }
+
+    function simulateQuickMockRandom() {
+      const banks = ['Vietcombank', 'MB Bank', 'Techcombank', 'ACB', 'VPBank', 'BIDV'];
+      const amounts = [35000, 80000, 120000, 250000, 450000, 750000, 1200000, 3500000];
+      const memos = ['TIEN AN TRUA', 'CHUYEN KHOAN MUA HANG', 'TIEN DICH VU POS', 'THANH TOAN TIEN PHONG', 'THANH TOAN CAFE'];
+      const bank = banks[Math.floor(Math.random() * banks.length)];
+      const amount = amounts[Math.floor(Math.random() * amounts.length)];
+      const memo = memos[Math.floor(Math.random() * memos.length)];
+      simulateQuickMock(bank, amount, memo);
     }
 
     function toggleAllPreviewApps(enable) {

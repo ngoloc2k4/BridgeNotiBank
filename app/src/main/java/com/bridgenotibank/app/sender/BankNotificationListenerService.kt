@@ -15,6 +15,7 @@ import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.mode.AppMode
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+import com.bridgenotibank.app.webhook.AppWebhookClient
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -129,7 +130,10 @@ class BankNotificationListenerService : NotificationListenerService() {
         // 5. Send to Telegram with custom formatted template
         forwardToTelegramIfEnabled(parsed, now)
 
-        // 6. Broadcast local event so MainActivity UI updates in real time
+        // 6. Forward to Custom Webhook if configured
+        forwardToWebhookIfEnabled(parsed, now)
+
+        // 7. Broadcast local event so MainActivity UI updates in real time
         val broadcastIntent = Intent(ACTION_NEW_TRANSACTION).apply {
             putExtra(EXTRA_AMOUNT, parsed.amountMinor)
             putExtra(EXTRA_BANK, parsed.bankLabel)
@@ -192,6 +196,28 @@ class BankNotificationListenerService : NotificationListenerService() {
                 Log.i(TAG, "Telegram notification sent successfully for ${parsed.txId}")
             } else {
                 Log.w(TAG, "Telegram notification failed: $msg")
+            }
+        }
+    }
+
+    private fun forwardToWebhookIfEnabled(parsed: ParsedNotification, timestampMs: Long) {
+        if (!configStore.webhookEnabled || configStore.webhookUrl.isBlank()) return
+        val payload = AppWebhookClient.WebhookPayload(
+            bank = parsed.bankLabel,
+            amount = parsed.amountMinor,
+            memo = parsed.memo,
+            txId = parsed.txId,
+            timestamp = timestampMs
+        )
+        AppWebhookClient.sendWebhookAsync(
+            webhookUrl = configStore.webhookUrl,
+            secret = configStore.webhookSecret,
+            payload = payload
+        ) { success, code, msg ->
+            if (success) {
+                Log.i(TAG, "Webhook dispatched successfully (HTTP $code) for ${parsed.txId}")
+            } else {
+                Log.w(TAG, "Webhook dispatch failed: $msg")
             }
         }
     }
