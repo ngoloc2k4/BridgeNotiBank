@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deep midnight navy background -->
+    <path
+        android:fillColor="#0A0F1D"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Dynamic gradient-style angular sweep -->
+    <path
+        android:fillColor="#1E3A8A"
+        android:pathData="M0,0 L108,108 L108,0 Z" />
+    <!-- Vibrant blue glow ambient circle -->
+    <path
+        android:fillColor="#3B82F6"
+        android:fillAlpha="0.25"
+        android:pathData="M54,20 A34,34 0 1,0 54,88 A34,34 0 1,0 54,20 Z" />
+</vector>

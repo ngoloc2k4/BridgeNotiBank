@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soundwave notification broadcast arcs (Emerald/Cyan) -->
+    <!-- Arc 1 -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M72,36 A24,24 0 0,1 78,54" />
+    <!-- Arc 2 -->
+    <path
+        android:strokeColor="#34D399"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M77,31 A32,32 0 0,1 84,54" />
+    <!-- Arc 3 (Left subtle) -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M36,36 A24,24 0 0,0 30,54" />
+
+    <!-- Bank Pediment / Roof Triangle (Sky Blue) -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,28 L34,39 L74,39 Z" />
+
+    <!-- Roof Beam -->
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M32,40 L76,40 L76,43 L32,43 Z" />
+
+    <!-- 4 Bank Pillars -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M37,45 L42,45 L42,63 L37,63 Z" />
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M46,45 L51,45 L51,63 L46,63 Z" />
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M57,45 L62,45 L62,63 L57,63 Z" />
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M66,45 L71,45 L71,63 L66,63 Z" />
+
+    <!-- Foundation Beam -->
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M30,64 L78,64 L78,67 L30,67 Z" />
+
+    <!-- Suspension Bridge Arch Span -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M30,67 Q54,77 78,67 L76,71 Q54,80 32,71 Z" />
+    <!-- Vertical Bridge Suspension Cables -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.2"
+        android:pathData="M42,67 L42,72 M50,67 L50,75 M58,67 L58,75 M66,67 L66,72" />
+
+    <!-- Center Golden Currency Coin / Token -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M54,44 A9.5,9.5 0 1,0 54,63 A9.5,9.5 0 1,0 54,44 Z" />
+    <path
+        android:strokeColor="#FCD34D"
+        android:strokeWidth="1.2"
+        android:pathData="M54,44 A9.5,9.5 0 1,0 54,63 A9.5,9.5 0 1,0 54,44 Z" />
+
+    <!-- Dong Currency Symbol ₫ inside Coin -->
+    <!-- 'd' stem & loop -->
+    <path
+        android:fillColor="#78350F"
+        android:pathData="M55.5,48.5 L55.5,58 L54,58 L54,56.8 A3.5,3.5 0 1,1 54,51.2 L54,48.5 Z" />
+    <!-- Crossbar -->
+    <path
+        android:strokeColor="#78350F"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M52,49.8 L57.5,49.8" />
+    <!-- Underline dot/dash -->
+    <path
+        android:strokeColor="#78350F"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M51.5,59.2 L56.5,59.2" />
+
+    <!-- Notification Pulse Chime Badge (Top Right) -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M70,30 A4.5,4.5 0 1,0 70,39 A4.5,4.5 0 1,0 70,30 Z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1"
+        android:pathData="M70,30 A4.5,4.5 0 1,0 70,39 A4.5,4.5 0 1,0 70,30 Z" />
+</vector>
