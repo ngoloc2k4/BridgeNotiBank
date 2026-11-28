@@ -33,6 +33,9 @@ import android.widget.RadioButton
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import android.content.res.ColorStateList
+import android.graphics.Color
+import androidx.core.widget.TextViewCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import com.bridgenotibank.app.audio.AppTtsPlayer
@@ -189,6 +192,9 @@ class MainActivity : Activity() {
     private lateinit var emptyStatePos: LinearLayout
     private lateinit var btnPosGoToDemo: Button
     private lateinit var posTxContainer: LinearLayout
+    private lateinit var bannerPermissionsAlert: LinearLayout
+    private lateinit var txtAlertBannerMessage: TextView
+    private lateinit var btnAlertBannerAction: Button
 
     // SENDER Views
     private lateinit var cardSenderPermNotification: LinearLayout
@@ -336,8 +342,28 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        val config = newBase.resources.configuration
+        val fixedConfig = android.content.res.Configuration(config).apply {
+            fontScale = 1.0f
+        }
+        val fixedContext = newBase.createConfigurationContext(fixedConfig)
+        super.attachBaseContext(fixedContext)
+    }
+
+    override fun applyOverrideConfiguration(overrideConfiguration: android.content.res.Configuration?) {
+        overrideConfiguration?.fontScale = 1.0f
+        super.applyOverrideConfiguration(overrideConfiguration)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val config = resources.configuration
+        if (config.fontScale != 1.0f) {
+            config.fontScale = 1.0f
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(config, resources.displayMetrics)
+        }
         setContentView(R.layout.activity_main)
 
         dbHelper = BridgeDatabaseHelper(applicationContext)
@@ -475,6 +501,9 @@ class MainActivity : Activity() {
         emptyStatePos = findViewById(R.id.emptyStatePos)
         btnPosGoToDemo = findViewById(R.id.btnPosGoToDemo)
         posTxContainer = findViewById(R.id.posTxContainer)
+        bannerPermissionsAlert = findViewById(R.id.bannerPermissionsAlert)
+        txtAlertBannerMessage = findViewById(R.id.txtAlertBannerMessage)
+        btnAlertBannerAction = findViewById(R.id.btnAlertBannerAction)
 
         // SENDER
         cardSenderPermNotification = findViewById(R.id.cardSenderPermNotification)
@@ -934,22 +963,34 @@ class MainActivity : Activity() {
     private fun selectNavTab(tab: NavTab) {
         activeNavTab = tab
 
-        val activeBg = R.drawable.bg_btn_primary
-        val inactiveBg = R.drawable.bg_btn_secondary
-        val activeColor = getColor(R.color.color_white)
+        val activeBg = R.drawable.bg_tab_nav_active
+        val inactiveBg = R.drawable.bg_tab_nav_inactive
+        val activeColor = Color.parseColor("#38BDF8")
         val inactiveColor = getColor(R.color.color_text_secondary)
 
         tabNavDashboard.setBackgroundResource(if (tab == NavTab.DASHBOARD) activeBg else inactiveBg)
         tabNavDashboard.setTextColor(if (tab == NavTab.DASHBOARD) activeColor else inactiveColor)
+        TextViewCompat.setCompoundDrawableTintList(
+            tabNavDashboard,
+            ColorStateList.valueOf(if (tab == NavTab.DASHBOARD) activeColor else inactiveColor)
+        )
 
         tabNavHistory.setBackgroundResource(if (tab == NavTab.HISTORY) activeBg else inactiveBg)
         tabNavHistory.setTextColor(if (tab == NavTab.HISTORY) activeColor else inactiveColor)
+        TextViewCompat.setCompoundDrawableTintList(
+            tabNavHistory,
+            ColorStateList.valueOf(if (tab == NavTab.HISTORY) activeColor else inactiveColor)
+        )
 
         tabNavInfo.setBackgroundResource(if (tab == NavTab.INFO) activeBg else inactiveBg)
         tabNavInfo.setTextColor(if (tab == NavTab.INFO) activeColor else inactiveColor)
 
         tabNavSettings.setBackgroundResource(if (tab == NavTab.SETTINGS) activeBg else inactiveBg)
         tabNavSettings.setTextColor(if (tab == NavTab.SETTINGS) activeColor else inactiveColor)
+        TextViewCompat.setCompoundDrawableTintList(
+            tabNavSettings,
+            ColorStateList.valueOf(if (tab == NavTab.SETTINGS) activeColor else inactiveColor)
+        )
 
         if (tab == NavTab.SETTINGS) {
             tabActiveMode.setBackgroundResource(inactiveBg)
@@ -1373,6 +1414,24 @@ class MainActivity : Activity() {
         // 3. Overlay
         swPermOverlay.isChecked = Settings.canDrawOverlays(this)
         checkBatteryOptimizationStatus()
+
+        // Smart Permissions & Battery Alert Banner for POS Cashier Screen
+        if (::bannerPermissionsAlert.isInitialized) {
+            if (!notiEnabled) {
+                bannerPermissionsAlert.visibility = View.VISIBLE
+                txtAlertBannerMessage.text = "Chưa cấp quyền đọc thông báo ngân hàng"
+                btnAlertBannerAction.text = "Cấp Quyền"
+                btnAlertBannerAction.setOnClickListener { openNotificationListenerSettings() }
+            } else if (!batteryIgnored) {
+                bannerPermissionsAlert.visibility = View.VISIBLE
+                txtAlertBannerMessage.text = "Chưa tắt tối ưu pin (nguy cơ bị ngắt ngầm)"
+                btnAlertBannerAction.text = "Tắt Tối Ưu"
+                btnAlertBannerAction.setOnClickListener { requestIgnoreBatteryOptimization() }
+            } else {
+                bannerPermissionsAlert.visibility = View.GONE
+            }
+        }
+
         if (::screenInfo.isInitialized) {
             refreshInfoScreen()
         }
@@ -2152,19 +2211,23 @@ class MainActivity : Activity() {
 
     private fun updateSoundButtonsState() {
         if (configStore.tingtingEnabled) {
-            btnSoundToggle.text = getString(R.string.sound_on)
+            btnSoundToggle.text = "Chuông: BẬT"
             btnSoundToggle.setTextColor(getColor(R.color.color_inflow_green))
+            btnSoundToggle.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_bell, 0, 0, 0)
         } else {
-            btnSoundToggle.text = getString(R.string.sound_off)
+            btnSoundToggle.text = "Chuông: TẮT"
             btnSoundToggle.setTextColor(getColor(R.color.color_danger))
+            btnSoundToggle.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_bell_off, 0, 0, 0)
         }
 
         if (configStore.ttsEnabled) {
-            btnTtsToggle.text = getString(R.string.tts_on)
+            btnTtsToggle.text = "Giọng đọc: BẬT"
             btnTtsToggle.setTextColor(getColor(R.color.color_inflow_green))
+            btnTtsToggle.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_voice, 0, 0, 0)
         } else {
-            btnTtsToggle.text = getString(R.string.tts_off)
+            btnTtsToggle.text = "Giọng đọc: TẮT"
             btnTtsToggle.setTextColor(getColor(R.color.color_danger))
+            btnTtsToggle.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_voice_off, 0, 0, 0)
         }
     }
 

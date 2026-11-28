@@ -5,17 +5,16 @@
     android:background="@color/color_bg_app"
     android:orientation="vertical">
 
-    <!-- 1. Header Bar -->
+    <!-- 1. Header Bar (54dp) -->
     <LinearLayout
         android:id="@+id/headerBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="54dp"
         android:background="@color/color_surface"
         android:elevation="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="12dp">
+        android:paddingHorizontal="14dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -25,180 +24,97 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginEnd="10dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="8dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_bolt" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/txtAppTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:fontFamily="sans-serif-black"
+                android:letterSpacing="0.02"
+                android:text="@string/app_name"
+                android:textColor="@color/color_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/txtAppTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-black"
-                    android:letterSpacing="0.02"
-                    android:text="@string/app_name"
-                    android:textColor="@color/color_text_primary"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
+            <TextView
+                android:id="@+id/txtModeBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_badge_success"
+                android:fontFamily="sans-serif-bold"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="● Online"
+                android:textColor="@color/color_inflow_green"
+                android:textSize="11sp" />
 
-                <TextView
-                    android:id="@+id/txtAppSubtitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="@string/app_tagline"
-                    android:textColor="@color/color_text_secondary"
-                    android:textSize="11sp" />
-            </LinearLayout>
+            <TextView
+                android:id="@+id/txtAppSubtitle"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Active Mode Badge -->
-        <TextView
-            android:id="@+id/txtModeBadge"
+        <!-- Right Quick Toggles: Chuông & Giọng đọc -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_badge_neutral"
-            android:fontFamily="sans-serif-medium"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="5dp"
-            android:text="POS"
-            android:textColor="@color/color_text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <!-- Header Demo Lab Button -->
+            <Button
+                android:id="@+id/btnSoundToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:drawableStart="@drawable/ic_bell"
+                android:drawablePadding="4dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="Chuông"
+                android:textAllCaps="false"
+                android:textColor="@color/color_inflow_green"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTtsToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:drawableStart="@drawable/ic_voice"
+                android:drawablePadding="4dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="Giọng đọc"
+                android:textAllCaps="false"
+                android:textColor="@color/color_inflow_green"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Kept hidden to preserve controller references -->
         <Button
             android:id="@+id/btnHeaderDemo"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/bg_btn_secondary"
-            android:minHeight="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="🧪 Demo"
-            android:textAllCaps="false"
-            android:textColor="@color/color_text_primary"
-            android:textSize="12sp" />
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
 
-        <!-- Header Settings Button -->
         <Button
             android:id="@+id/btnHeaderSettings"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/bg_btn_secondary"
-            android:minHeight="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="⚙️ Cài Đặt"
-            android:textAllCaps="false"
-            android:textColor="@color/color_text_primary"
-            android:textSize="12sp" />
-    </LinearLayout>
-
-    <!-- 2. 4-Tab Modern Navigation (Dashboard, History, Info, Settings) -->
-    <LinearLayout
-        android:id="@+id/navTabsContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/color_surface_secondary"
-        android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="6dp">
-
-        <Button
-            android:id="@+id/tabNavDashboard"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_primary"
-            android:fontFamily="sans-serif-medium"
-            android:minHeight="0dp"
-            android:paddingHorizontal="2dp"
-            android:text="📊 Thu Ngân"
-            android:textAllCaps="false"
-            android:textColor="@color/color_white"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/tabNavHistory"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginHorizontal="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
-            android:fontFamily="sans-serif-medium"
-            android:minHeight="0dp"
-            android:paddingHorizontal="2dp"
-            android:text="📜 Lịch Sử"
-            android:textAllCaps="false"
-            android:textColor="@color/color_text_secondary"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/tabNavInfo"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginHorizontal="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
-            android:fontFamily="sans-serif-medium"
-            android:minHeight="0dp"
-            android:paddingHorizontal="2dp"
-            android:text="ℹ️ Thông Tin"
-            android:textAllCaps="false"
-            android:textColor="@color/color_text_secondary"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/tabNavSettings"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="2dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
-            android:fontFamily="sans-serif-medium"
-            android:minHeight="0dp"
-            android:paddingHorizontal="2dp"
-            android:text="⚙️ Cài Đặt"
-            android:textAllCaps="false"
-            android:textColor="@color/color_text_secondary"
-            android:textSize="12sp" />
-
-        <!-- Legacy tabs kept hidden to preserve compatibility -->
-        <Button
-            android:id="@+id/tabActiveMode"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-        <Button
-            android:id="@+id/tabSetup"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-        <Button
-            android:id="@+id/tabPos"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-        <Button
-            android:id="@+id/tabReceiver"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
-        <Button
-            android:id="@+id/tabSender"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:visibility="gone" />
     </LinearLayout>
+
+    <!-- Top nav row eliminated for maximum screen real estate -->
 
     <!-- 3. Main Content Container -->
     <ScrollView
@@ -474,13 +390,57 @@
                 android:padding="16dp"
                 android:visibility="visible">
 
-                <!-- Real-time Pipeline Architecture Flow -->
+                <!-- Smart Permissions & Battery Alert Banner (auto-hides when fully operational) -->
+                <LinearLayout
+                    android:id="@+id/bannerPermissionsAlert"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_badge_warning"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_shield_check"
+                        android:tint="#F59E0B" />
+
+                    <TextView
+                        android:id="@+id/txtAlertBannerMessage"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="Chưa cấp quyền đọc thông báo hoặc chưa tắt tối ưu pin"
+                        android:textColor="#F59E0B"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnAlertBannerAction"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:text="Cấp Quyền"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Real-time Pipeline Architecture Flow (collapsed to give full space to transactions) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_pipeline_box"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1447,7 +1407,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Giờ yên tĩnh -->
+                <!-- Giờ yên tĩnh (Ẩn khỏi Lịch Sử để đồng bộ duy nhất về Cài Đặt) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1455,7 +1415,8 @@
                     android:background="@drawable/bg_card_surface"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:padding="14dp">
+                    android:padding="14dp"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -1766,7 +1727,7 @@
                             android:background="@drawable/bg_btn_primary"
                             android:minHeight="0dp"
                             android:paddingHorizontal="12dp"
-                            android:text="Tối Ưu"
+                            android:text="Tắt Tối Ưu Pin"
                             android:textAllCaps="false"
                             android:textColor="@color/color_white"
                             android:textSize="12sp"
@@ -3382,53 +3343,117 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- 4. Persistent Bottom Quick Control Bar -->
+    <!-- 4. Persistent Bottom Navigation Bar (3 Tabs for 1-Hand Thumb Reach) -->
     <LinearLayout
+        android:id="@+id/bottomNavigationBar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="@color/color_surface"
-        android:elevation="6dp"
+        android:layout_height="58dp"
+        android:background="@drawable/bg_bottom_nav"
+        android:elevation="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp">
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="4dp">
 
+        <!-- Tab 1: Thu Ngân (Cashier/POS) -->
         <Button
-            android:id="@+id/btnSoundToggle"
+            android:id="@+id/tabNavDashboard"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
+            android:background="@drawable/bg_tab_nav_active"
+            android:drawableTop="@drawable/ic_bank_card"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
             android:minHeight="0dp"
-            android:text="@string/sound_on"
+            android:paddingHorizontal="2dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="2dp"
+            android:text="Thu Ngân"
             android:textAllCaps="false"
-            android:textColor="@color/color_inflow_green"
-            android:textSize="12sp" />
+            android:textColor="@color/color_brand_blue"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
+        <!-- Tab 2: Lịch Sử (History) -->
         <Button
-            android:id="@+id/btnTtsToggle"
+            android:id="@+id/tabNavHistory"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginHorizontal="4dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
+            android:background="@drawable/bg_tab_nav_inactive"
+            android:drawableTop="@drawable/ic_history_clock"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
             android:minHeight="0dp"
-            android:text="@string/tts_on"
+            android:paddingHorizontal="2dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="2dp"
+            android:text="Lịch Sử"
             android:textAllCaps="false"
-            android:textColor="@color/color_inflow_green"
-            android:textSize="12sp" />
+            android:textColor="@color/color_text_secondary"
+            android:textSize="11sp" />
+
+        <!-- Tab 3: Cài Đặt (Settings) -->
+        <Button
+            android:id="@+id/tabNavSettings"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tab_nav_inactive"
+            android:drawableTop="@drawable/ic_settings_gear"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:minHeight="0dp"
+            android:paddingHorizontal="2dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="2dp"
+            android:text="Cài Đặt"
+            android:textAllCaps="false"
+            android:textColor="@color/color_text_secondary"
+            android:textSize="11sp" />
+
+        <!-- Compatibility Views (kept hidden to preserve controller references without layout impact) -->
+        <Button
+            android:id="@+id/tabNavInfo"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/btnOpenSettingsNav"
             android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="4dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
-            android:minHeight="0dp"
-            android:text="@string/btn_open_settings"
-            android:textAllCaps="false"
-            android:textColor="@color/color_text_primary"
-            android:textSize="12sp" />
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/tabActiveMode"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/tabSetup"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/tabPos"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/tabReceiver"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/tabSender"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>
