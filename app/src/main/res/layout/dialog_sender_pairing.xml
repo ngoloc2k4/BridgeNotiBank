@@ -84,7 +84,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="🟢 Đang chờ máy phụ kết nối (ntfy.sh)..."
-                android:textColor="@color/color_success"
+                android:textColor="@color/color_inflow_green"
                 android:textSize="12sp" />
 
             <TextView
