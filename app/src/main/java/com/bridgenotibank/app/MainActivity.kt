@@ -256,17 +256,38 @@ class MainActivity : Activity() {
     private lateinit var txtSettingsBatteryStatus: TextView
     private lateinit var btnSettingsIgnoreBattery: Button
     private lateinit var swPermBattery: Switch
+    // Sender Settings Views
+    private lateinit var cardSettingsSenderSection: LinearLayout
+    private lateinit var txtSenderDeviceInfo: TextView
+    private lateinit var txtSenderPermDetails: TextView
+    private lateinit var txtSenderChannelDetails: TextView
+    private lateinit var btnCopySenderChannel: Button
+    private lateinit var btnResetSenderKey: Button
+    private lateinit var btnSettingsCreatePairing: Button
+    private lateinit var edtNtfyServerUrlSender: EditText
+    private lateinit var btnSaveNtfyServerSender: Button
+    private lateinit var txtSenderPairingChannelInfo: TextView
+
+    // Receiver / POS Settings Views
+    private lateinit var cardSettingsReceiverSection: LinearLayout
+    private lateinit var txtBadgeReceiverRole: TextView
+    private lateinit var txtReceiverDeviceInfo: TextView
+    private lateinit var txtReceiverAudioStatus: TextView
+    private lateinit var cardReceiverPairedStatus: LinearLayout
+    private lateinit var txtReceiverPairedDetails: TextView
+    private lateinit var btnUnpairNtfy: Button
+    private lateinit var cardReceiverUnpairedGuide: LinearLayout
     private lateinit var edtPairingCode: EditText
     private lateinit var btnSubmitPairing: Button
+    private lateinit var btnPastePairingOtp: Button
     private lateinit var txtNtfyPairingStatus: TextView
-    private lateinit var btnUnpairNtfy: Button
-    private lateinit var btnSettingsCreatePairing: Button
-    private lateinit var txtSettingsSenderStatus: TextView
-    private lateinit var txtSenderPairingChannelInfo: TextView
-    private lateinit var txtBadgeSettingsSender: TextView
-    private lateinit var txtBadgeSettingsReceiver: TextView
-    private lateinit var edtNtfyServerUrl: EditText
-    private lateinit var btnSaveNtfyServer: Button
+    private lateinit var edtNtfyServerUrlReceiver: EditText
+    private lateinit var btnSaveNtfyServerReceiver: Button
+
+    // POS Cashier Banner
+    private lateinit var bannerPosPairingAlert: LinearLayout
+    private lateinit var btnPosGoToPairing: Button
+
     private var activeHostPairingHandle: PairingSessionHandle? = null
     private var activeClientPairingHandle: PairingSessionHandle? = null
     private var senderPairingDialog: AlertDialog? = null
@@ -605,17 +626,37 @@ class MainActivity : Activity() {
         txtSettingsBatteryStatus = findViewById(R.id.txtSettingsBatteryStatus)
         btnSettingsIgnoreBattery = findViewById(R.id.btnSettingsIgnoreBattery)
         swPermBattery = findViewById(R.id.swPermBattery)
+        // POS Banner
+        bannerPosPairingAlert = findViewById(R.id.bannerPosPairingAlert)
+        btnPosGoToPairing = findViewById(R.id.btnPosGoToPairing)
+
+        // Sender Category 4
+        cardSettingsSenderSection = findViewById(R.id.cardSettingsSenderSection)
+        txtSenderDeviceInfo = findViewById(R.id.txtSenderDeviceInfo)
+        txtSenderPermDetails = findViewById(R.id.txtSenderPermDetails)
+        txtSenderChannelDetails = findViewById(R.id.txtSenderChannelDetails)
+        btnCopySenderChannel = findViewById(R.id.btnCopySenderChannel)
+        btnResetSenderKey = findViewById(R.id.btnResetSenderKey)
+        btnSettingsCreatePairing = findViewById(R.id.btnSettingsCreatePairing)
+        edtNtfyServerUrlSender = findViewById(R.id.edtNtfyServerUrlSender)
+        btnSaveNtfyServerSender = findViewById(R.id.btnSaveNtfyServerSender)
+        txtSenderPairingChannelInfo = findViewById(R.id.txtSenderPairingChannelInfo)
+
+        // Receiver Category 4
+        cardSettingsReceiverSection = findViewById(R.id.cardSettingsReceiverSection)
+        txtBadgeReceiverRole = findViewById(R.id.txtBadgeReceiverRole)
+        txtReceiverDeviceInfo = findViewById(R.id.txtReceiverDeviceInfo)
+        txtReceiverAudioStatus = findViewById(R.id.txtReceiverAudioStatus)
+        cardReceiverPairedStatus = findViewById(R.id.cardReceiverPairedStatus)
+        txtReceiverPairedDetails = findViewById(R.id.txtReceiverPairedDetails)
+        btnUnpairNtfy = findViewById(R.id.btnUnpairNtfy)
+        cardReceiverUnpairedGuide = findViewById(R.id.cardReceiverUnpairedGuide)
         edtPairingCode = findViewById(R.id.edtPairingCode)
         btnSubmitPairing = findViewById(R.id.btnSubmitPairing)
+        btnPastePairingOtp = findViewById(R.id.btnPastePairingOtp)
         txtNtfyPairingStatus = findViewById(R.id.txtNtfyPairingStatus)
-        btnUnpairNtfy = findViewById(R.id.btnUnpairNtfy)
-        btnSettingsCreatePairing = findViewById(R.id.btnSettingsCreatePairing)
-        txtSettingsSenderStatus = findViewById(R.id.txtSettingsSenderStatus)
-        txtSenderPairingChannelInfo = findViewById(R.id.txtSenderPairingChannelInfo)
-        txtBadgeSettingsSender = findViewById(R.id.txtBadgeSettingsSender)
-        txtBadgeSettingsReceiver = findViewById(R.id.txtBadgeSettingsReceiver)
-        edtNtfyServerUrl = findViewById(R.id.edtNtfyServerUrl)
-        btnSaveNtfyServer = findViewById(R.id.btnSaveNtfyServer)
+        edtNtfyServerUrlReceiver = findViewById(R.id.edtNtfyServerUrlReceiver)
+        btnSaveNtfyServerReceiver = findViewById(R.id.btnSaveNtfyServerReceiver)
 
         // Audio & TTS
         swTingTingAudio = findViewById(R.id.swTingTingAudio)
@@ -838,25 +879,87 @@ class MainActivity : Activity() {
             }
         }
 
-        // Pairing Buttons
-        btnSubmitPairing.setOnClickListener {
-            submitClientPairing()
-        }
-
+        // Sender Pairing Controls
         btnSettingsCreatePairing.setOnClickListener {
             showSenderPairingDialog()
         }
 
-        edtNtfyServerUrl.setText(configStore.ntfyServerUrl)
-        btnSaveNtfyServer.setOnClickListener {
-            var serverUrl = edtNtfyServerUrl.text.toString().trim()
+        btnCopySenderChannel.setOnClickListener {
+            val topic = configStore.ntfyChannelTopic.trim()
+            if (topic.isNotBlank()) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = ClipData.newPlainText("Sender Channel", topic)
+                clipboard.setPrimaryClip(clip)
+                Toast.makeText(this, "Đã sao chép tên kênh: $topic", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Kênh chưa khởi tạo. Bấm 'Tạo Mã Ghép Nối' để khởi tạo.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnResetSenderKey.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Đổi Cặp Khóa Kênh Mới")
+                .setMessage("Bạn có chắc muốn đổi kênh phát và cặp khóa AES-256 mới không?\n\nLƯU Ý: Tất cả các máy phụ / POS cũ sẽ bị ngắt kết nối ngay lập tức và cần phải nhập mã OTP mới để kết nối lại.")
+                .setPositiveButton("Đổi Kênh Mới") { _, _ ->
+                    val rawTopic = CryptoHelper.generateRandomChannelTopic()
+                    val rawKey = Base64Compat.encodeToString(CryptoHelper.generateRandomKey32())
+                    configStore.ntfyChannelTopic = rawTopic
+                    configStore.ntfyAesKey = rawKey
+                    updateNtfyStatusUi()
+                    Toast.makeText(this, "Đã tạo kênh và khóa AES-256 mới thành công!", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Hủy", null)
+                .show()
+        }
+
+        btnSaveNtfyServerSender.setOnClickListener {
+            var serverUrl = edtNtfyServerUrlSender.text.toString().trim()
             if (serverUrl.isNotBlank() && !serverUrl.startsWith("http://") && !serverUrl.startsWith("https://")) {
                 serverUrl = "https://$serverUrl"
-                edtNtfyServerUrl.setText(serverUrl)
+                edtNtfyServerUrlSender.setText(serverUrl)
             }
             configStore.ntfyServerUrl = serverUrl
             val displayUrl = if (serverUrl.isBlank()) NtfyClient.DEFAULT_SERVER_URL else serverUrl
+            updateNtfyStatusUi()
             Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
+        }
+
+        // Receiver Pairing Controls
+        btnSubmitPairing.setOnClickListener {
+            submitClientPairing()
+        }
+
+        btnPastePairingOtp.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+            val digits = clipText.filter { it.isDigit() }.take(6)
+            if (digits.length == 6) {
+                edtPairingCode.setText(digits)
+                Toast.makeText(this, "Đã dán mã: $digits", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Không tìm thấy mã 6 số trong clipboard", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnSaveNtfyServerReceiver.setOnClickListener {
+            var serverUrl = edtNtfyServerUrlReceiver.text.toString().trim()
+            if (serverUrl.isNotBlank() && !serverUrl.startsWith("http://") && !serverUrl.startsWith("https://")) {
+                serverUrl = "https://$serverUrl"
+                edtNtfyServerUrlReceiver.setText(serverUrl)
+            }
+            configStore.ntfyServerUrl = serverUrl
+            val displayUrl = if (serverUrl.isBlank()) NtfyClient.DEFAULT_SERVER_URL else serverUrl
+            updateNtfyStatusUi()
+            Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
+        }
+
+        btnPosGoToPairing.setOnClickListener {
+            selectNavTab(NavTab.SETTINGS)
+            val containerCategorySync = findViewById<LinearLayout>(R.id.containerCategorySync)
+            val iconChevronSync = findViewById<ImageView>(R.id.iconChevronSync)
+            containerCategorySync.visibility = View.VISIBLE
+            iconChevronSync.rotation = 90f
+            edtPairingCode.requestFocus()
         }
 
         btnUnpairNtfy.setOnClickListener {
@@ -2951,46 +3054,92 @@ Yêu cầu:
     }
 
     private fun updateNtfyStatusUi() {
-        if (!::txtNtfyPairingStatus.isInitialized) return
+        if (!::cardSettingsSenderSection.isInitialized || !::cardSettingsReceiverSection.isInitialized) return
         val topic = configStore.ntfyChannelTopic.trim()
         val hasKey = configStore.ntfyAesKey.isNotBlank()
+        val isPaired = topic.isNotBlank() && hasKey
 
-        // 1. Update Sender status and channel info
-        val senderTopic = if (topic.isNotBlank()) topic else "Chưa khởi tạo (Tự động sinh khi tạo mã)"
-        val senderStatusText = if (hasKey && topic.isNotBlank()) {
-            "📡 Kênh phát: $senderTopic\n🔒 Mã hóa: AES-256-GCM (Bảo mật tuyệt đối)\n⚡ Sẵn sàng truyền tin cho POS / Receiver"
+        val rawAndroidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "DEVICE"
+        val devModel = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+        val devOs = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        val currentServerUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+
+        // 1. Strict Mode Visibility Separation
+        if (currentMode == AppMode.SENDER) {
+            cardSettingsSenderSection.visibility = View.VISIBLE
+            cardSettingsReceiverSection.visibility = View.GONE
         } else {
-            "📡 Kênh phát: Sẵn sàng khởi tạo\n🔒 Chuẩn bảo mật: AES-256-GCM không qua server\n👉 Bấm 'Tạo Mã Ghép Nối' để mở phòng chờ 10 phút"
+            cardSettingsSenderSection.visibility = View.GONE
+            cardSettingsReceiverSection.visibility = View.VISIBLE
         }
-        if (::txtSettingsSenderStatus.isInitialized) {
-            txtSettingsSenderStatus.text = senderStatusText
+
+        // 2. Populate Sender Machine Information & Channel Status
+        val senderDeviceIdStr = configStore.deviceId.ifBlank { "BR-SND-" + rawAndroidId.take(8).uppercase(Locale.getDefault()) }
+        val notiEnabled = isNotificationListenerEnabled()
+        val batteryIgnored = isBatteryOptimizationIgnored()
+
+        if (::txtSenderDeviceInfo.isInitialized) {
+            txtSenderDeviceInfo.text = "📱 Thiết bị: $devModel • $devOs\n🔑 Mã máy: $senderDeviceIdStr"
+        }
+        if (::txtSenderPermDetails.isInitialized) {
+            val notiStr = if (notiEnabled) "🟢 Đã cấp quyền đọc thông báo" else "🔴 Chưa cấp quyền đọc thông báo"
+            val batStr = if (batteryIgnored) "🟢 Đã tắt tối ưu pin (Chạy ngầm liên tục)" else "⚠️ Chưa tắt tối ưu pin (Có thể bị hệ thống ngắt)"
+            txtSenderPermDetails.text = "$notiStr\n$batStr"
+        }
+        if (::txtSenderChannelDetails.isInitialized) {
+            val topicDisplay = if (topic.isNotBlank()) topic else "(Tự động sinh khi tạo mã OTP hoặc bấm Đổi Kênh Mới)"
+            txtSenderChannelDetails.text = "📡 Kênh phát bí mật: $topicDisplay\n🔒 Chuẩn bảo mật: AES-256-GCM (Khóa riêng 256-bit)\n🌐 Máy chủ truyền tin: $currentServerUrl"
         }
         if (::txtSenderPairingChannelInfo.isInitialized) {
             txtSenderPairingChannelInfo.text = "Kênh phát: ${if (topic.isNotBlank()) topic else "Sẵn sàng sinh"} | Chuẩn: AES-256-GCM"
         }
-
-        // 2. Update Role badges in Settings Category 4
-        if (::txtBadgeSettingsSender.isInitialized && ::txtBadgeSettingsReceiver.isInitialized) {
-            if (currentMode == AppMode.SENDER) {
-                txtBadgeSettingsSender.visibility = View.VISIBLE
-                txtBadgeSettingsSender.text = "CHẾ ĐỘ HIỆN TẠI"
-                txtBadgeSettingsReceiver.visibility = View.GONE
-            } else {
-                txtBadgeSettingsSender.visibility = View.GONE
-                txtBadgeSettingsReceiver.visibility = View.VISIBLE
-                txtBadgeSettingsReceiver.text = "CHẾ ĐỘ HIỆN TẠI"
-            }
+        if (::edtNtfyServerUrlSender.isInitialized && !edtNtfyServerUrlSender.hasFocus()) {
+            edtNtfyServerUrlSender.setText(configStore.ntfyServerUrl)
         }
 
-        // 3. Update Receiver / POS status & unpair button
-        if (topic.isNotBlank() && hasKey) {
-            txtNtfyPairingStatus.text = "✅ Đã ghép nối an toàn với máy chính:\n• Kênh nhận tin: $topic\n• Bảo mật: AES-256-GCM (Không thể nghe lén/giả mạo)\n• Trạng thái: Đang tự động nhận biến động số dư tức thì"
-            txtNtfyPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
-            btnUnpairNtfy.visibility = View.VISIBLE
-        } else {
-            txtNtfyPairingStatus.text = "⚠️ Chưa ghép đôi: Mở app trên Máy Chính (Sender) -> Bấm 'Tạo Mã Ghép Nối' -> Nhập 6 số vào ô trên rồi bấm 'Ghép Đôi'."
-            txtNtfyPairingStatus.setTextColor(getColor(R.color.color_text_secondary))
-            btnUnpairNtfy.visibility = View.GONE
+        // 3. Populate Receiver / POS Machine Information & Pairing Status
+        val roleName = if (currentMode == AppMode.POS) "POS THU NGÂN" else "BÁO ÂM TỪ XA"
+        if (::txtBadgeReceiverRole.isInitialized) {
+            txtBadgeReceiverRole.text = roleName
+        }
+        if (::txtReceiverDeviceInfo.isInitialized) {
+            val rxDevId = configStore.deviceId.ifBlank { "BR-POS-" + rawAndroidId.take(8).uppercase(Locale.getDefault()) }
+            txtReceiverDeviceInfo.text = "🖥️ Thiết bị: $devModel • $devOs\n🔑 Mã máy: $rxDevId • Vai trò: $roleName"
+        }
+        if (::txtReceiverAudioStatus.isInitialized) {
+            val overlayStr = if (Settings.canDrawOverlays(this)) "🟢 Cửa sổ nổi: Đã cấp" else "⚪ Cửa sổ nổi: Chưa bật"
+            val audioStr = if (configStore.tingTingEnabled) "🟢 Chuông TingTing: Bật" else "⚪ Chuông TingTing: Tắt"
+            val ttsStr = if (configStore.ttsEnabled) "🟢 Giọng đọc TTS: Bật" else "⚪ Giọng đọc TTS: Tắt"
+            txtReceiverAudioStatus.text = "$overlayStr • $audioStr • $ttsStr"
+        }
+
+        if (::cardReceiverPairedStatus.isInitialized && ::cardReceiverUnpairedGuide.isInitialized) {
+            if (isPaired) {
+                cardReceiverPairedStatus.visibility = View.VISIBLE
+                cardReceiverUnpairedGuide.visibility = View.GONE
+                if (::txtReceiverPairedDetails.isInitialized) {
+                    txtReceiverPairedDetails.text = "📡 Kênh nhận tin: $topic\n🔒 Mã hóa: AES-256-GCM (Đã lưu khóa bảo mật)\n🌐 Máy chủ ntfy: $currentServerUrl\n⚡ Dịch vụ nền: NtfyReceiverService đang nhận dữ liệu"
+                }
+            } else {
+                cardReceiverPairedStatus.visibility = View.GONE
+                cardReceiverUnpairedGuide.visibility = View.VISIBLE
+                if (::txtNtfyPairingStatus.isInitialized) {
+                    txtNtfyPairingStatus.text = "⚠️ Chưa kết nối: Mở app trên Máy Chủ (Sender) -> Bấm 'Tạo Mã Ghép Nối' -> Nhập 6 số vào ô trên rồi bấm 'Xác Nhận Ghép Đôi'."
+                    txtNtfyPairingStatus.setTextColor(getColor(R.color.color_text_secondary))
+                }
+            }
+        }
+        if (::edtNtfyServerUrlReceiver.isInitialized && !edtNtfyServerUrlReceiver.hasFocus()) {
+            edtNtfyServerUrlReceiver.setText(configStore.ntfyServerUrl)
+        }
+
+        // 4. Update POS Alert Banner
+        if (::bannerPosPairingAlert.isInitialized) {
+            if (currentMode == AppMode.POS && !isPaired) {
+                bannerPosPairingAlert.visibility = View.VISIBLE
+            } else {
+                bannerPosPairingAlert.visibility = View.GONE
+            }
         }
     }
 
@@ -3003,10 +3152,15 @@ Yêu cầu:
         val txtPairingCountdown = dialogView.findViewById<TextView>(R.id.txtPairingCountdown)
         val txtPairingStatus = dialogView.findViewById<TextView>(R.id.txtPairingStatus)
         val txtPairingDevices = dialogView.findViewById<TextView>(R.id.txtPairingDevices)
+        val txtPairingServerInfo = dialogView.findViewById<TextView>(R.id.txtPairingServerInfo)
+        val btnRegeneratePairingOtp = dialogView.findViewById<Button>(R.id.btnRegeneratePairingOtp)
         val btnCopyPairingOtp = dialogView.findViewById<Button>(R.id.btnCopyPairingOtp)
         val btnClosePairingDialog = dialogView.findViewById<Button>(R.id.btnClosePairingDialog)
 
         var currentOtp = ""
+
+        val serverDisplay = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+        txtPairingServerInfo?.text = "🌐 Máy chủ ntfy: $serverDisplay (1 mã kết nối được nhiều máy cùng lúc)"
 
         val dialog = AlertDialog.Builder(this)
             .setView(dialogView)
@@ -3016,44 +3170,54 @@ Yêu cầu:
         senderPairingDialog?.dismiss()
         senderPairingDialog = dialog
 
-        activeHostPairingHandle?.cancel()
+        fun startNewHostSession() {
+            activeHostPairingHandle?.cancel()
+            activeHostPairingHandle = NtfyPairingManager.startHostSession(
+                baseUrl = serverDisplay,
+                channelTopic = channelTopic,
+                aesKeyBase64 = aesKeyBase64,
+                onOtpReady = { otp, pairTopic ->
+                    if (isFinishing || isDestroyed) return@startHostSession
+                    currentOtp = otp
+                    val formattedOtp = if (otp.length == 6) "${otp.take(3)} ${otp.takeLast(3)}" else otp
+                    txtPairingOtp.text = formattedOtp
+                    txtPairingStatus.text = "🟢 Đang mở phòng chờ bắt tay...\nKênh tạm: $pairTopic"
+                    txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
+                },
+                onTick = { secondsRemaining ->
+                    if (isFinishing || isDestroyed) return@startHostSession
+                    val mins = secondsRemaining / 60
+                    val secs = secondsRemaining % 60
+                    txtPairingCountdown.text = "⏳ Hiệu lực còn: %02d:%02d".format(mins, secs)
+                    txtPairingCountdown.setTextColor(getColor(R.color.color_warning))
+                },
+                onDevicePaired = { nonce, totalPaired ->
+                    if (isFinishing || isDestroyed) return@startHostSession
+                    txtPairingDevices.text = "📱 Đã ghép nối thành công: $totalPaired thiết bị"
+                    txtPairingStatus.text = "✅ Đã cấp khóa thành công cho thiết bị (Nonce: ${nonce.take(6)}...)"
+                    txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
+                    Toast.makeText(this, "Thiết bị mới đã ghép nối thành công!", Toast.LENGTH_SHORT).show()
+                },
+                onError = { errMsg ->
+                    if (isFinishing || isDestroyed) return@startHostSession
+                    txtPairingStatus.text = "⚠️ $errMsg"
+                    txtPairingStatus.setTextColor(getColor(R.color.color_danger))
+                },
+                onSessionExpired = {
+                    if (isFinishing || isDestroyed) return@startHostSession
+                    txtPairingCountdown.text = "⚠️ Mã đã hết hạn (10 phút)"
+                    txtPairingCountdown.setTextColor(getColor(R.color.color_danger))
+                    txtPairingStatus.text = "Phòng chờ đã đóng. Bấm 'Đổi Mã Ngẫu Nhiên Khác' để mở phòng mới."
+                }
+            )
+        }
 
-        activeHostPairingHandle = NtfyPairingManager.startHostSession(
-            baseUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL },
-            channelTopic = channelTopic,
-            aesKeyBase64 = aesKeyBase64,
-            onOtpReady = { otp, pairTopic ->
-                if (isFinishing || isDestroyed) return@startHostSession
-                currentOtp = otp
-                val formattedOtp = if (otp.length == 6) "${otp.take(3)} ${otp.takeLast(3)}" else otp
-                txtPairingOtp.text = formattedOtp
-                txtPairingStatus.text = "🟢 Đang mở phòng chờ bắt tay...\nKênh: $pairTopic"
-            },
-            onTick = { secondsRemaining ->
-                if (isFinishing || isDestroyed) return@startHostSession
-                val mins = secondsRemaining / 60
-                val secs = secondsRemaining % 60
-                txtPairingCountdown.text = "⏳ Hiệu lực còn: %02d:%02d".format(mins, secs)
-            },
-            onDevicePaired = { nonce, totalPaired ->
-                if (isFinishing || isDestroyed) return@startHostSession
-                txtPairingDevices.text = "📱 Đã ghép nối thành công: $totalPaired thiết bị"
-                txtPairingStatus.text = "✅ Đã cấp khóa thành công cho thiết bị (Nonce: ${nonce.take(6)}...)"
-                txtPairingStatus.setTextColor(Color.parseColor("#10B981"))
-                Toast.makeText(this, "Thiết bị mới đã ghép nối thành công!", Toast.LENGTH_SHORT).show()
-            },
-            onError = { errMsg ->
-                if (isFinishing || isDestroyed) return@startHostSession
-                txtPairingStatus.text = "⚠️ $errMsg"
-                txtPairingStatus.setTextColor(Color.parseColor("#EF4444"))
-            },
-            onSessionExpired = {
-                if (isFinishing || isDestroyed) return@startHostSession
-                txtPairingCountdown.text = "⚠️ Mã đã hết hạn (10 phút)"
-                txtPairingCountdown.setTextColor(Color.parseColor("#EF4444"))
-                txtPairingStatus.text = "Phòng chờ đã đóng. Vui lòng tạo mã mới khi cần ghép thêm máy phụ."
-            }
-        )
+        startNewHostSession()
+
+        btnRegeneratePairingOtp.setOnClickListener {
+            startNewHostSession()
+            Toast.makeText(this, "Đã tạo mã ngẫu nhiên mới!", Toast.LENGTH_SHORT).show()
+        }
 
         btnCopyPairingOtp.setOnClickListener {
             if (currentOtp.isNotBlank()) {

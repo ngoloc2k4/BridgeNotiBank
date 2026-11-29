@@ -28,22 +28,31 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:lineSpacingExtra="2dp"
-            android:text="Mở máy POS hoặc Receiver, vào Cài Đặt ➔ Đồng Bộ &amp; Ghép Nối và nhập mã 6 số dưới đây để bắt tay nhận khóa AES-256-GCM."
+            android:text="Mở máy POS hoặc Receiver, vào Cài Đặt ➔ Đồng Bộ &amp; Ghép Nối và nhập mã 6 số dưới đây để nhận khóa AES-256-GCM vĩnh viễn."
             android:textColor="@color/color_text_secondary"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txtPairingServerInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="🌐 Máy chủ ntfy: https://ntfy.sh (1 mã kết nối được nhiều máy cùng lúc)"
+            android:textColor="@color/color_inflow_green"
+            android:textSize="11sp" />
 
         <!-- OTP Box Container -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_pin_box"
             android:gravity="center"
             android:orientation="vertical"
             android:paddingLeft="16dp"
-            android:paddingTop="18dp"
+            android:paddingTop="16dp"
             android:paddingRight="16dp"
-            android:paddingBottom="18dp">
+            android:paddingBottom="16dp">
 
             <TextView
                 android:id="@+id/txtPairingOtp"
@@ -60,11 +69,27 @@
                 android:id="@+id/txtPairingCountdown"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="⏳ Hiệu lực còn: 10:00"
                 android:textColor="@color/color_warning"
                 android:textSize="12sp"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnRegeneratePairingOtp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="32dp"
+                android:paddingLeft="12dp"
+                android:paddingTop="4dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="4dp"
+                android:text="🔄 Đổi Mã Ngẫu Nhiên Khác"
+                android:textAllCaps="false"
+                android:textColor="@color/color_brand_blue"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- Real-time Status Card -->
