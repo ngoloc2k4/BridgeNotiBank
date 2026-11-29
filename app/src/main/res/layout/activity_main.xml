@@ -1280,18 +1280,86 @@
                                 android:textStyle="bold" />
                         </LinearLayout>
                     </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card: Ghép Nối Máy Phụ (POS / Loa Thu Ngân) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:src="@drawable/ic_mode_sender"
+                            android:tint="@color/color_brand_blue" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="GHÉP ĐÔI MÁY PHỤ (POS / BÁO ÂM)"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_success"
+                            android:paddingLeft="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="8dp"
+                            android:paddingBottom="2dp"
+                            android:text="MÁY CHÍNH"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Tạo mã 6 số (hiệu lực 10 phút) để chia sẻ kênh nhận biến động số dư. Mở máy POS hoặc máy phụ, nhập mã này để kết nối nhận tin tức thì."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
 
                     <Button
                         android:id="@+id/btnSenderCreatePairing"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="14dp"
-                        android:background="@drawable/bg_btn_secondary"
-                        android:minHeight="0dp"
-                        android:text="@string/sender_create_pairing_btn"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_shimmer_btn"
+                        android:minHeight="44dp"
+                        android:paddingLeft="16dp"
+                        android:paddingTop="8dp"
+                        android:paddingRight="16dp"
+                        android:paddingBottom="8dp"
+                        android:text="🔑 Tạo Mã Ghép Nối 10 Phút"
                         android:textAllCaps="false"
-                        android:textColor="@color/color_brand_blue"
-                        android:textSize="13sp" />
+                        android:textColor="@color/color_white"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtSenderPairingChannelInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Kênh phát: Sẵn sàng | Chuẩn mã hóa: AES-256-GCM"
+                        android:textColor="@color/color_text_tertiary"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <!-- Card 5: Nhật Ký Thông Báo Ngân Hàng Vừa Bắt Được -->
@@ -2543,7 +2611,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-bold"
-                            android:text="4. Đồng Bộ Cloud &amp; Webhook POS"
+                            android:text="4. Đồng Bộ &amp; Ghép Nối Thiết Bị"
                             android:textColor="@color/color_text_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -2552,7 +2620,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Cloudflare Worker D1, ghép đôi 6 số &amp; máy chủ ERP"
+                            android:text="Ghép đôi 6 số AES-256 P2P, Cloudflare &amp; Máy chủ ERP"
                             android:textColor="@color/color_text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -2572,8 +2640,9 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:visibility="gone">
-                <!-- Card 3: Ghép Đôi Mã 6 Số -->
+                <!-- Card 3A: Dành Cho Máy Chính (Sender) - Tạo Mã Ghép Nối -->
                 <LinearLayout
+                    android:id="@+id/cardSettingsSenderSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
@@ -2581,13 +2650,134 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/setup_step3_title"
-                        android:textColor="@color/color_text_primary"
-                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:src="@drawable/ic_mode_sender"
+                            android:tint="@color/color_brand_blue" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="1. MÁY CHÍNH (SENDER)"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtBadgeSettingsSender"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_success"
+                            android:paddingLeft="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="8dp"
+                            android:paddingBottom="2dp"
+                            android:text="ĐANG SỬ DỤNG"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Tạo mã 6 số (hiệu lực 10 phút) để cấp khóa AES-256 an toàn cho máy phụ (POS / Receiver). Máy phụ chỉ cần nhập mã để bắt tay nhận biến động tức thì."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnSettingsCreatePairing"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_shimmer_btn"
+                        android:minHeight="44dp"
+                        android:paddingLeft="16dp"
+                        android:paddingTop="8dp"
+                        android:paddingRight="16dp"
+                        android:paddingBottom="8dp"
+                        android:text="🔑 Tạo Mã Ghép Nối 10 Phút"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtSettingsSenderStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Kênh phát: Sẵn sàng | Mã hóa AES-256-GCM"
+                        android:textColor="@color/color_text_tertiary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Card 3B: Dành Cho Máy Phụ (POS / Receiver) - Nhập Mã Ghép Nối -->
+                <LinearLayout
+                    android:id="@+id/cardSettingsReceiverSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:src="@drawable/ic_mode_receiver"
+                            android:tint="@color/color_warning" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="2. MÁY PHỤ (POS / RECEIVER)"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtBadgeSettingsReceiver"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_success"
+                            android:paddingLeft="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="8dp"
+                            android:paddingBottom="2dp"
+                            android:text="ĐANG SỬ DỤNG"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Nhập mã 6 số từ Máy Chính (Sender) đang mở phòng chờ để bắt tay nhận khóa mã hóa AES-256 trực tiếp không qua trung gian."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -2598,7 +2788,7 @@
                         <EditText
                             android:id="@+id/edtPairingCode"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_pin_box"
@@ -2607,6 +2797,9 @@
                             android:inputType="number"
                             android:letterSpacing="0.2"
                             android:maxLength="6"
+                            android:minHeight="44dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
                             android:textColor="@color/color_text_primary"
                             android:textColorHint="@color/color_text_tertiary"
                             android:textSize="18sp"
@@ -2615,10 +2808,13 @@
                         <Button
                             android:id="@+id/btnSubmitPairing"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
                             android:background="@drawable/bg_shimmer_btn"
-                            android:minHeight="0dp"
-                            android:paddingHorizontal="16dp"
+                            android:minHeight="44dp"
+                            android:paddingLeft="16dp"
+                            android:paddingTop="8dp"
+                            android:paddingRight="16dp"
+                            android:paddingBottom="8dp"
                             android:text="@string/setup_pair_btn"
                             android:textAllCaps="false"
                             android:textColor="@color/color_white"
@@ -2656,6 +2852,72 @@
                             android:textColor="@color/color_danger"
                             android:textSize="11sp"
                             android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Card 3C: Máy Chủ ntfy (Tùy Chọn) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="3. MÁY CHỦ NTFY (TÙY CHỌN)"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Mặc định sử dụng https://ntfy.sh. Nếu bạn tự host máy chủ ntfy riêng, hãy nhập địa chỉ tại đây."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/edtNtfyServerUrl"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input_field"
+                            android:hint="https://ntfy.sh"
+                            android:inputType="textUri"
+                            android:minHeight="44dp"
+                            android:paddingLeft="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingRight="12dp"
+                            android:paddingBottom="8dp"
+                            android:textColor="@color/color_text_primary"
+                            android:textColorHint="@color/color_text_tertiary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnSaveNtfyServer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="44dp"
+                            android:paddingLeft="14dp"
+                            android:paddingTop="8dp"
+                            android:paddingRight="14dp"
+                            android:paddingBottom="8dp"
+                            android:text="Lưu"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_brand_blue"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
 
