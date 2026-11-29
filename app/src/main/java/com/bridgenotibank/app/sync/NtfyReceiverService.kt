@@ -46,7 +46,7 @@ class NtfyReceiverService : Service() {
     override fun onCreate() {
         super.onCreate()
         configStore = AppConfigStore(this)
-        dbHelper = BridgeDatabaseHelper.getInstance(this)
+        dbHelper = BridgeDatabaseHelper(this)
         inboxRepo = InboxRepository(dbHelper)
         quietHoursScheduler = QuietHoursScheduler(dbHelper)
         audioPlayer = TingTingAudioPlayer()

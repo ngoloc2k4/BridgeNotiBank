@@ -141,7 +141,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         forwardToWebhookIfEnabled(parsed, now)
 
         // 7. Forward encrypted transaction to ntfy P2P channel
-        forwardToNtfyIfEnabled(parsed, now)
+        forwardToNtfyIfEnabled(parsed, packageName, now)
 
         // 8. Broadcast local event so MainActivity UI updates in real time
         val broadcastIntent = Intent(ACTION_NEW_TRANSACTION).apply {
@@ -232,7 +232,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun forwardToNtfyIfEnabled(parsed: ParsedNotification, timestampMs: Long) {
+    private fun forwardToNtfyIfEnabled(parsed: ParsedNotification, packageName: String, timestampMs: Long) {
         if (!configStore.ntfyEnabled) return
         val channelTopic = configStore.ntfyChannelTopic.trim()
         val aesKeyBase64 = configStore.ntfyAesKey.trim()
@@ -250,7 +250,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                     put("memo", parsed.memo ?: "")
                     put("txId", parsed.txId ?: "")
                     put("timestamp", timestampMs)
-                    put("sourcePackage", parsed.sourcePackage)
+                    put("sourcePackage", packageName)
                 }.toString()
 
                 val cipherText = CryptoHelper.encrypt(payload, keyBytes)
