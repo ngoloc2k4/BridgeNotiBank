@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_chat_popup">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <!-- 1. Header with App Icon, Name, Package, Switch and Close -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="44dp"
+                android:layout_height="44dp">
+
+                <ImageView
+                    android:id="@+id/imgDetailAppIcon"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="Bank Icon"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/txtDetailAppBadge"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_bank_avatar"
+                    android:gravity="center"
+                    android:textColor="#38BDF8"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/txtDetailAppName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-bold"
+                    android:text="MB Bank (Ngân Hàng Quân Đội)"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtDetailAppPackage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:text="com.mbmobile"
+                    android:textColor="#94A3B8"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <Switch
+                android:id="@+id/swDetailAppToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true" />
+
+            <Button
+                android:id="@+id/btnDetailClose"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="✕"
+                android:textColor="@color/color_text_secondary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="12dp"
+            android:background="#334155" />
+
+        <!-- 2. Section: LỊCH SỬ THÔNG BÁO THỰC TẾ & SAO CHÉP CHO AI -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-bold"
+                android:text="📜 LỊCH SỬ THÔNG BÁO BẮT ĐƯỢC"
+                android:textColor="#38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtDetailHistoryCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_badge_neutral"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="0 tin"
+                android:textColor="#10B981"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Toàn bộ thông báo biến động số dư thực tế nhận từ ngân hàng này. Sao chép để gửi AI (Gemini/Claude) tạo biểu thức trích xuất chính xác."
+            android:textColor="#94A3B8"
+            android:textSize="11sp" />
+
+        <!-- Copy Action Buttons Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnDetailCopyAllHistory"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_primary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="📋 Copy Lịch Sử"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDetailCopyPromptAi"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1.2"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="🤖 Copy + Prompt AI"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDetailGenerateSample"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="0.9"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="⚡ Tin Mẫu"
+                android:textAllCaps="false"
+                android:textColor="#F59E0B"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- History Container -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card_surface"
+            android:padding="8dp">
+
+            <LinearLayout
+                android:id="@+id/layoutDetailHistoryContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- Empty State -->
+                <LinearLayout
+                    android:id="@+id/layoutDetailHistoryEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="20dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="📭 Chưa bắt được thông báo nào từ ngân hàng này."
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Bấm 'Tin Mẫu' ở trên để thử nghiệm trích xuất."
+                        android:textColor="#64748B"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="14dp"
+            android:background="#334155" />
+
+        <!-- 3. Section: CẤU HÌNH REGEX & JSON TRÍCH XUẤT -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-bold"
+                android:text="⚙️ CẤU HÌNH REGEX / JSON"
+                android:textColor="#F59E0B"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtDetailRegexActiveStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_badge_neutral"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="Mặc định"
+                android:textColor="#38BDF8"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Dán trực tiếp JSON do Gemini / AI tạo ra hoặc nhập biểu thức Regex tùy chỉnh."
+            android:textColor="#94A3B8"
+            android:textSize="11sp" />
+
+        <!-- JSON Editor / Input Field -->
+        <EditText
+            android:id="@+id/edtDetailCustomJson"
+            android:layout_width="match_parent"
+            android:layout_height="100dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_input_field"
+            android:fontFamily="monospace"
+            android:gravity="top|start"
+            android:hint='{\n  "amountRegex": "[+]?([0-9.,]+)VND",\n  "memoRegex": "ND:\\\\s*([^.]+)"\n}'
+            android:padding="10dp"
+            android:textColor="#F1F5F9"
+            android:textColorHint="#475569"
+            android:textSize="11sp" />
+
+        <!-- Test and Action Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnDetailPasteJson"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="📋 Dán JSON"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDetailTestExtraction"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1.2"
+                android:background="@drawable/bg_btn_secondary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="▶️ Thử Nghiệm Ngay"
+                android:textAllCaps="false"
+                android:textColor="#10B981"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDetailSaveConfig"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_primary"
+                android:minHeight="0dp"
+                android:paddingHorizontal="6dp"
+                android:text="💾 Lưu"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Test Result Box -->
+        <TextView
+            android:id="@+id/txtDetailTestResult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_memo_box"
+            android:fontFamily="monospace"
+            android:padding="8dp"
+            android:text="Chạm 'Thử Nghiệm Ngay' để kiểm tra kết quả trích xuất trên thông báo gần nhất."
+            android:textColor="#94A3B8"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnDetailResetConfig"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:minHeight="0dp"
+            android:text="🔄 Khôi Phục Regex Mặc Định Của Hệ Thống"
+            android:textAllCaps="false"
+            android:textColor="#EF4444"
+            android:textSize="11sp" />
+    </LinearLayout>
+</ScrollView>

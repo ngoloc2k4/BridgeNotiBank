@@ -23,6 +23,7 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.Gravity
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -384,6 +385,7 @@ class MainActivity : Activity() {
         setupListeners()
         populateSettingsFields()
         setupBankAppsWhitelist()
+        setupSettingsAccordion()
         setupTelegramTemplateSection()
         setupQuietHoursScheduler()
         setupChatPopupControls()
@@ -1470,22 +1472,83 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isPackageInstalled(packageName: String): Boolean {
+        return try {
+            packageManager.getApplicationInfo(packageName, 0)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun getInstalledPackageNames(): Set<String> {
+        val set = mutableSetOf<String>()
+        try {
+            val list = packageManager.getInstalledPackages(0)
+            for (p in list) {
+                set.add(p.packageName.lowercase())
+            }
+        } catch (_: Exception) {}
+
+        for (defaultBank in BankNotificationParser.DEFAULT_BANK_APPS) {
+            val pkg = defaultBank.packageName
+            if (pkg.lowercase() !in set) {
+                if (isPackageInstalled(pkg)) {
+                    set.add(pkg.lowercase())
+                }
+            }
+        }
+        return set
+    }
+
+    private fun setupSettingsAccordion() {
+        val categories = listOf(
+            Triple(R.id.headerCategoryBankApps, R.id.containerCategoryBankApps, R.id.iconChevronBankApps),
+            Triple(R.id.headerCategoryAudio, R.id.containerCategoryAudio, R.id.iconChevronAudio),
+            Triple(R.id.headerCategoryQuietHours, R.id.containerCategoryQuietHours, R.id.iconChevronQuietHours),
+            Triple(R.id.headerCategorySync, R.id.containerCategorySync, R.id.iconChevronSync),
+            Triple(R.id.headerCategoryTelegram, R.id.containerCategoryTelegram, R.id.iconChevronTelegram),
+            Triple(R.id.headerCategorySystem, R.id.containerCategorySystem, R.id.iconChevronSystem)
+        )
+
+        for ((headerId, containerId, iconId) in categories) {
+            val header = findViewById<View>(headerId) ?: continue
+            val container = findViewById<View>(containerId) ?: continue
+            val icon = findViewById<ImageView>(iconId) ?: continue
+
+            header.setOnClickListener {
+                val isCurrentlyVisible = container.visibility == View.VISIBLE
+                if (isCurrentlyVisible) {
+                    container.visibility = View.GONE
+                    icon.setImageResource(R.drawable.ic_chevron_right)
+                } else {
+                    container.visibility = View.VISIBLE
+                    icon.setImageResource(R.drawable.ic_chevron_down)
+                }
+            }
+        }
+    }
+
     private fun setupBankAppsWhitelist() {
         renderBankAppList()
 
         btnEnableAllBankApps.setOnClickListener {
-            val allApps = BankNotificationParser.DEFAULT_BANK_APPS
-            for (app in allApps) {
+            val installedPkgSet = getInstalledPackageNames()
+            val matched = BankNotificationParser.DEFAULT_BANK_APPS.filter { it.packageName.lowercase() in installedPkgSet }
+            for (app in matched) {
                 dbHelper.setPackageAllowed(app.packageName, app.displayName, true)
+                dbHelper.setPackageUserDisabled(app.packageName, false)
             }
             renderBankAppList()
-            Toast.makeText(this, "Đã bật tất cả ngân hàng", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã bật tất cả ngân hàng đã cài", Toast.LENGTH_SHORT).show()
         }
 
         btnDisableAllBankApps.setOnClickListener {
-            val allApps = BankNotificationParser.DEFAULT_BANK_APPS
-            for (app in allApps) {
+            val installedPkgSet = getInstalledPackageNames()
+            val matched = BankNotificationParser.DEFAULT_BANK_APPS.filter { it.packageName.lowercase() in installedPkgSet }
+            for (app in matched) {
                 dbHelper.setPackageAllowed(app.packageName, app.displayName, false)
+                dbHelper.setPackageUserDisabled(app.packageName, true)
             }
             renderBankAppList()
             Toast.makeText(this, "Đã tắt tất cả ngân hàng", Toast.LENGTH_SHORT).show()
@@ -1505,6 +1568,7 @@ class MainActivity : Activity() {
                     "App Tùy Chỉnh ($pkg)"
                 }
                 dbHelper.setPackageAllowed(pkg, resolvedName, true)
+                dbHelper.setPackageUserDisabled(pkg, false)
                 edtCustomPackage.setText("")
                 renderBankAppList()
                 Toast.makeText(this, "Đã thêm $resolvedName vào danh sách", Toast.LENGTH_SHORT).show()
@@ -1514,25 +1578,32 @@ class MainActivity : Activity() {
 
     private fun renderBankAppList() {
         layoutBankAppsListContainer.removeAllViews()
-        val allowed = dbHelper.getAllowedPackages()
-        updateBankAppsCount(allowed.size)
+        val installedPkgSet = getInstalledPackageNames()
+        val allowedInDb = dbHelper.getAllowedPackages()
 
-        val allApps = mutableListOf<BankAppItem>()
-        allApps.addAll(BankNotificationParser.DEFAULT_BANK_APPS)
+        // 1. Matched default banks: Only if installed on phone
+        val matchedApps = mutableListOf<BankAppItem>()
+        for (defaultBank in BankNotificationParser.DEFAULT_BANK_APPS) {
+            if (defaultBank.packageName.lowercase() in installedPkgSet) {
+                matchedApps.add(defaultBank)
+            }
+        }
 
-        val existingPkgSet = allApps.map { it.packageName.lowercase() }.toSet()
-        for (pkg in allowed) {
+        // 2. Custom or user-added apps from DB that are installed or explicitly tracked
+        val existingPkgSet = matchedApps.map { it.packageName.lowercase() }.toSet()
+        for (pkg in allowedInDb) {
             if (pkg.lowercase() !in existingPkgSet) {
+                val isInstalled = pkg.lowercase() in installedPkgSet || isPackageInstalled(pkg)
                 val resolvedName = try {
                     val appInfo = packageManager.getApplicationInfo(pkg, 0)
                     packageManager.getApplicationLabel(appInfo).toString()
                 } catch (e: Exception) {
                     "App ($pkg)"
                 }
-                allApps.add(
+                matchedApps.add(
                     BankAppItem(
                         packageName = pkg,
-                        displayName = resolvedName,
+                        displayName = if (isInstalled) resolvedName else "$resolvedName (Chưa cài)",
                         bankLabel = resolvedName,
                         shortCode = resolvedName.take(3).uppercase()
                     )
@@ -1540,14 +1611,45 @@ class MainActivity : Activity() {
             }
         }
 
+        // Active count: only those enabled
+        var enabledCount = 0
+        for (app in matchedApps) {
+            val isEnabled = if (dbHelper.isPackageUserDisabled(app.packageName)) {
+                false
+            } else {
+                app.packageName in allowedInDb || !dbHelper.isPackageUserDisabled(app.packageName)
+            }
+            if (isEnabled) enabledCount++
+        }
+        updateBankAppsCount(enabledCount)
+
+        if (matchedApps.isEmpty()) {
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_card_surface)
+                setPadding(40, 40, 40, 40)
+                gravity = Gravity.CENTER
+            }
+            val txtEmpty = TextView(this).apply {
+                text = "📱 Chưa phát hiện ứng dụng ngân hàng nào cài trên máy.\nChạm 'Chọn Ứng Dụng Đã Cài Trên Máy' để chọn ứng dụng cần theo dõi."
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 12f
+                gravity = Gravity.CENTER
+            }
+            emptyCard.addView(txtEmpty)
+            layoutBankAppsListContainer.addView(emptyCard)
+            return
+        }
+
         val inflater = LayoutInflater.from(this)
-        for (app in allApps) {
+        for (app in matchedApps) {
             val itemView = inflater.inflate(R.layout.layout_bank_app_item, layoutBankAppsListContainer, false)
             val imgIcon = itemView.findViewById<ImageView>(R.id.imgBankAppIcon)
             val txtBadge = itemView.findViewById<TextView>(R.id.txtBankAppBadge)
             val txtName = itemView.findViewById<TextView>(R.id.txtBankAppName)
             val txtPackage = itemView.findViewById<TextView>(R.id.txtBankAppPackage)
             val txtRegexStatus = itemView.findViewById<TextView>(R.id.txtBankAppRegexStatus)
+            val txtHistoryBadge = itemView.findViewById<TextView>(R.id.txtBankAppHistoryBadge)
             val swToggle = itemView.findViewById<Switch>(R.id.swBankAppToggle)
             val btnRegex = itemView.findViewById<Button>(R.id.btnBankAppConfigRegex)
             val btnHistory = itemView.findViewById<Button>(R.id.btnBankAppHistoryAndAI)
@@ -1569,24 +1671,42 @@ class MainActivity : Activity() {
             val customRegex = dbHelper.getCustomRegex(app.packageName)
             if (customRegex != null && customRegex.amountRegex.isNotBlank()) {
                 txtRegexStatus.text = "⚡ Regex: Tuỳ chỉnh"
-                txtRegexStatus.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                txtRegexStatus.setTextColor(Color.parseColor("#10B981"))
             } else {
                 txtRegexStatus.text = "⚙️ Regex: Mặc định"
-                txtRegexStatus.setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+                txtRegexStatus.setTextColor(Color.parseColor("#38BDF8"))
             }
 
-            swToggle.isChecked = (app.packageName in allowed)
+            val rawNotifs = dbHelper.getRawNotifications(app.packageName, 100)
+            if (txtHistoryBadge != null) {
+                txtHistoryBadge.text = "📜 ${rawNotifs.size} thông báo"
+                txtHistoryBadge.setTextColor(Color.parseColor(if (rawNotifs.isNotEmpty()) "#10B981" else "#94A3B8"))
+            }
+
+            val isAllowed = if (dbHelper.isPackageUserDisabled(app.packageName)) {
+                false
+            } else {
+                app.packageName in allowedInDb || !dbHelper.isPackageUserDisabled(app.packageName)
+            }
+            swToggle.isChecked = isAllowed
             swToggle.setOnCheckedChangeListener { _, isChecked ->
                 dbHelper.setPackageAllowed(app.packageName, app.displayName, isChecked)
-                updateBankAppsCount(dbHelper.getAllowedPackages().size)
+                dbHelper.setPackageUserDisabled(app.packageName, !isChecked)
+                var count = 0
+                for (a in matchedApps) {
+                    if (!dbHelper.isPackageUserDisabled(a.packageName) && (a.packageName in dbHelper.getAllowedPackages())) count++
+                }
+                updateBankAppsCount(count)
             }
 
-            btnRegex.setOnClickListener {
-                showCustomRegexDialog(app)
+            itemView.setOnClickListener {
+                showBankAppDetailDialog(app)
             }
-
-            btnHistory.setOnClickListener {
-                showAppNotificationHistoryDialog(app)
+            btnRegex?.setOnClickListener {
+                showBankAppDetailDialog(app)
+            }
+            btnHistory?.setOnClickListener {
+                showBankAppDetailDialog(app)
             }
 
             layoutBankAppsListContainer.addView(itemView)
@@ -1659,16 +1779,17 @@ class MainActivity : Activity() {
                 if (item.isAllowed) {
                     btnToggle.text = "✓ Đã Bật"
                     btnToggle.setBackgroundResource(R.drawable.bg_btn_secondary)
-                    btnToggle.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                    btnToggle.setTextColor(Color.parseColor("#10B981"))
                 } else {
                     btnToggle.text = "+ Thêm"
                     btnToggle.setBackgroundResource(R.drawable.bg_btn_primary)
-                    btnToggle.setTextColor(android.graphics.Color.WHITE)
+                    btnToggle.setTextColor(Color.WHITE)
                 }
 
                 fun toggleState() {
                     item.isAllowed = !item.isAllowed
                     dbHelper.setPackageAllowed(item.packageName, item.appName, item.isAllowed)
+                    dbHelper.setPackageUserDisabled(item.packageName, !item.isAllowed)
                     if (item.isAllowed) {
                         allowedSet.add(item.packageName)
                         Toast.makeText(this@MainActivity, "Đã bật theo dõi: ${item.appName}", Toast.LENGTH_SHORT).show()
@@ -1682,7 +1803,6 @@ class MainActivity : Activity() {
 
                 btnToggle.setOnClickListener { toggleState() }
                 view.setOnClickListener { toggleState() }
-
                 return view
             }
         }
@@ -1726,32 +1846,57 @@ class MainActivity : Activity() {
         return str.trim()
     }
 
-    private fun showCustomRegexDialog(app: BankAppItem) {
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_custom_regex_config, null)
+    private fun showBankAppDetailDialog(app: BankAppItem) {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_bank_app_detail, null)
         val dialog = AlertDialog.Builder(this)
             .setView(dialogView)
             .create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        val txtTitle = dialogView.findViewById<TextView>(R.id.txtRegexDialogTitle)
-        val txtSubtitle = dialogView.findViewById<TextView>(R.id.txtRegexDialogSubtitle)
-        val btnPasteJson = dialogView.findViewById<Button>(R.id.btnRegexPasteJson)
-        val btnCopySample = dialogView.findViewById<Button>(R.id.btnRegexCopySampleJson)
-        val edtJson = dialogView.findViewById<EditText>(R.id.edtRegexJson)
-        val edtSample = dialogView.findViewById<EditText>(R.id.edtRegexTestSample)
-        val btnRunTest = dialogView.findViewById<Button>(R.id.btnRegexRunTest)
-        val txtResult = dialogView.findViewById<TextView>(R.id.txtRegexTestResult)
-        val btnReset = dialogView.findViewById<Button>(R.id.btnRegexResetDefault)
-        val btnSave = dialogView.findViewById<Button>(R.id.btnRegexSave)
-        val btnClose = dialogView.findViewById<Button>(R.id.btnRegexClose)
+        val imgIcon = dialogView.findViewById<ImageView>(R.id.imgDetailAppIcon)
+        val txtBadge = dialogView.findViewById<TextView>(R.id.txtDetailAppBadge)
+        val txtName = dialogView.findViewById<TextView>(R.id.txtDetailAppName)
+        val txtPackage = dialogView.findViewById<TextView>(R.id.txtDetailAppPackage)
+        val swToggle = dialogView.findViewById<Switch>(R.id.swDetailAppToggle)
+        val btnClose = dialogView.findViewById<Button>(R.id.btnDetailClose)
 
-        txtTitle.text = "⚙️ Cấu Hình Regex (JSON): ${app.bankLabel}"
-        txtSubtitle.text = "Gói: ${app.packageName} • Dán mã JSON do Gemini / AI tạo ra"
+        val txtHistoryCount = dialogView.findViewById<TextView>(R.id.txtDetailHistoryCount)
+        val btnCopyAllHistory = dialogView.findViewById<Button>(R.id.btnDetailCopyAllHistory)
+        val btnCopyPromptAi = dialogView.findViewById<Button>(R.id.btnDetailCopyPromptAi)
+        val btnGenerateSample = dialogView.findViewById<Button>(R.id.btnDetailGenerateSample)
+        val layoutHistoryContainer = dialogView.findViewById<LinearLayout>(R.id.layoutDetailHistoryContainer)
+        val layoutHistoryEmpty = dialogView.findViewById<LinearLayout>(R.id.layoutDetailHistoryEmpty)
 
-        val currentRegex = dbHelper.getCustomRegex(app.packageName)
-        val initialAmount = currentRegex?.amountRegex?.ifBlank { null } ?: BankNotificationParser.DEFAULT_AMOUNT_REGEX
-        val initialMemo = currentRegex?.memoRegex?.ifBlank { null } ?: BankNotificationParser.DEFAULT_MEMO_REGEX
-        val initialTxId = currentRegex?.txIdRegex?.ifBlank { null } ?: BankNotificationParser.DEFAULT_TXID_REGEX
+        val txtRegexStatus = dialogView.findViewById<TextView>(R.id.txtDetailRegexActiveStatus)
+        val edtJson = dialogView.findViewById<EditText>(R.id.edtDetailCustomJson)
+        val btnPasteJson = dialogView.findViewById<Button>(R.id.btnDetailPasteJson)
+        val btnTest = dialogView.findViewById<Button>(R.id.btnDetailTestExtraction)
+        val btnSave = dialogView.findViewById<Button>(R.id.btnDetailSaveConfig)
+        val txtResult = dialogView.findViewById<TextView>(R.id.txtDetailTestResult)
+        val btnReset = dialogView.findViewById<Button>(R.id.btnDetailResetConfig)
+
+        // 1. Header
+        txtName.text = app.displayName
+        txtPackage.text = app.packageName
+        try {
+            val icon = packageManager.getApplicationIcon(app.packageName)
+            imgIcon.setImageDrawable(icon)
+            imgIcon.visibility = View.VISIBLE
+            txtBadge.visibility = View.GONE
+        } catch (e: Exception) {
+            imgIcon.visibility = View.GONE
+            txtBadge.visibility = View.VISIBLE
+            txtBadge.text = app.shortCode
+        }
+
+        val isEnabled = !dbHelper.isPackageUserDisabled(app.packageName) && (app.packageName in dbHelper.getAllowedPackages())
+        swToggle.isChecked = isEnabled
+        swToggle.setOnCheckedChangeListener { _, isChecked ->
+            dbHelper.setPackageAllowed(app.packageName, app.displayName, isChecked)
+            dbHelper.setPackageUserDisabled(app.packageName, !isChecked)
+            renderBankAppList()
+        }
+        btnClose.setOnClickListener { dialog.dismiss() }
 
         fun formatConfigJson(amt: String, memo: String, tx: String): String {
             val obj = JSONObject()
@@ -1761,13 +1906,156 @@ class MainActivity : Activity() {
             return obj.toString(2)
         }
 
-        edtJson.setText(formatConfigJson(initialAmount, initialMemo, initialTxId))
-
-        val recentNotifs = dbHelper.getRawNotifications(app.packageName, 1)
-        if (recentNotifs.isNotEmpty()) {
-            val r = recentNotifs.first()
-            edtSample.setText("${r.title}\n${r.text} ${r.bigText}".trim())
+        fun updateRegexStatusLabel() {
+            val currentRegex = dbHelper.getCustomRegex(app.packageName)
+            if (currentRegex != null && currentRegex.amountRegex.isNotBlank()) {
+                txtRegexStatus.text = "⚡ Tuỳ chỉnh"
+                txtRegexStatus.setTextColor(Color.parseColor("#10B981"))
+            } else {
+                txtRegexStatus.text = "⚙️ Mặc định"
+                txtRegexStatus.setTextColor(Color.parseColor("#38BDF8"))
+            }
         }
+        updateRegexStatusLabel()
+
+        // 2. Notification History
+        val dateFormat = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+        fun refreshHistoryList() {
+            layoutHistoryContainer.removeAllViews()
+            layoutHistoryContainer.addView(layoutHistoryEmpty)
+
+            val rawNotifs = dbHelper.getRawNotifications(app.packageName, 30)
+            txtHistoryCount.text = "${rawNotifs.size} tin"
+
+            if (rawNotifs.isEmpty()) {
+                layoutHistoryEmpty.visibility = View.VISIBLE
+            } else {
+                layoutHistoryEmpty.visibility = View.GONE
+                val inflater = LayoutInflater.from(this@MainActivity)
+                for (notif in rawNotifs) {
+                    val rowView = inflater.inflate(R.layout.item_raw_notification_history, layoutHistoryContainer, false)
+                    val txtTime = rowView.findViewById<TextView>(R.id.txtRawNotifTime)
+                    val txtTitle = rowView.findViewById<TextView>(R.id.txtRawNotifTitle)
+                    val txtBody = rowView.findViewById<TextView>(R.id.txtRawNotifBody)
+                    val btnCopy = rowView.findViewById<Button>(R.id.btnCopySingleNotif)
+
+                    txtTime.text = dateFormat.format(Date(notif.postTime))
+                    txtTitle.text = notif.title.ifBlank { "(Không có tiêu đề)" }
+                    val bodyContent = "${notif.text} ${notif.bigText}".trim()
+                    txtBody.text = bodyContent.ifBlank { "(Nội dung trống)" }
+
+                    val fullContent = "${notif.title}\n$bodyContent".trim()
+
+                    btnCopy.setOnClickListener {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Bank Notification", fullContent))
+                        Toast.makeText(this@MainActivity, "Đã sao chép thông báo!", Toast.LENGTH_SHORT).show()
+                    }
+
+                    rowView.setOnClickListener {
+                        val parsedJson = try {
+                            val obj = JSONObject(extractJsonPayload(edtJson.text.toString().trim()))
+                            Triple(obj.optString("amountRegex"), obj.optString("memoRegex"), obj.optString("txIdRegex"))
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (parsedJson != null) {
+                            val (amtRegex, memoRegex, txRegex) = parsedJson
+                            val (amt, memo, tx) = BankNotificationParser.testRegexOnSample(fullContent, amtRegex, memoRegex, txRegex)
+                            if (amt != null) {
+                                txtResult.text = "✅ Khớp trên tin này:\n• Số tiền: $amt\n• Lời nhắn: ${memo ?: "(không có)"}\n• Mã GD: ${tx ?: "(không có)"}"
+                                txtResult.setTextColor(Color.parseColor("#10B981"))
+                            } else {
+                                txtResult.text = "❌ Chưa khớp số tiền trên tin này với regex hiện tại!"
+                                txtResult.setTextColor(Color.parseColor("#EF4444"))
+                            }
+                        }
+                    }
+
+                    layoutHistoryContainer.addView(rowView)
+                }
+            }
+        }
+        refreshHistoryList()
+
+        // 3. Action Buttons
+        btnCopyAllHistory.setOnClickListener {
+            val rawNotifs = dbHelper.getRawNotifications(app.packageName, 30)
+            if (rawNotifs.isEmpty()) {
+                Toast.makeText(this, "Chưa có thông báo nào được lưu từ app này!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val sb = StringBuilder()
+            sb.append("Lịch sử thông báo từ ${app.displayName} (${app.packageName}):\n\n")
+            for ((idx, notif) in rawNotifs.withIndex()) {
+                sb.append("[${idx + 1}] ${dateFormat.format(Date(notif.postTime))}\n")
+                sb.append("Tiêu đề: ${notif.title}\n")
+                sb.append("Nội dung: ${notif.text} ${notif.bigText}\n")
+                sb.append("----------------------------------------\n")
+            }
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("All Notification History", sb.toString()))
+            Toast.makeText(this, "Đã sao chép ${rawNotifs.size} thông báo!", Toast.LENGTH_SHORT).show()
+        }
+
+        btnCopyPromptAi.setOnClickListener {
+            val rawNotifs = dbHelper.getRawNotifications(app.packageName, 10)
+            val historySection = if (rawNotifs.isNotEmpty()) {
+                rawNotifs.mapIndexed { idx, n ->
+                    "Mẫu ${idx + 1}:\nTiêu đề: ${n.title}\nNội dung: ${n.text} ${n.bigText}"
+                }.joinToString("\n\n")
+            } else {
+                "Ví dụ mẫu:\nTiêu đề: Biến động số dư\nNội dung: TK 123456789 +500,000VND vao 10:15 28/11. ND: NGUYEN VAN A chuyen tien. GD 987654"
+            }
+
+            val prompt = """
+Tôi cần cấu hình regex trích xuất biến động số dư cho ngân hàng: ${app.displayName} (gói: ${app.packageName}).
+Dưới đây là các thông báo thực tế nhận được:
+
+$historySection
+
+Hãy phân tích các thông báo trên và xuất ra DUY NHẤT một khối mã JSON (không kèm văn bản giải thích thừa) theo đúng định dạng sau:
+```json
+{
+  "amountRegex": "<regex tìm số tiền biến động>",
+  "memoRegex": "<regex tìm lời nhắn/nội dung chuyển khoản>",
+  "txIdRegex": "<regex tìm mã giao dịch nếu có>"
+}
+```
+Yêu cầu:
+- amountRegex phải bắt được nhóm số tiền (VD: +50,000VND hoặc +100.000d).
+- memoRegex phải bắt được lời nhắn của người chuyển.
+- Chỉ xuất JSON.
+            """.trimIndent()
+
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("AI Regex Prompt", prompt))
+            Toast.makeText(this, "🤖 Đã copy Prompt AI! Dán ngay vào Gemini/Claude để lấy JSON", Toast.LENGTH_LONG).show()
+        }
+
+        btnGenerateSample.setOnClickListener {
+            val sampleTitle = "Biến động số dư"
+            val sampleBody = "TK 123456789 +250,000VND vao 12:30. ND: Khach chuyen tien mua hang. GD 883921"
+            dbHelper.insertRawNotification(
+                packageName = app.packageName,
+                bankLabel = app.bankLabel,
+                title = sampleTitle,
+                text = sampleBody,
+                bigText = sampleBody,
+                postTime = System.currentTimeMillis()
+            )
+            refreshHistoryList()
+            txtResult.text = "⚡ Đã tạo 1 tin mẫu thử nghiệm! Bấm 'Thử Nghiệm Ngay' để kiểm tra."
+            txtResult.setTextColor(Color.parseColor("#F59E0B"))
+            Toast.makeText(this, "Đã thêm 1 thông báo mẫu!", Toast.LENGTH_SHORT).show()
+        }
+
+        // 4. JSON Editor
+        val currentRegex = dbHelper.getCustomRegex(app.packageName)
+        val initialAmount = currentRegex?.amountRegex?.ifBlank { null } ?: BankNotificationParser.DEFAULT_AMOUNT_REGEX
+        val initialMemo = currentRegex?.memoRegex?.ifBlank { null } ?: BankNotificationParser.DEFAULT_MEMO_REGEX
+        val initialTxId = currentRegex?.txIdRegex?.ifBlank { null } ?: BankNotificationParser.DEFAULT_TXID_REGEX
+        edtJson.setText(formatConfigJson(initialAmount, initialMemo, initialTxId))
 
         fun parseJsonFromEditor(): Triple<String, String, String>? {
             val raw = edtJson.text.toString().trim()
@@ -1788,7 +2076,7 @@ class MainActivity : Activity() {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
             if (clipText.isNullOrBlank()) {
-                Toast.makeText(this, "Bộ nhớ tạm (Clipboard) đang trống!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Bộ nhớ tạm đang trống!", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             try {
@@ -1799,7 +2087,7 @@ class MainActivity : Activity() {
                 val tx = obj.optString("txIdRegex", "").trim()
 
                 if (amt.isBlank() && memo.isBlank() && tx.isBlank()) {
-                    Toast.makeText(this, "JSON không chứa amountRegex, memoRegex hoặc txIdRegex!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "JSON không chứa amountRegex hoặc memoRegex!", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
 
@@ -1808,69 +2096,38 @@ class MainActivity : Activity() {
                     memo.ifBlank { BankNotificationParser.DEFAULT_MEMO_REGEX },
                     tx.ifBlank { BankNotificationParser.DEFAULT_TXID_REGEX }
                 ))
-                txtResult.text = "✅ Đã nhận diện JSON hợp lệ từ Clipboard!"
-                txtResult.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                txtResult.text = "✅ Đã dán JSON thành công từ Clipboard!"
+                txtResult.setTextColor(Color.parseColor("#10B981"))
                 Toast.makeText(this, "Đã dán JSON thành công!", Toast.LENGTH_SHORT).show()
-
-                // Auto test if sample text is present
-                val sample = edtSample.text.toString().trim()
-                if (sample.isNotBlank()) {
-                    val (testAmt, testMemo, testTx) = BankNotificationParser.testRegexOnSample(sample, amt, memo, tx)
-                    if (testAmt != null) {
-                        txtResult.text = "✅ Khớp thành công trên mẫu:\n• Số tiền: $testAmt\n• Lời nhắn: ${testMemo ?: "(không có)"}\n• Mã GD: ${testTx ?: "(không có)"}"
-                    }
-                }
             } catch (e: Exception) {
                 Toast.makeText(this, "Không thể đọc JSON: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
 
-        btnCopySample.setOnClickListener {
-            val sampleJson = formatConfigJson(
-                BankNotificationParser.DEFAULT_AMOUNT_REGEX,
-                BankNotificationParser.DEFAULT_MEMO_REGEX,
-                BankNotificationParser.DEFAULT_TXID_REGEX
-            )
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Sample Regex JSON", sampleJson))
-            Toast.makeText(this, "Đã sao chép mẫu JSON vào bộ nhớ tạm!", Toast.LENGTH_SHORT).show()
-        }
-
-        btnRunTest.setOnClickListener {
-            val sample = edtSample.text.toString().trim()
-            if (sample.isBlank()) {
-                txtResult.text = "⚠️ Vui lòng dán nội dung thông báo vào ô thử nghiệm!"
-                txtResult.setTextColor(android.graphics.Color.parseColor("#F59E0B"))
-                return@setOnClickListener
-            }
+        btnTest.setOnClickListener {
             val parsed = parseJsonFromEditor()
             if (parsed == null) {
                 txtResult.text = "❌ Lỗi cú pháp JSON! Vui lòng kiểm tra lại cấu trúc JSON."
-                txtResult.setTextColor(android.graphics.Color.parseColor("#EF4444"))
+                txtResult.setTextColor(Color.parseColor("#EF4444"))
                 return@setOnClickListener
             }
             val (amtRegex, memoRegex, txRegex) = parsed
-            val (amt, memo, tx) = BankNotificationParser.testRegexOnSample(sample, amtRegex, memoRegex, txRegex)
+            val latestNotifs = dbHelper.getRawNotifications(app.packageName, 1)
+            val sampleText = if (latestNotifs.isNotEmpty()) {
+                val r = latestNotifs.first()
+                "${r.title}\n${r.text} ${r.bigText}".trim()
+            } else {
+                "TK 123456789 +500,000VND vao 14:30. ND: NGUYEN VAN A chuyen tien. GD 883921"
+            }
+
+            val (amt, memo, tx) = BankNotificationParser.testRegexOnSample(sampleText, amtRegex, memoRegex, txRegex)
             if (amt != null) {
-                txtResult.text = "✅ Khớp thành công:\n• Số tiền: $amt\n• Lời nhắn: ${memo ?: "(không tìm thấy)"}\n• Mã GD: ${tx ?: "(không tìm thấy)"}"
-                txtResult.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                txtResult.text = "✅ Khớp thành công trên thông báo gần nhất:\n• Số tiền: $amt\n• Lời nhắn: ${memo ?: "(không tìm thấy)"}\n• Mã GD: ${tx ?: "(không tìm thấy)"}"
+                txtResult.setTextColor(Color.parseColor("#10B981"))
             } else {
                 txtResult.text = "❌ Không tìm thấy số tiền phù hợp với regex trong JSON!"
-                txtResult.setTextColor(android.graphics.Color.parseColor("#EF4444"))
+                txtResult.setTextColor(Color.parseColor("#EF4444"))
             }
-        }
-
-        btnReset.setOnClickListener {
-            dbHelper.deleteCustomRegex(app.packageName)
-            edtJson.setText(formatConfigJson(
-                BankNotificationParser.DEFAULT_AMOUNT_REGEX,
-                BankNotificationParser.DEFAULT_MEMO_REGEX,
-                BankNotificationParser.DEFAULT_TXID_REGEX
-            ))
-            txtResult.text = "Đã khôi phục JSON mặc định."
-            txtResult.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-            renderBankAppList()
-            Toast.makeText(this, "Đã khôi phục về regex mặc định", Toast.LENGTH_SHORT).show()
         }
 
         btnSave.setOnClickListener {
@@ -1883,7 +2140,7 @@ class MainActivity : Activity() {
 
             val testAmt = runCatching { amt.toRegex() }
             if (testAmt.isFailure) {
-                Toast.makeText(this, "Lỗi cú pháp Regex số tiền: ${testAmt.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Lỗi regex số tiền: ${testAmt.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
 
@@ -1895,132 +2152,35 @@ class MainActivity : Activity() {
                     txIdRegex = tx
                 )
             )
+            updateRegexStatusLabel()
             renderBankAppList()
-            Toast.makeText(this, "Đã lưu cấu hình JSON cho ${app.bankLabel}!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã lưu cấu hình trích xuất cho ${app.displayName}!", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
 
-        btnClose.setOnClickListener { dialog.dismiss() }
+        btnReset.setOnClickListener {
+            dbHelper.deleteCustomRegex(app.packageName)
+            edtJson.setText(formatConfigJson(
+                BankNotificationParser.DEFAULT_AMOUNT_REGEX,
+                BankNotificationParser.DEFAULT_MEMO_REGEX,
+                BankNotificationParser.DEFAULT_TXID_REGEX
+            ))
+            updateRegexStatusLabel()
+            txtResult.text = "Đã khôi phục regex mặc định của hệ thống."
+            txtResult.setTextColor(Color.parseColor("#94A3B8"))
+            renderBankAppList()
+            Toast.makeText(this, "Đã khôi phục regex mặc định", Toast.LENGTH_SHORT).show()
+        }
+
         dialog.show()
     }
 
+    private fun showCustomRegexDialog(app: BankAppItem) {
+        showBankAppDetailDialog(app)
+    }
+
     private fun showAppNotificationHistoryDialog(app: BankAppItem) {
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_app_notification_history, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        val txtTitle = dialogView.findViewById<TextView>(R.id.txtHistoryDialogTitle)
-        val txtSubtitle = dialogView.findViewById<TextView>(R.id.txtHistoryDialogSubtitle)
-        val btnClose = dialogView.findViewById<Button>(R.id.btnHistoryClose)
-        val btnCopyGeminiPrompt = dialogView.findViewById<Button>(R.id.btnCopyGeminiPrompt)
-        val btnOpenGeminiWeb = dialogView.findViewById<Button>(R.id.btnOpenGeminiWeb)
-        val layoutContainer = dialogView.findViewById<LinearLayout>(R.id.layoutHistoryListContainer)
-        val layoutEmpty = dialogView.findViewById<LinearLayout>(R.id.layoutHistoryEmpty)
-        val btnGenerateSample = dialogView.findViewById<Button>(R.id.btnGenerateSampleNotif)
-
-        txtTitle.text = "📜 Lịch Sử: ${app.bankLabel}"
-        txtSubtitle.text = "Gói: ${app.packageName} • Lưu trữ thông báo biến động số dư"
-
-        fun populateList() {
-            layoutContainer.removeAllViews()
-            val records = dbHelper.getRawNotifications(app.packageName, 30)
-
-            if (records.isEmpty()) {
-                layoutEmpty.visibility = View.VISIBLE
-                layoutContainer.addView(layoutEmpty)
-            } else {
-                layoutEmpty.visibility = View.GONE
-                val inflater = LayoutInflater.from(this)
-                val sdf = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault())
-
-                for (rec in records) {
-                    val item = inflater.inflate(R.layout.item_raw_notification_history, layoutContainer, false)
-                    val tvTime = item.findViewById<TextView>(R.id.txtRawNotifTime)
-                    val tvTitle = item.findViewById<TextView>(R.id.txtRawNotifTitle)
-                    val tvBody = item.findViewById<TextView>(R.id.txtRawNotifBody)
-                    val btnCopy = item.findViewById<Button>(R.id.btnCopySingleNotif)
-
-                    tvTime.text = sdf.format(Date(rec.postTime))
-                    tvTitle.text = rec.title.ifBlank { "Thông báo ngân hàng" }
-                    val content = "${rec.text} ${rec.bigText}".trim()
-                    tvBody.text = content
-
-                    btnCopy.setOnClickListener {
-                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Raw Notification", content)
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(this, "Đã sao chép nội dung thông báo!", Toast.LENGTH_SHORT).show()
-                    }
-
-                    layoutContainer.addView(item)
-                }
-            }
-        }
-
-        populateList()
-
-        btnGenerateSample.setOnClickListener {
-            val sdf = SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.getDefault())
-            val nowStr = sdf.format(Date())
-            dbHelper.insertRawNotification(
-                packageName = app.packageName,
-                bankLabel = app.bankLabel,
-                title = "Biến động số dư",
-                text = "TK 1012345678 +500,000VND vao $nowStr. So du: 15,200,000VND. ND: NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO. Ma GD: ${app.shortCode}${System.currentTimeMillis().toString().takeLast(6)}",
-                bigText = ""
-            )
-            populateList()
-            Toast.makeText(this, "Đã tạo thông báo mẫu thành công!", Toast.LENGTH_SHORT).show()
-        }
-
-        btnCopyGeminiPrompt.setOnClickListener {
-            val records = dbHelper.getRawNotifications(app.packageName, 1)
-            val sampleContent = records.firstOrNull()?.let { "${it.title}\n${it.text} ${it.bigText}".trim() }
-                ?: "Biến động số dư: TK 1012345678 +500,000VND vao 14:30. So du: 15,200,000VND. ND: NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO. Ma GD: ${app.shortCode}998877"
-
-            val prompt = """
-            Tôi đang cấu hình ứng dụng BridgeNotiBank để tự động nhận thông báo biến động số dư từ ngân hàng: ${app.bankLabel} (${app.packageName}).
-
-            Dưới đây là nội dung thông báo thực tế nhận được:
-            --------------------------------------------------
-            $sampleContent
-            --------------------------------------------------
-
-            Hãy phân tích cấu trúc và viết biểu thức chính quy (Regex tương thích Kotlin/Java) để trích xuất 3 trường thông tin:
-            1. "amountRegex": Regex bóc tách số tiền giao dịch (nhóm capture 1 chứa số tiền, ví dụ: 500,000 hoặc 500000).
-            2. "memoRegex": Regex bóc tách nội dung giao dịch / lời nhắn chuyển tiền (nhóm capture 1 chứa nội dung).
-            3. "txIdRegex": Regex bóc tách mã giao dịch (nhóm capture 1 chứa mã giao dịch).
-
-            QUAN TRỌNG: Hãy trả về DUY NHẤT một khối mã JSON hợp lệ theo đúng cấu trúc sau (để tôi có thể sao chép và dán 1 chạm vào app):
-            ```json
-            {
-              "amountRegex": "...",
-              "memoRegex": "...",
-              "txIdRegex": "..."
-            }
-            ```
-            Không thêm văn bản giải thích dài dòng, chỉ trả về duy nhất khối JSON trên.
-            """.trimIndent()
-
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("Gemini Regex Prompt", prompt)
-            clipboard.setPrimaryClip(clip)
-            Toast.makeText(this, "📋 Đã sao chép Prompt JSON cho Gemini! Hãy dán vào AI chat.", Toast.LENGTH_LONG).show()
-        }
-
-        btnOpenGeminiWeb.setOnClickListener {
-            runCatching {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com"))
-                startActivity(intent)
-            }.onFailure {
-                Toast.makeText(this, "Không thể mở trình duyệt: ${it.message}", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        btnClose.setOnClickListener { dialog.dismiss() }
-        dialog.show()
+        showBankAppDetailDialog(app)
     }
 
     private fun updateBankAppsCount(count: Int) {

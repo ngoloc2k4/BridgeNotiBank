@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cardBankAppItemRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="8dp"
     android:background="@drawable/bg_card_surface"
+    android:clickable="true"
+    android:focusable="true"
     android:orientation="vertical"
     android:padding="12dp">
 
-    <!-- Top Row: Icon + Name/Package + Switch -->
+    <!-- Main Row: Icon + Info + Switch + Arrow -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -16,20 +19,20 @@
 
         <!-- App Icon Container (Real App Icon with fallback monogram) -->
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp">
+            android:layout_width="44dp"
+            android:layout_height="44dp">
 
             <ImageView
                 android:id="@+id/imgBankAppIcon"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:contentDescription="Bank Icon"
                 android:scaleType="fitCenter" />
 
             <TextView
                 android:id="@+id/txtBankAppBadge"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="@drawable/bg_bank_avatar"
                 android:gravity="center"
                 android:textColor="#38BDF8"
@@ -38,11 +41,12 @@
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- App Name & Package -->
+        <!-- App Name & Package & Badges -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -60,68 +64,85 @@
                 android:id="@+id/txtBankAppPackage"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:text="com.VCB"
                 android:textColor="#94A3B8"
                 android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/txtBankAppRegexStatus"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:background="@drawable/bg_badge_neutral"
-                android:paddingHorizontal="5dp"
-                android:paddingVertical="1dp"
-                android:text="Regex: Mặc định"
-                android:textColor="#38BDF8"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/txtBankAppRegexStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_badge_neutral"
+                    android:paddingHorizontal="5dp"
+                    android:paddingVertical="1dp"
+                    android:text="Regex: Mặc định"
+                    android:textColor="#38BDF8"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtBankAppHistoryBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_badge_neutral"
+                    android:paddingHorizontal="5dp"
+                    android:paddingVertical="1dp"
+                    android:text="📜 0 thông báo"
+                    android:textColor="#10B981"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Toggle Switch -->
-        <Switch
-            android:id="@+id/swBankAppToggle"
+        <!-- Right Side: Switch + Detail Arrow -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:checked="true" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Switch
+                android:id="@+id/swBankAppToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true" />
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="4dp"
+                android:contentDescription="Detail"
+                android:src="@drawable/ic_chevron_right"
+                android:tint="#64748B" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Bottom Action Row: Config Regex & View History -->
-    <LinearLayout
+    <!-- Tap hint bar -->
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:orientation="horizontal">
+        android:layout_marginTop="6dp"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="end"
+        android:text="Chạm để xem lịch sử thông báo &amp; cấu hình ❯"
+        android:textColor="#64748B"
+        android:textSize="10sp" />
 
-        <Button
-            android:id="@+id/btnBankAppConfigRegex"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_secondary"
-            android:minHeight="0dp"
-            android:paddingHorizontal="6dp"
-            android:text="⚙️ Cấu Hình Regex"
-            android:textAllCaps="false"
-            android:textColor="#E2E8F0"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/btnBankAppHistoryAndAI"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="4dp"
-            android:layout_weight="1.2"
-            android:background="@drawable/bg_btn_secondary"
-            android:minHeight="0dp"
-            android:paddingHorizontal="6dp"
-            android:text="📋 Lịch Sử &amp; Prompt AI"
-            android:textAllCaps="false"
-            android:textColor="#10B981"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+    <!-- Kept for backward compatibility with existing tests/references -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone">
+        <Button android:id="@+id/btnBankAppConfigRegex" android:layout_width="0dp" android:layout_height="0dp" />
+        <Button android:id="@+id/btnBankAppHistoryAndAI" android:layout_width="0dp" android:layout_height="0dp" />
     </LinearLayout>
 </LinearLayout>

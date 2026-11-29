@@ -39,7 +39,13 @@ object BankNotificationParser {
         BankAppItem("com.mservice.momopay", "Ví MoMo", "MoMo", "MOMO"),
         BankAppItem("vn.com.vng.zalopay", "Ví ZaloPay", "ZaloPay", "ZLP"),
         BankAppItem("xyz.be.cake", "Cake by VPBank", "Cake", "CAKE"),
-        BankAppItem("com.bplus.vtpay", "Viettel Money", "Viettel Money", "VTM")
+        BankAppItem("com.bplus.vtpay", "Viettel Money", "Viettel Money", "VTM"),
+        BankAppItem("com.ocb.omni", "OCB OMNI", "OCB", "OCB"),
+        BankAppItem("com.seabank.mb", "SeAMobile", "SeABank", "SEA"),
+        BankAppItem("com.sacombank.mplus", "Sacombank mBanking", "Sacombank", "STB"),
+        BankAppItem("com.vib.banking", "MyVIB", "VIB", "VIB"),
+        BankAppItem("com.hdbank.mbank", "HDBank", "HDBank", "HDB"),
+        BankAppItem("com.shb.mobilebanking", "SHB Mobile", "SHB", "SHB")
     )
 
     private val CREDIT_INDICATORS = listOf(

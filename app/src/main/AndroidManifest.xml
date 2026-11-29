@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -8,12 +9,37 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Required for Android 11+ (API 30+) to discover and bind system TextToSpeech engines -->
+    <!-- Required for Android 11+ (API 30+) to discover and bind system services and installed banking apps -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+        </intent>
+        <package android:name="com.VCB" />
+        <package android:name="com.vcb" />
+        <package android:name="com.mbmobile" />
+        <package android:name="vn.com.techcombank.bb.app" />
+        <package android:name="com.vpb.neo" />
+        <package android:name="mobile.acb.com.vn" />
+        <package android:name="com.vnpay.bidv" />
+        <package android:name="com.vnpay.agribank" />
+        <package android:name="com.tpb.mb.gprsandroid" />
+        <package android:name="com.vietinbank.ipay" />
+        <package android:name="com.mservice.momopay" />
+        <package android:name="vn.com.vng.zalopay" />
+        <package android:name="xyz.be.cake" />
+        <package android:name="com.bplus.vtpay" />
+        <package android:name="com.ocb.omni" />
+        <package android:name="com.seabank.mb" />
+        <package android:name="com.sacombank.mplus" />
+        <package android:name="com.vib.banking" />
+        <package android:name="com.hdbank.mbank" />
+        <package android:name="com.shb.mobilebanking" />
+        <package android:name="vn.shb.mbanking" />
     </queries>
 
     <application

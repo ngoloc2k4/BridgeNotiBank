@@ -127,9 +127,18 @@ class BridgeDatabaseHelper(context: Context) :
                 put("added_at", nowMs)
             }
             writableDatabase.insertWithOnConflict("allowed_packages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            setPackageUserDisabled(packageName, false)
         } else {
             writableDatabase.delete("allowed_packages", "package_name = ?", arrayOf(packageName.trim()))
+            setPackageUserDisabled(packageName, true)
         }
+    }
+
+    fun isPackageUserDisabled(packageName: String): Boolean =
+        getSetting("disabled_pkg_${packageName.trim().lowercase()}", "false") == "true"
+
+    fun setPackageUserDisabled(packageName: String, disabled: Boolean) {
+        putSetting("disabled_pkg_${packageName.trim().lowercase()}", disabled.toString())
     }
 
     @Synchronized
