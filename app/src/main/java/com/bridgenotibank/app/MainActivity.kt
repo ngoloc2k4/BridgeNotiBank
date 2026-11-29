@@ -151,13 +151,22 @@ class MainActivity : Activity() {
     private lateinit var btnSelectEndTime: Button
     private lateinit var txtQuietHoursSummary: TextView
     private lateinit var btnSaveQuietHours: Button
+    private lateinit var txtSelectedDayTitle: TextView
+    private lateinit var swSelectedDayEnabled: Switch
+    private lateinit var txtOvernightBadge: TextView
+    private lateinit var btnCopyTimeToAllDays: Button
 
-    private val selectedWeekdays = mutableSetOf(
-        Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
-        Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY
+    data class DayQuietSchedule(
+        val dayOfWeek: Int,
+        val dayName: String,
+        val dayShort: String,
+        var startMinute: Int,
+        var endMinute: Int,
+        var enabled: Boolean
     )
-    private var quietStartMinute = 22 * 60
-    private var quietEndMinute = 7 * 60
+
+    private val perDayQuietSchedules = mutableMapOf<Int, DayQuietSchedule>()
+    private var currentQuietEditingDay: Int = Calendar.MONDAY
 
     // Legacy tab buttons kept for compatibility
     private lateinit var tabPos: Button
@@ -534,6 +543,10 @@ class MainActivity : Activity() {
         btnSelectEndTime = findViewById(R.id.btnSelectEndTime)
         txtQuietHoursSummary = findViewById(R.id.txtQuietHoursSummary)
         btnSaveQuietHours = findViewById(R.id.btnSaveQuietHours)
+        txtSelectedDayTitle = findViewById(R.id.txtSelectedDayTitle)
+        swSelectedDayEnabled = findViewById(R.id.swSelectedDayEnabled)
+        txtOvernightBadge = findViewById(R.id.txtOvernightBadge)
+        btnCopyTimeToAllDays = findViewById(R.id.btnCopyTimeToAllDays)
         btnPickInstalledApp = findViewById(R.id.btnPickInstalledApp)
         btnAddCustomPackage = findViewById(R.id.btnAddCustomPackage)
         txtSenderOutboxCount = findViewById(R.id.txtSenderOutboxCount)
@@ -1133,6 +1146,19 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Vui lòng cấp quyền Hiển thị trên các ứng dụng khác", Toast.LENGTH_LONG).show()
     }
 
+    private fun getNextDayName(dayOfWeek: Int): String {
+        return when (dayOfWeek) {
+            Calendar.MONDAY -> "Thứ Ba"
+            Calendar.TUESDAY -> "Thứ Tư"
+            Calendar.WEDNESDAY -> "Thứ Năm"
+            Calendar.THURSDAY -> "Thứ Sáu"
+            Calendar.FRIDAY -> "Thứ Bảy"
+            Calendar.SATURDAY -> "Chủ Nhật"
+            Calendar.SUNDAY -> "Thứ Hai"
+            else -> "Hôm sau"
+        }
+    }
+
     private fun setupQuietHoursScheduler() {
         val daysMap = listOf(
             chipDayMon to Calendar.MONDAY,
@@ -1146,41 +1172,52 @@ class MainActivity : Activity() {
 
         for ((chip, day) in daysMap) {
             chip.setOnClickListener {
-                if (selectedWeekdays.contains(day)) {
-                    if (selectedWeekdays.size > 1) {
-                        selectedWeekdays.remove(day)
-                        chip.setBackgroundResource(R.drawable.bg_weekday_chip_inactive)
-                        chip.setTextColor(getColor(R.color.color_text_secondary))
-                    } else {
-                        Toast.makeText(this, "Cần chọn ít nhất 1 ngày trong tuần", Toast.LENGTH_SHORT).show()
-                    }
-                } else {
-                    selectedWeekdays.add(day)
-                    chip.setBackgroundResource(R.drawable.bg_weekday_chip_active)
-                    chip.setTextColor(getColor(R.color.color_white))
-                }
-                updateQuietHoursSummaryText()
+                currentQuietEditingDay = day
+                updateQuietHoursActiveDayUI()
             }
         }
 
+        swQuietHoursSetting.setOnCheckedChangeListener { _, _ ->
+            updateQuietHoursSummaryText()
+        }
+
+        swSelectedDayEnabled.setOnCheckedChangeListener { _, isChecked ->
+            perDayQuietSchedules[currentQuietEditingDay]?.enabled = isChecked
+            updateQuietHoursActiveDayUI()
+            updateQuietHoursSummaryText()
+        }
+
         btnSelectStartTime.setOnClickListener {
-            val h = quietStartMinute / 60
-            val m = quietStartMinute % 60
+            val sched = perDayQuietSchedules[currentQuietEditingDay] ?: return@setOnClickListener
+            val h = sched.startMinute / 60
+            val m = sched.startMinute % 60
             TimePickerDialog(this, { _, hourOfDay, minute ->
-                quietStartMinute = hourOfDay * 60 + minute
-                btnSelectStartTime.text = String.format(Locale.getDefault(), "🕒 Bắt đầu: %02d:%02d", hourOfDay, minute)
+                sched.startMinute = hourOfDay * 60 + minute
+                updateQuietHoursActiveDayUI()
                 updateQuietHoursSummaryText()
             }, h, m, true).show()
         }
 
         btnSelectEndTime.setOnClickListener {
-            val h = quietEndMinute / 60
-            val m = quietEndMinute % 60
+            val sched = perDayQuietSchedules[currentQuietEditingDay] ?: return@setOnClickListener
+            val h = sched.endMinute / 60
+            val m = sched.endMinute % 60
             TimePickerDialog(this, { _, hourOfDay, minute ->
-                quietEndMinute = hourOfDay * 60 + minute
-                btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d", hourOfDay, minute)
+                sched.endMinute = hourOfDay * 60 + minute
+                updateQuietHoursActiveDayUI()
                 updateQuietHoursSummaryText()
             }, h, m, true).show()
+        }
+
+        btnCopyTimeToAllDays.setOnClickListener {
+            val currentSched = perDayQuietSchedules[currentQuietEditingDay] ?: return@setOnClickListener
+            for ((_, s) in perDayQuietSchedules) {
+                s.startMinute = currentSched.startMinute
+                s.endMinute = currentSched.endMinute
+            }
+            updateQuietHoursActiveDayUI()
+            updateQuietHoursSummaryText()
+            Toast.makeText(this, "Đã sao chép khung giờ (${String.format(Locale.getDefault(), "%02d:%02d - %02d:%02d", currentSched.startMinute / 60, currentSched.startMinute % 60, currentSched.endMinute / 60, currentSched.endMinute % 60)}) cho tất cả các ngày!", Toast.LENGTH_SHORT).show()
         }
 
         btnSaveQuietHours.setOnClickListener {
@@ -1190,40 +1227,28 @@ class MainActivity : Activity() {
         loadQuietHoursFromDb()
     }
 
-    private fun updateQuietHoursSummaryText() {
-        val startStr = String.format(Locale.getDefault(), "%02d:%02d", quietStartMinute / 60, quietStartMinute % 60)
-        val endStr = String.format(Locale.getDefault(), "%02d:%02d", quietEndMinute / 60, quietEndMinute % 60)
-        val dayNames = mutableListOf<String>()
-        if (selectedWeekdays.contains(Calendar.MONDAY)) dayNames.add("T2")
-        if (selectedWeekdays.contains(Calendar.TUESDAY)) dayNames.add("T3")
-        if (selectedWeekdays.contains(Calendar.WEDNESDAY)) dayNames.add("T4")
-        if (selectedWeekdays.contains(Calendar.THURSDAY)) dayNames.add("T5")
-        if (selectedWeekdays.contains(Calendar.FRIDAY)) dayNames.add("T6")
-        if (selectedWeekdays.contains(Calendar.SATURDAY)) dayNames.add("T7")
-        if (selectedWeekdays.contains(Calendar.SUNDAY)) dayNames.add("CN")
+    private fun updateQuietHoursActiveDayUI() {
+        val sched = perDayQuietSchedules[currentQuietEditingDay] ?: return
 
-        val daysStr = if (dayNames.size == 7) "Tất cả các ngày" else dayNames.joinToString(", ")
-        val statusStr = if (swQuietHoursSetting.isChecked) "Đang áp dụng" else "Đang tắt"
-        txtQuietHoursSummary.text = "📋 $statusStr: $daysStr từ $startStr đến $endStr"
-    }
+        txtSelectedDayTitle.text = "🗓️ Cấu Hình ${sched.dayName} (${sched.dayShort})"
+        swSelectedDayEnabled.isChecked = sched.enabled
 
-    private fun loadQuietHoursFromDb() {
-        val intervals = quietHoursScheduler.getIntervals(currentMode)
-        if (intervals.isNotEmpty()) {
-            selectedWeekdays.clear()
-            val first = intervals.first()
-            quietStartMinute = first.startMinute
-            quietEndMinute = first.endMinute
-            swQuietHoursSetting.isChecked = intervals.any { it.enabled }
-            for (iv in intervals) {
-                if (iv.enabled) selectedWeekdays.add(iv.dayOfWeek)
-            }
+        val startH = sched.startMinute / 60
+        val startM = sched.startMinute % 60
+        val endH = sched.endMinute / 60
+        val endM = sched.endMinute % 60
+
+        btnSelectStartTime.text = String.format(Locale.getDefault(), "🕒 Bắt đầu: %02d:%02d", startH, startM)
+
+        val isOvernight = sched.startMinute > sched.endMinute
+        if (isOvernight) {
+            val nextDay = getNextDayName(sched.dayOfWeek)
+            btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d (hôm sau)", endH, endM)
+            txtOvernightBadge.visibility = View.VISIBLE
+            txtOvernightBadge.text = String.format(Locale.getDefault(), "🌙 Kéo dài qua đêm: từ %02d:%02d đến %02d:%02d hôm sau (%s)", startH, startM, endH, endM, nextDay)
         } else {
-            selectedWeekdays.clear()
-            selectedWeekdays.addAll(listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY))
-            quietStartMinute = 22 * 60
-            quietEndMinute = 7 * 60
-            swQuietHoursSetting.isChecked = true
+            btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d", endH, endM)
+            txtOvernightBadge.visibility = View.GONE
         }
 
         val daysMap = listOf(
@@ -1235,46 +1260,109 @@ class MainActivity : Activity() {
             chipDaySat to Calendar.SATURDAY,
             chipDaySun to Calendar.SUNDAY
         )
+
         for ((chip, day) in daysMap) {
-            if (selectedWeekdays.contains(day)) {
+            val s = perDayQuietSchedules[day]
+            val isEditing = (day == currentQuietEditingDay)
+            val isEnabled = s?.enabled == true
+
+            if (isEditing) {
+                chip.setBackgroundResource(R.drawable.bg_shimmer_btn)
+                chip.setTextColor(Color.WHITE)
+            } else if (isEnabled) {
                 chip.setBackgroundResource(R.drawable.bg_weekday_chip_active)
-                chip.setTextColor(getColor(R.color.color_white))
+                chip.setTextColor(Color.WHITE)
             } else {
                 chip.setBackgroundResource(R.drawable.bg_weekday_chip_inactive)
                 chip.setTextColor(getColor(R.color.color_text_secondary))
             }
         }
-        btnSelectStartTime.text = String.format(Locale.getDefault(), "🕒 Bắt đầu: %02d:%02d", quietStartMinute / 60, quietStartMinute % 60)
-        btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d", quietEndMinute / 60, quietEndMinute % 60)
+    }
+
+    private fun updateQuietHoursSummaryText() {
+        val isMasterOn = swQuietHoursSetting.isChecked
+        val sb = StringBuilder()
+        if (isMasterOn) {
+            sb.append("📋 Lịch im lặng đang bật theo từng ngày:\n")
+        } else {
+            sb.append("📋 [Đang tắt toàn bộ] Lịch cấu hình từng ngày:\n")
+        }
+
+        val orderedDays = listOf(
+            Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
+            Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY
+        )
+
+        for (day in orderedDays) {
+            val s = perDayQuietSchedules[day] ?: continue
+            val startStr = String.format(Locale.getDefault(), "%02d:%02d", s.startMinute / 60, s.startMinute % 60)
+            val endStr = String.format(Locale.getDefault(), "%02d:%02d", s.endMinute / 60, s.endMinute % 60)
+            val isOvernight = s.startMinute > s.endMinute
+            val nextDaySuffix = if (isOvernight) " (hôm sau)" else ""
+            val statusIcon = if (s.enabled) "🟢" else "⚪ (Tắt)"
+            sb.append("• ${s.dayShort}: $startStr ➔ $endStr$nextDaySuffix $statusIcon\n")
+        }
+
+        txtQuietHoursSummary.text = sb.toString().trimEnd()
+    }
+
+    private fun loadQuietHoursFromDb() {
+        perDayQuietSchedules.clear()
+        perDayQuietSchedules[Calendar.MONDAY] = DayQuietSchedule(Calendar.MONDAY, "Thứ Hai", "T2", 23 * 60, 16 * 60, true)
+        perDayQuietSchedules[Calendar.TUESDAY] = DayQuietSchedule(Calendar.TUESDAY, "Thứ Ba", "T3", 22 * 60, 7 * 60, true)
+        perDayQuietSchedules[Calendar.WEDNESDAY] = DayQuietSchedule(Calendar.WEDNESDAY, "Thứ Tư", "T4", 22 * 60, 7 * 60, true)
+        perDayQuietSchedules[Calendar.THURSDAY] = DayQuietSchedule(Calendar.THURSDAY, "Thứ Năm", "T5", 22 * 60, 7 * 60, true)
+        perDayQuietSchedules[Calendar.FRIDAY] = DayQuietSchedule(Calendar.FRIDAY, "Thứ Sáu", "T6", 22 * 60, 7 * 60, true)
+        perDayQuietSchedules[Calendar.SATURDAY] = DayQuietSchedule(Calendar.SATURDAY, "Thứ Bảy", "T7", 23 * 60, 11 * 60, true)
+        perDayQuietSchedules[Calendar.SUNDAY] = DayQuietSchedule(Calendar.SUNDAY, "Chủ Nhật", "CN", 22 * 60, 7 * 60, true)
+
+        val intervals = quietHoursScheduler.getIntervals(currentMode)
+        if (intervals.isNotEmpty()) {
+            swQuietHoursSetting.isChecked = intervals.any { it.enabled }
+            for (iv in intervals) {
+                perDayQuietSchedules[iv.dayOfWeek]?.let {
+                    it.startMinute = iv.startMinute
+                    it.endMinute = iv.endMinute
+                    it.enabled = iv.enabled
+                }
+            }
+        } else {
+            swQuietHoursSetting.isChecked = true
+        }
+
+        currentQuietEditingDay = Calendar.MONDAY
+        updateQuietHoursActiveDayUI()
         updateQuietHoursSummaryText()
     }
 
     private fun saveQuietHoursToDb() {
-        val isEnabled = swQuietHoursSetting.isChecked
+        val masterEnabled = swQuietHoursSetting.isChecked
         quietHoursScheduler.clearSchedule(currentMode)
         quietHoursScheduler.clearSchedule(AppMode.POS)
         quietHoursScheduler.clearSchedule(AppMode.RECEIVER)
 
-        for (day in selectedWeekdays) {
+        for ((_, sched) in perDayQuietSchedules) {
+            val dayEnabled = masterEnabled && sched.enabled
             quietHoursScheduler.addInterval(
                 QuietHoursInterval(
                     mode = currentMode,
-                    dayOfWeek = day,
-                    startMinute = quietStartMinute,
-                    endMinute = quietEndMinute,
-                    enabled = isEnabled
+                    dayOfWeek = sched.dayOfWeek,
+                    startMinute = sched.startMinute,
+                    endMinute = sched.endMinute,
+                    enabled = dayEnabled
                 )
             )
             quietHoursScheduler.addInterval(
                 QuietHoursInterval(
                     mode = AppMode.POS,
-                    dayOfWeek = day,
-                    startMinute = quietStartMinute,
-                    endMinute = quietEndMinute,
-                    enabled = isEnabled
+                    dayOfWeek = sched.dayOfWeek,
+                    startMinute = sched.startMinute,
+                    endMinute = sched.endMinute,
+                    enabled = dayEnabled
                 )
             )
         }
+        updateQuietHoursActiveDayUI()
         updateQuietHoursSummaryText()
         Toast.makeText(this, "Đã lưu lịch thời gian im lặng thành công!", Toast.LENGTH_SHORT).show()
     }

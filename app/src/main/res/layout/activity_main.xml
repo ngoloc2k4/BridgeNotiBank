@@ -2258,7 +2258,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Ngày áp dụng trong tuần:"
+                        android:text="Chọn ngày để tùy chỉnh khung giờ im lặng:"
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -2376,48 +2376,108 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- Time Interval Selectors -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="Khung giờ trong ngày (Bắt đầu - Kết thúc):"
-                        android:textColor="@color/color_text_secondary"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
+                    <!-- Active Day Editor Box -->
                     <LinearLayout
+                        android:id="@+id/cardActiveDayEditor"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card_surface"
+                        android:orientation="vertical"
+                        android:padding="12dp">
 
-                        <Button
-                            android:id="@+id/btnSelectStartTime"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_marginEnd="4dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_btn_secondary"
-                            android:minHeight="0dp"
-                            android:text="🕒 Bắt đầu: 22:00"
-                            android:textAllCaps="false"
-                            android:textColor="@color/color_text_primary"
-                            android:textSize="12sp"
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/txtSelectedDayTitle"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="sans-serif-bold"
+                                android:text="🗓️ Cấu Hình Thứ Hai (T2)"
+                                android:textColor="#38BDF8"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <Switch
+                                android:id="@+id/swSelectedDayEnabled"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Khung giờ im lặng (Bắt đầu - Kết thúc):"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="11sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnSelectStartTime"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_btn_secondary"
+                                android:minHeight="0dp"
+                                android:text="🕒 Bắt đầu: 23:00"
+                                android:textAllCaps="false"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <Button
+                                android:id="@+id/btnSelectEndTime"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_btn_secondary"
+                                android:minHeight="0dp"
+                                android:text="🕒 Kết thúc: 16:00"
+                                android:textAllCaps="false"
+                                android:textColor="@color/color_text_primary"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <!-- Overnight spillover hint badge -->
+                        <TextView
+                            android:id="@+id/txtOvernightBadge"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_badge_neutral"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="🌙 Kéo dài qua đêm đến 16:00 hôm sau (Thứ Ba)"
+                            android:textColor="#F59E0B"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
 
                         <Button
-                            android:id="@+id/btnSelectEndTime"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:layout_weight="1"
+                            android:id="@+id/btnCopyTimeToAllDays"
+                            android:layout_width="match_parent"
+                            android:layout_height="34dp"
+                            android:layout_marginTop="8dp"
                             android:background="@drawable/bg_btn_secondary"
                             android:minHeight="0dp"
-                            android:text="🕒 Kết thúc: 07:00"
+                            android:text="📋 Áp dụng giờ này cho tất cả các ngày"
                             android:textAllCaps="false"
-                            android:textColor="@color/color_text_primary"
-                            android:textSize="12sp"
+                            android:textColor="#38BDF8"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -2428,10 +2488,9 @@
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_badge_neutral"
                         android:padding="10dp"
-                        android:text="📋 Đang áp dụng: T2, T3, T4, T5, T6, T7, CN từ 22:00 đến 07:00"
-                        android:textColor="@color/color_brand_blue"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:text="📋 Tổng hợp lịch im lặng từng ngày..."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="11sp" />
 
                     <Button
                         android:id="@+id/btnSaveQuietHours"
@@ -2440,7 +2499,7 @@
                         android:layout_marginTop="12dp"
                         android:background="@drawable/bg_btn_primary"
                         android:minHeight="0dp"
-                        android:text="💾 Lưu Lịch Im Lặng"
+                        android:text="💾 Lưu Toàn Bộ Lịch Im Lặng"
                         android:textAllCaps="false"
                         android:textColor="@color/color_white"
                         android:textSize="13sp"

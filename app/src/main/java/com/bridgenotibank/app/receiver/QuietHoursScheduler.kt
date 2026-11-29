@@ -121,8 +121,9 @@ class QuietHoursScheduler(private val dbHelper: BridgeDatabaseHelper) {
                         return true
                     }
                 } else if (iv.startMinute > iv.endMinute) {
-                    // Overnight window configured on today (e.g. 22:00 to 06:00)
-                    if (currentMinute >= iv.startMinute || currentMinute < iv.endMinute) {
+                    // Overnight window configured on today (e.g. Monday 23:00 to Tuesday 16:00)
+                    // On the start day, quiet hours only apply from startMinute until midnight.
+                    if (currentMinute >= iv.startMinute) {
                         return true
                     }
                 }

@@ -132,4 +132,111 @@ class QuietHoursSchedulerTest {
         assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.FRIDAY, 9, 0), tz))
         assertFalse("POS schedule must be independent", scheduler.isQuietNow(AppMode.POS, makeTimestamp(Calendar.FRIDAY, 9, 0), tz))
     }
+
+    @Test
+    fun `user scenario - Monday 23h to 16h next day suppresses accurately`() {
+        // Monday 23:00 (1380m) to Tuesday 16:00 (960m)
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 23 * 60,
+                endMinute = 16 * 60,
+                enabled = true
+            )
+        )
+
+        // Monday before 23:00 MUST NOT be quiet
+        assertFalse("Monday 10:00 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 10, 0), tz))
+        assertFalse("Monday 22:59 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 22, 59), tz))
+
+        // Monday night from 23:00 onwards MUST be quiet
+        assertTrue("Monday 23:00 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 23, 0), tz))
+        assertTrue("Monday 23:45 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 23, 45), tz))
+
+        // Tuesday morning and afternoon until 16:00 MUST be quiet
+        assertTrue("Tuesday 01:00 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 1, 0), tz))
+        assertTrue("Tuesday 10:00 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 10, 0), tz))
+        assertTrue("Tuesday 15:59 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 15, 59), tz))
+
+        // Tuesday 16:00 onwards MUST NOT be quiet
+        assertFalse("Tuesday 16:00 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 16, 0), tz))
+        assertFalse("Tuesday 17:00 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 17, 0), tz))
+    }
+
+    @Test
+    fun `user scenario - Saturday 23h to 11h Sunday next day suppresses accurately`() {
+        // Saturday 23:00 (1380m) to Sunday 11:00 (660m)
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.SATURDAY,
+                startMinute = 23 * 60,
+                endMinute = 11 * 60,
+                enabled = true
+            )
+        )
+
+        assertFalse("Saturday 20:00 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SATURDAY, 20, 0), tz))
+        assertFalse("Saturday 22:59 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SATURDAY, 22, 59), tz))
+        assertTrue("Saturday 23:00 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SATURDAY, 23, 0), tz))
+
+        // Sunday morning
+        assertTrue("Sunday 08:30 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 8, 30), tz))
+        assertTrue("Sunday 10:59 must be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 10, 59), tz))
+        assertFalse("Sunday 11:00 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 11, 0), tz))
+        assertFalse("Sunday 12:00 must NOT be quiet", scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 12, 0), tz))
+    }
+
+    @Test
+    fun `per-weekday independent schedules work together seamlessly`() {
+        // Monday: 23:00 to 16:00 next day
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 23 * 60,
+                endMinute = 16 * 60,
+                enabled = true
+            )
+        )
+        // Wednesday: same-day 12:00 to 13:30 (siesta)
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.WEDNESDAY,
+                startMinute = 12 * 60,
+                endMinute = 13 * 60 + 30,
+                enabled = true
+            )
+        )
+        // Saturday: 23:00 to 11:00 Sunday next day
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.SATURDAY,
+                startMinute = 23 * 60,
+                endMinute = 11 * 60,
+                enabled = true
+            )
+        )
+
+        // Test Monday overnight
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 23, 30), tz))
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 14, 0), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 16, 30), tz))
+
+        // Test Wednesday siesta
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.WEDNESDAY, 11, 59), tz))
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.WEDNESDAY, 12, 15), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.WEDNESDAY, 13, 31), tz))
+
+        // Test Thursday (no interval)
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.THURSDAY, 12, 0), tz))
+
+        // Test Saturday overnight
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SATURDAY, 23, 10), tz))
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 9, 0), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 11, 15), tz))
+    }
 }
