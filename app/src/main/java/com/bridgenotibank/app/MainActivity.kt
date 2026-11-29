@@ -62,6 +62,8 @@ import android.app.TimePickerDialog
 import android.net.ConnectivityManager
 import com.bridgenotibank.app.receiver.QuietHoursInterval
 import com.bridgenotibank.app.receiver.QuietHoursScheduler
+import com.bridgenotibank.app.crypto.Base64Compat
+import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.sync.NtfyClient
 import com.bridgenotibank.app.sync.NtfyPairingManager
 import com.bridgenotibank.app.sync.NtfyReceiverService
@@ -3108,7 +3110,7 @@ Yêu cầu:
         }
         if (::txtReceiverAudioStatus.isInitialized) {
             val overlayStr = if (Settings.canDrawOverlays(this)) "🟢 Cửa sổ nổi: Đã cấp" else "⚪ Cửa sổ nổi: Chưa bật"
-            val audioStr = if (configStore.tingTingEnabled) "🟢 Chuông TingTing: Bật" else "⚪ Chuông TingTing: Tắt"
+            val audioStr = if (configStore.tingtingEnabled) "🟢 Chuông TingTing: Bật" else "⚪ Chuông TingTing: Tắt"
             val ttsStr = if (configStore.ttsEnabled) "🟢 Giọng đọc TTS: Bật" else "⚪ Giọng đọc TTS: Tắt"
             txtReceiverAudioStatus.text = "$overlayStr • $audioStr • $ttsStr"
         }
