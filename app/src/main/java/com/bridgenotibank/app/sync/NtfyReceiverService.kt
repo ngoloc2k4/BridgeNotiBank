@@ -1,0 +1,289 @@
+package com.bridgenotibank.app.sync
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.bridgenotibank.app.AppConfigStore
+import com.bridgenotibank.app.audio.TingTingAudioPlayer
+import com.bridgenotibank.app.crypto.Base64Compat
+import com.bridgenotibank.app.crypto.CryptoHelper
+import com.bridgenotibank.app.inbox.InboxEvent
+import com.bridgenotibank.app.inbox.InboxRepository
+import com.bridgenotibank.app.mode.AppMode
+import com.bridgenotibank.app.pos.PosCoordinator
+import com.bridgenotibank.app.pos.PosOverlayController
+import com.bridgenotibank.app.receiver.QuietHoursScheduler
+import com.bridgenotibank.app.receiver.ReceiverCoordinator
+import com.bridgenotibank.app.receiver.ReceiverTtsPlayer
+import com.bridgenotibank.app.sender.BankNotificationListenerService
+import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+class NtfyReceiverService : Service() {
+
+    private lateinit var configStore: AppConfigStore
+    private lateinit var dbHelper: BridgeDatabaseHelper
+    private lateinit var inboxRepo: InboxRepository
+    private lateinit var quietHoursScheduler: QuietHoursScheduler
+    private lateinit var audioPlayer: TingTingAudioPlayer
+    private var ttsPlayer: ReceiverTtsPlayer? = null
+    private var overlayController: PosOverlayController? = null
+    private var receiverCoordinator: ReceiverCoordinator? = null
+    private var posCoordinator: PosCoordinator? = null
+
+    private val isRunning = AtomicBoolean(false)
+    private var listenerThread: Thread? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        configStore = AppConfigStore(this)
+        dbHelper = BridgeDatabaseHelper.getInstance(this)
+        inboxRepo = InboxRepository(dbHelper)
+        quietHoursScheduler = QuietHoursScheduler(dbHelper)
+        audioPlayer = TingTingAudioPlayer()
+
+        if (configStore.activeMode == AppMode.RECEIVER) {
+            ttsPlayer = ReceiverTtsPlayer(this)
+        }
+        overlayController = PosOverlayController(this, inboxRepo)
+
+        receiverCoordinator = ReceiverCoordinator(
+            inboxRepo = inboxRepo,
+            quietHoursScheduler = quietHoursScheduler,
+            dbHelper = dbHelper,
+            audioPlayer = audioPlayer,
+            ttsPlayer = ttsPlayer,
+            modeProvider = { configStore.activeMode }
+        )
+
+        posCoordinator = PosCoordinator(
+            inboxRepo = inboxRepo,
+            quietHoursScheduler = quietHoursScheduler,
+            dbHelper = dbHelper,
+            audioPlayer = audioPlayer,
+            overlayController = overlayController
+        )
+
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildForegroundNotification("Đang kết nối tới ntfy..."))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopListening()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!isRunning.get()) {
+            startListening()
+        }
+        return START_STICKY
+    }
+
+    private fun startListening() {
+        if (isRunning.compareAndSet(false, true)) {
+            val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+            val channelTopic = configStore.ntfyChannelTopic.trim()
+            val aesKeyBase64 = configStore.ntfyAesKey.trim()
+
+            if (channelTopic.isBlank() || aesKeyBase64.isBlank()) {
+                Log.w(TAG, "ntfyChannelTopic or ntfyAesKey is blank. Pairing required before starting listener.")
+                updateNotification("Chưa ghép nối: Vui lòng ghép đôi với máy chính.")
+                return
+            }
+
+            updateNotification("Đang lắng nghe: $channelTopic (Mã hóa AES-256)")
+
+            listenerThread = Thread({
+                var backoffMs = 2000L
+                val keyBytes = try {
+                    Base64Compat.decode(aesKeyBase64)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Invalid AES key in storage", e)
+                    return@Thread
+                }
+
+                while (isRunning.get()) {
+                    try {
+                        val lastSyncId = configStore.ntfyLastSyncId.takeIf { it.isNotBlank() }
+                        Log.i(TAG, "Subscribing to ntfy topic $channelTopic (since=$lastSyncId)...")
+
+                        NtfyClient.subscribeJsonStream(
+                            baseUrl = serverUrl,
+                            topic = channelTopic,
+                            since = lastSyncId,
+                            isCancelled = { !isRunning.get() }
+                        ) { msg ->
+                            if (!isRunning.get()) return@subscribeJsonStream false
+
+                            // Reset backoff on successful receipt
+                            backoffMs = 2000L
+
+                            if (msg.event == "message" && !msg.message.isNullOrBlank()) {
+                                handleEncryptedMessage(msg, keyBytes)
+                            }
+                            true
+                        }
+                    } catch (e: Exception) {
+                        if (isRunning.get()) {
+                            Log.w(TAG, "ntfy subscription disconnected: ${e.message}. Reconnecting in ${backoffMs}ms...")
+                            try {
+                                Thread.sleep(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                            } catch (_: InterruptedException) {
+                                break
+                            }
+                        }
+                    }
+                }
+            }, "NtfyReceiverStreamThread")
+            listenerThread?.isDaemon = true
+            listenerThread?.start()
+        }
+    }
+
+    private fun handleEncryptedMessage(msg: NtfyMessage, keyBytes: ByteArray) {
+        try {
+            val cipherText = msg.message ?: return
+            val plainText = CryptoHelper.decrypt(cipherText, keyBytes)
+            val obj = JSONObject(plainText)
+
+            val eventId = obj.optString("eventId", "NTFY-${msg.id.ifBlank { UUID.randomUUID().toString().take(8) }}")
+            val bank = obj.optString("bank", "Ngân Hàng")
+            val amountMinor = obj.optLong("amountMinor", 0L)
+            val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
+            val txId = obj.optString("txId", "")
+            val timestamp = obj.optLong("timestamp", msg.time * 1000)
+            val sourcePkg = obj.optString("sourcePackage", "com.bridgenotibank.app")
+
+            val inboxEvent = InboxEvent(
+                recipientId = configStore.deviceId.ifBlank { "RECEIVER-DEVICE" },
+                eventId = eventId,
+                serverSequence = msg.time * 1000,
+                senderId = "SENDER-NTFY",
+                sourcePackage = sourcePkg,
+                bankLabel = bank,
+                amountMinor = amountMinor,
+                accountMasked = "***",
+                memo = memo,
+                observedAt = timestamp,
+                acceptedAt = System.currentTimeMillis(),
+                persistedAt = System.currentTimeMillis()
+            )
+
+            if (configStore.activeMode == AppMode.POS) {
+                posCoordinator?.processEvent(inboxEvent)
+            } else {
+                receiverCoordinator?.processEvent(inboxEvent)
+            }
+
+            // Save last msg id to avoid duplicate catch-up
+            if (msg.id.isNotBlank()) {
+                configStore.ntfyLastSyncId = msg.id
+            }
+
+            // Broadcast so MainActivity UI reflects transaction instantly
+            val broadcastIntent = Intent(BankNotificationListenerService.ACTION_NEW_TRANSACTION).apply {
+                putExtra(BankNotificationListenerService.EXTRA_AMOUNT, amountMinor)
+                putExtra(BankNotificationListenerService.EXTRA_BANK, bank)
+                putExtra(BankNotificationListenerService.EXTRA_MEMO, memo)
+                putExtra(BankNotificationListenerService.EXTRA_TX_ID, txId)
+                setPackage(packageName)
+            }
+            sendBroadcast(broadcastIntent)
+
+            Log.i(TAG, "Processed transaction: +$amountMinor from $bank (eventId=$eventId)")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to decrypt incoming transaction: ${e.message}")
+        }
+    }
+
+    private fun stopListening() {
+        isRunning.set(false)
+        try {
+            listenerThread?.interrupt()
+        } catch (_: Exception) {}
+        listenerThread = null
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        stopListening()
+        try {
+            audioPlayer.shutdown()
+            ttsPlayer?.shutdown()
+            overlayController?.removeTier1Banner()
+            overlayController?.removeTier2DetailCard()
+            overlayController?.removeMessengerOverlay()
+        } catch (_: Exception) {}
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Kênh Lắng Nghe ntfy",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Lắng nghe thông báo giao dịch P2P qua ntfy.sh (Mã hóa AES-256-GCM)"
+                setShowBadge(false)
+            }
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildForegroundNotification(status: String): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_popup_sync)
+            .setContentTitle("BridgeNotiBank: Trạm Thu Ngân P2P")
+            .setContentText(status)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun updateNotification(status: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID, buildForegroundNotification(status))
+    }
+
+    companion object {
+        private const val TAG = "NtfyReceiverService"
+        private const val CHANNEL_ID = "bridgenotibank_ntfy_receiver_channel"
+        private const val NOTIFICATION_ID = 7771
+
+        const val ACTION_START = "com.bridgenotibank.app.sync.START_NTFY_RECEIVER"
+        const val ACTION_STOP = "com.bridgenotibank.app.sync.STOP_NTFY_RECEIVER"
+
+        fun startService(context: Context) {
+            val intent = Intent(context, NtfyReceiverService::class.java).apply {
+                action = ACTION_START
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stopService(context: Context) {
+            val intent = Intent(context, NtfyReceiverService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.startService(intent)
+        }
+    }
+}

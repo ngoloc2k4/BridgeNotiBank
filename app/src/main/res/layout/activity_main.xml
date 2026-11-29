@@ -2624,6 +2624,39 @@
                             android:textColor="@color/color_white"
                             android:textSize="13sp" />
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layoutNtfyStatusRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtNtfyPairingStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Chưa ghép đôi: Nhập mã 6 số từ máy chính."
+                            android:textColor="@color/color_text_tertiary"
+                            android:textSize="11sp" />
+
+                        <Button
+                            android:id="@+id/btnUnpairNtfy"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="36dp"
+                            android:paddingLeft="12dp"
+                            android:paddingTop="6dp"
+                            android:paddingRight="12dp"
+                            android:paddingBottom="6dp"
+                            android:text="Hủy Ghép Đôi"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_danger"
+                            android:textSize="11sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- Card 5: Cloudflare Worker -->

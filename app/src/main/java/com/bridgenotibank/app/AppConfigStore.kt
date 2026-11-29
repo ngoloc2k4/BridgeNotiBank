@@ -2,6 +2,8 @@ package com.bridgenotibank.app
 
 import android.content.Context
 import android.os.Build
+import com.bridgenotibank.app.crypto.Base64Compat
+import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.mode.AppMode
 import java.util.UUID
 
@@ -89,6 +91,41 @@ class AppConfigStore(context: Context) {
         get() = prefs.getBoolean(KEY_WEBHOOK_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_WEBHOOK_ENABLED, value).apply()
 
+    var ntfyServerUrl: String
+        get() = prefs.getString(KEY_NTFY_SERVER_URL, "https://ntfy.sh") ?: "https://ntfy.sh"
+        set(value) = prefs.edit().putString(KEY_NTFY_SERVER_URL, value.trim().trimEnd('/')).apply()
+
+    var ntfyChannelTopic: String
+        get() = prefs.getString(KEY_NTFY_CHANNEL_TOPIC, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_NTFY_CHANNEL_TOPIC, value.trim()).apply()
+
+    var ntfyAesKey: String
+        get() = prefs.getString(KEY_NTFY_AES_KEY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_NTFY_AES_KEY, value.trim()).apply()
+
+    var ntfyEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NTFY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_NTFY_ENABLED, value).apply()
+
+    var ntfyLastSyncId: String
+        get() = prefs.getString(KEY_NTFY_LAST_SYNC_ID, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim()).apply()
+
+    fun ensureNtfyCredentials(): Pair<String, String> {
+        var topic = ntfyChannelTopic
+        var key = ntfyAesKey
+        if (topic.isBlank()) {
+            topic = CryptoHelper.generateRandomChannelTopic()
+            ntfyChannelTopic = topic
+        }
+        if (key.isBlank()) {
+            val rawKey = CryptoHelper.generateRandomKey32()
+            key = Base64Compat.encodeToString(rawKey)
+            ntfyAesKey = key
+        }
+        return Pair(topic, key)
+    }
+
     fun formatTelegramMessage(
         amount: String,
         bank: String,
@@ -140,5 +177,10 @@ class AppConfigStore(context: Context) {
         private const val KEY_WEBHOOK_URL = "webhook_url"
         private const val KEY_WEBHOOK_SECRET = "webhook_secret"
         private const val KEY_WEBHOOK_ENABLED = "webhook_enabled"
+        private const val KEY_NTFY_SERVER_URL = "ntfy_server_url"
+        private const val KEY_NTFY_CHANNEL_TOPIC = "ntfy_channel_topic"
+        private const val KEY_NTFY_AES_KEY = "ntfy_aes_key"
+        private const val KEY_NTFY_ENABLED = "ntfy_enabled"
+        private const val KEY_NTFY_LAST_SYNC_ID = "ntfy_last_sync_id"
     }
 }

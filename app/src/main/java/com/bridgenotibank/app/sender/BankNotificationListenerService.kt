@@ -11,15 +11,20 @@ import com.bridgenotibank.app.AppConfigStore
 import com.bridgenotibank.app.WorkerTelegramClient
 import com.bridgenotibank.app.audio.AppTtsPlayer
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
+import com.bridgenotibank.app.crypto.Base64Compat
+import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.mode.AppMode
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+import com.bridgenotibank.app.sync.NtfyClient
 import com.bridgenotibank.app.webhook.AppWebhookClient
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * Android NotificationListenerService for intercepting bank notifications,
@@ -33,6 +38,7 @@ class BankNotificationListenerService : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioPlayer: TingTingAudioPlayer? = null
     private var ttsPlayer: AppTtsPlayer? = null
+    private val ntfyExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate() {
         super.onCreate()
@@ -46,6 +52,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        ntfyExecutor.shutdownNow()
         audioPlayer?.shutdown()
         ttsPlayer?.shutdown()
         audioPlayer = null
@@ -133,7 +140,10 @@ class BankNotificationListenerService : NotificationListenerService() {
         // 6. Forward to Custom Webhook if configured
         forwardToWebhookIfEnabled(parsed, now)
 
-        // 7. Broadcast local event so MainActivity UI updates in real time
+        // 7. Forward encrypted transaction to ntfy P2P channel
+        forwardToNtfyIfEnabled(parsed, now)
+
+        // 8. Broadcast local event so MainActivity UI updates in real time
         val broadcastIntent = Intent(ACTION_NEW_TRANSACTION).apply {
             putExtra(EXTRA_AMOUNT, parsed.amountMinor)
             putExtra(EXTRA_BANK, parsed.bankLabel)
@@ -218,6 +228,51 @@ class BankNotificationListenerService : NotificationListenerService() {
                 Log.i(TAG, "Webhook dispatched successfully (HTTP $code) for ${parsed.txId}")
             } else {
                 Log.w(TAG, "Webhook dispatch failed: $msg")
+            }
+        }
+    }
+
+    private fun forwardToNtfyIfEnabled(parsed: ParsedNotification, timestampMs: Long) {
+        if (!configStore.ntfyEnabled) return
+        val channelTopic = configStore.ntfyChannelTopic.trim()
+        val aesKeyBase64 = configStore.ntfyAesKey.trim()
+        val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+
+        if (channelTopic.isBlank() || aesKeyBase64.isBlank()) return
+
+        ntfyExecutor.submit {
+            try {
+                val keyBytes = Base64Compat.decode(aesKeyBase64)
+                val payload = JSONObject().apply {
+                    put("eventId", "NT-${UUID.randomUUID().toString().take(12)}")
+                    put("bank", parsed.bankLabel)
+                    put("amountMinor", parsed.amountMinor)
+                    put("memo", parsed.memo ?: "")
+                    put("txId", parsed.txId ?: "")
+                    put("timestamp", timestampMs)
+                    put("sourcePackage", parsed.sourcePackage)
+                }.toString()
+
+                val cipherText = CryptoHelper.encrypt(payload, keyBytes)
+                val formattedAmount = BankNotificationParser.formatVnd(parsed.amountMinor)
+                val title = "${parsed.bankLabel} +$formattedAmount"
+
+                val result = NtfyClient.publish(
+                    baseUrl = serverUrl,
+                    topic = channelTopic,
+                    message = cipherText,
+                    noCache = false,
+                    firebase = false,
+                    title = title,
+                    priority = 4
+                )
+                if (result.isSuccess) {
+                    Log.i(TAG, "ntfy transaction dispatched successfully to topic $channelTopic")
+                } else {
+                    Log.w(TAG, "ntfy transaction dispatch failed: ${result.exceptionOrNull()?.message}")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error encrypting or forwarding to ntfy", e)
             }
         }
     }

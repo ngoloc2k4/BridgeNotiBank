@@ -1,0 +1,120 @@
+package com.bridgenotibank.app.sync
+
+import com.bridgenotibank.app.crypto.Base64Compat
+import com.bridgenotibank.app.crypto.CryptoHelper
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NtfyClientTest {
+
+    @Test
+    fun testParseNtfyLineMessage() {
+        val rawJson = """{"id":"1AbCdEf","time":1732860000,"event":"message","topic":"bnb_p_test","message":"HELLO:nonce1234567890","title":"Test Title","tags":["test","crypto"],"priority":4}"""
+        val parsed = NtfyClient.parseNtfyLine(rawJson)
+
+        assertNotNull(parsed)
+        assertEquals("1AbCdEf", parsed!!.id)
+        assertEquals(1732860000L, parsed.time)
+        assertEquals("message", parsed.event)
+        assertEquals("bnb_p_test", parsed.topic)
+        assertEquals("HELLO:nonce1234567890", parsed.message)
+        assertEquals("Test Title", parsed.title)
+        assertEquals(listOf("test", "crypto"), parsed.tags)
+        assertEquals(4, parsed.priority)
+    }
+
+    @Test
+    fun testParseNtfyLineOpen() {
+        val rawJson = """{"event":"open","topic":"bnb_p_test"}"""
+        val parsed = NtfyClient.parseNtfyLine(rawJson)
+
+        assertNotNull(parsed)
+        assertEquals("open", parsed!!.event)
+        assertEquals("bnb_p_test", parsed.topic)
+        assertNull(parsed.message)
+    }
+
+    @Test
+    fun testParseNtfyLineKeepalive() {
+        val rawJson = """{"event":"keepalive","topic":"bnb_p_test"}"""
+        val parsed = NtfyClient.parseNtfyLine(rawJson)
+
+        assertNotNull(parsed)
+        assertEquals("keepalive", parsed!!.event)
+    }
+
+    @Test
+    fun testParseNtfyLineCorrupted() {
+        val rawJson = """{not valid json"""
+        val parsed = NtfyClient.parseNtfyLine(rawJson)
+        assertNull(parsed)
+    }
+
+    @Test
+    fun testPairingProtocolCryptoRoundtrip() {
+        val otp6 = "482917"
+        val pairTopic = CryptoHelper.derivePairTopic(otp6)
+        assertTrue(pairTopic.startsWith("bnb_p_"))
+
+        // Receiver generates nonce
+        val nonce = "9a8b7c6d5e4f3a2b"
+        val helloMsg = "HELLO:$nonce"
+        assertTrue(helloMsg.startsWith("HELLO:"))
+
+        // Host receives HELLO, derives pairKey
+        val hostPairKey = CryptoHelper.derivePairKey(otp6, nonce)
+
+        // Host prepares credential payload
+        val persistentChannel = CryptoHelper.generateRandomChannelTopic()
+        val persistentKey = Base64Compat.encodeToString(CryptoHelper.generateRandomKey32())
+        val payloadJson = JSONObject().apply {
+            put("channelTopic", persistentChannel)
+            put("aesKey", persistentKey)
+            put("serverUrl", "https://ntfy.sh")
+        }.toString()
+
+        // Host encrypts payload with pairKey
+        val grantCipher = CryptoHelper.encrypt(payloadJson, hostPairKey)
+        val grantMsg = "GRANT:$grantCipher"
+
+        // Receiver receives GRANT, derives pairKey and decrypts
+        val receiverPairKey = CryptoHelper.derivePairKey(otp6, nonce)
+        assertEquals(hostPairKey.toList(), receiverPairKey.toList())
+
+        val extractedCipher = grantMsg.removePrefix("GRANT:").trim()
+        val decryptedJson = CryptoHelper.decrypt(extractedCipher, receiverPairKey)
+        val decryptedObj = JSONObject(decryptedJson)
+
+        assertEquals(persistentChannel, decryptedObj.getString("channelTopic"))
+        assertEquals(persistentKey, decryptedObj.getString("aesKey"))
+        assertEquals("https://ntfy.sh", decryptedObj.getString("serverUrl"))
+
+        // Receiver sends ACK
+        val ackMsg = "ACK:$nonce"
+        assertEquals("ACK:9a8b7c6d5e4f3a2b", ackMsg)
+
+        // Now Sender sends an encrypted transaction over persistentChannel
+        val txPayload = JSONObject().apply {
+            put("bank", "Vietcombank")
+            put("amountMinor", 500000L)
+            put("memo", "Chuyen tien an trua")
+            put("txId", "VCB123456")
+        }.toString()
+
+        val channelAesKeyBytes = Base64Compat.decode(persistentKey)
+        val txCipher = CryptoHelper.encrypt(txPayload, channelAesKeyBytes)
+
+        // Receiver decrypts transaction from channelTopic
+        val receiverTxJson = CryptoHelper.decrypt(txCipher, channelAesKeyBytes)
+        val receiverTxObj = JSONObject(receiverTxJson)
+
+        assertEquals("Vietcombank", receiverTxObj.getString("bank"))
+        assertEquals(500000L, receiverTxObj.getLong("amountMinor"))
+        assertEquals("Chuyen tien an trua", receiverTxObj.getString("memo"))
+        assertEquals("VCB123456", receiverTxObj.getString("txId"))
+    }
+}

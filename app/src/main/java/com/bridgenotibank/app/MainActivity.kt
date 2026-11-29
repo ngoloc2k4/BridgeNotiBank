@@ -30,6 +30,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.Switch
 import android.widget.TextView
@@ -61,6 +62,10 @@ import android.app.TimePickerDialog
 import android.net.ConnectivityManager
 import com.bridgenotibank.app.receiver.QuietHoursInterval
 import com.bridgenotibank.app.receiver.QuietHoursScheduler
+import com.bridgenotibank.app.sync.NtfyClient
+import com.bridgenotibank.app.sync.NtfyPairingManager
+import com.bridgenotibank.app.sync.NtfyReceiverService
+import com.bridgenotibank.app.sync.PairingSessionHandle
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -253,6 +258,12 @@ class MainActivity : Activity() {
     private lateinit var swPermBattery: Switch
     private lateinit var edtPairingCode: EditText
     private lateinit var btnSubmitPairing: Button
+    private lateinit var txtNtfyPairingStatus: TextView
+    private lateinit var btnUnpairNtfy: Button
+    private var activeHostPairingHandle: PairingSessionHandle? = null
+    private var activeClientPairingHandle: PairingSessionHandle? = null
+    private var senderPairingDialog: AlertDialog? = null
+    private var clientProgressDialog: AlertDialog? = null
 
     // Audio & TTS Settings
     private lateinit var swTingTingAudio: Switch
@@ -432,6 +443,14 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        senderPairingDialog?.dismiss()
+        senderPairingDialog = null
+        clientProgressDialog?.dismiss()
+        clientProgressDialog = null
+        activeHostPairingHandle?.cancel()
+        activeHostPairingHandle = null
+        activeClientPairingHandle?.cancel()
+        activeClientPairingHandle = null
         audioPlayer.shutdown()
         ttsPlayer.shutdown()
         overlayController.removeTier1Banner()
@@ -580,6 +599,8 @@ class MainActivity : Activity() {
         swPermBattery = findViewById(R.id.swPermBattery)
         edtPairingCode = findViewById(R.id.edtPairingCode)
         btnSubmitPairing = findViewById(R.id.btnSubmitPairing)
+        txtNtfyPairingStatus = findViewById(R.id.txtNtfyPairingStatus)
+        btnUnpairNtfy = findViewById(R.id.btnUnpairNtfy)
 
         // Audio & TTS
         swTingTingAudio = findViewById(R.id.swTingTingAudio)
@@ -802,24 +823,32 @@ class MainActivity : Activity() {
             }
         }
 
-        // Pairing Button
+        // Pairing Buttons
         btnSubmitPairing.setOnClickListener {
-            val code = edtPairingCode.text.toString().trim()
-            if (code.length < 6) {
-                Toast.makeText(this, "Vui lòng nhập đủ 6 chữ số ghép đôi", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Đã xác nhận mã ghép đôi!", Toast.LENGTH_SHORT).show()
-            }
+            submitClientPairing()
+        }
+
+        btnUnpairNtfy.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Hủy Ghép Đôi")
+                .setMessage("Bạn có chắc muốn hủy ghép nối với máy chính hiện tại không? Thiết bị sẽ dừng nhận thông báo giao dịch cho đến khi ghép đôi lại.")
+                .setPositiveButton("Hủy Ghép") { _, _ ->
+                    configStore.ntfyChannelTopic = ""
+                    configStore.ntfyAesKey = ""
+                    configStore.ntfyLastSyncId = ""
+                    NtfyReceiverService.stopService(this)
+                    updateNtfyStatusUi()
+                    Toast.makeText(this, "Đã hủy ghép đôi thiết bị", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Quay Lại", null)
+                .show()
         }
 
         btnSenderCreatePairing.setOnClickListener {
-            val randomPin = (100000..999999).random().toString()
-            AlertDialog.Builder(this)
-                .setTitle("Mã Ghép Đôi Thiết Bị (10 Phút)")
-                .setMessage("Mã kết nối: $randomPin\n\nNhập mã này trên máy POS hoặc Receiver để hoàn tất ghép nối.")
-                .setPositiveButton("Đã Sao Chép") { d, _ -> d.dismiss() }
-                .show()
+            showSenderPairingDialog()
         }
+
+        updateNtfyStatusUi()
 
         // Search Receiver
         edtSearchReceiver.addTextChangedListener(object : TextWatcher {
@@ -944,16 +973,23 @@ class MainActivity : Activity() {
                 tabActiveMode.text = "🏪 THU NGÂN (POS)"
                 txtModeBadge.text = "POS"
                 txtSettingsCurrentMode.text = "🏪 POS THU NGÂN"
+                if (configStore.ntfyChannelTopic.isNotBlank() && configStore.ntfyAesKey.isNotBlank()) {
+                    NtfyReceiverService.startService(this)
+                }
             }
             AppMode.SENDER -> {
                 tabActiveMode.text = "📡 MÁY ĐỌC (SENDER)"
                 txtModeBadge.text = "SENDER"
                 txtSettingsCurrentMode.text = "📡 SENDER NGÂN HÀNG"
+                NtfyReceiverService.stopService(this)
             }
             AppMode.RECEIVER -> {
                 tabActiveMode.text = "📥 BÁO ÂM (RECEIVER)"
                 txtModeBadge.text = "RECEIVER"
                 txtSettingsCurrentMode.text = "📥 RECEIVER TỪ XA"
+                if (configStore.ntfyChannelTopic.isNotBlank() && configStore.ntfyAesKey.isNotBlank()) {
+                    NtfyReceiverService.startService(this)
+                }
             }
             else -> {
                 tabActiveMode.text = "🏪 THU NGÂN (POS)"
@@ -961,6 +997,7 @@ class MainActivity : Activity() {
                 txtSettingsCurrentMode.text = "🏪 POS THU NGÂN"
             }
         }
+        updateNtfyStatusUi()
 
         showActiveModeScreen()
     }
@@ -1677,11 +1714,12 @@ class MainActivity : Activity() {
             }
         }
 
-        // 2. Custom or user-added apps from DB that are installed or explicitly tracked
+        // 2. Custom or user-added apps from DB that are installed
         val existingPkgSet = matchedApps.map { it.packageName.lowercase() }.toSet()
         for (pkg in allowedInDb) {
             if (pkg.lowercase() !in existingPkgSet) {
                 val isInstalled = pkg.lowercase() in installedPkgSet || isPackageInstalled(pkg)
+                if (!isInstalled) continue
                 val resolvedName = try {
                     val appInfo = packageManager.getApplicationInfo(pkg, 0)
                     packageManager.getApplicationLabel(appInfo).toString()
@@ -1691,7 +1729,7 @@ class MainActivity : Activity() {
                 matchedApps.add(
                     BankAppItem(
                         packageName = pkg,
-                        displayName = if (isInstalled) resolvedName else "$resolvedName (Chưa cài)",
+                        displayName = resolvedName,
                         bankLabel = resolvedName,
                         shortCode = resolvedName.take(3).uppercase()
                     )
@@ -2878,5 +2916,214 @@ Yêu cầu:
             hours < 24 -> "$hours giờ trước"
             else -> "Hôm nay"
         }
+    }
+
+    private fun updateNtfyStatusUi() {
+        if (!::txtNtfyPairingStatus.isInitialized) return
+        val topic = configStore.ntfyChannelTopic.trim()
+        val hasKey = configStore.ntfyAesKey.isNotBlank()
+        if (topic.isNotBlank() && hasKey) {
+            txtNtfyPairingStatus.text = "✅ Đã ghép nối an toàn với máy chính:\nKênh: $topic\nMã hóa: AES-256-GCM (Bảo mật tuyệt đối)"
+            txtNtfyPairingStatus.setTextColor(Color.parseColor("#10B981"))
+            btnUnpairNtfy.visibility = View.VISIBLE
+        } else {
+            txtNtfyPairingStatus.text = "⚠️ Chưa ghép đôi: Nhập mã 6 số từ máy chính và bấm 'Ghép Đôi'."
+            txtNtfyPairingStatus.setTextColor(Color.parseColor("#94A3B8"))
+            btnUnpairNtfy.visibility = View.GONE
+        }
+    }
+
+    private fun showSenderPairingDialog() {
+        val (channelTopic, aesKeyBase64) = configStore.ensureNtfyCredentials()
+
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_sender_pairing, null, false)
+        val txtPairingOtp = dialogView.findViewById<TextView>(R.id.txtPairingOtp)
+        val txtPairingCountdown = dialogView.findViewById<TextView>(R.id.txtPairingCountdown)
+        val txtPairingStatus = dialogView.findViewById<TextView>(R.id.txtPairingStatus)
+        val txtPairingDevices = dialogView.findViewById<TextView>(R.id.txtPairingDevices)
+        val btnCopyPairingOtp = dialogView.findViewById<Button>(R.id.btnCopyPairingOtp)
+        val btnClosePairingDialog = dialogView.findViewById<Button>(R.id.btnClosePairingDialog)
+
+        var currentOtp = ""
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setCancelable(false)
+            .create()
+
+        senderPairingDialog?.dismiss()
+        senderPairingDialog = dialog
+
+        activeHostPairingHandle?.cancel()
+
+        activeHostPairingHandle = NtfyPairingManager.startHostSession(
+            baseUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL },
+            channelTopic = channelTopic,
+            aesKeyBase64 = aesKeyBase64,
+            onOtpReady = { otp, pairTopic ->
+                if (isFinishing || isDestroyed) return@startHostSession
+                currentOtp = otp
+                val formattedOtp = if (otp.length == 6) "${otp.take(3)} ${otp.takeLast(3)}" else otp
+                txtPairingOtp.text = formattedOtp
+                txtPairingStatus.text = "🟢 Đang mở phòng chờ bắt tay...\nKênh: $pairTopic"
+            },
+            onTick = { secondsRemaining ->
+                if (isFinishing || isDestroyed) return@startHostSession
+                val mins = secondsRemaining / 60
+                val secs = secondsRemaining % 60
+                txtPairingCountdown.text = "⏳ Hiệu lực còn: %02d:%02d".format(mins, secs)
+            },
+            onDevicePaired = { nonce, totalPaired ->
+                if (isFinishing || isDestroyed) return@startHostSession
+                txtPairingDevices.text = "📱 Đã ghép nối thành công: $totalPaired thiết bị"
+                txtPairingStatus.text = "✅ Đã cấp khóa thành công cho thiết bị (Nonce: ${nonce.take(6)}...)"
+                txtPairingStatus.setTextColor(Color.parseColor("#10B981"))
+                Toast.makeText(this, "Thiết bị mới đã ghép nối thành công!", Toast.LENGTH_SHORT).show()
+            },
+            onError = { errMsg ->
+                if (isFinishing || isDestroyed) return@startHostSession
+                txtPairingStatus.text = "⚠️ $errMsg"
+                txtPairingStatus.setTextColor(Color.parseColor("#EF4444"))
+            },
+            onSessionExpired = {
+                if (isFinishing || isDestroyed) return@startHostSession
+                txtPairingCountdown.text = "⚠️ Mã đã hết hạn (10 phút)"
+                txtPairingCountdown.setTextColor(Color.parseColor("#EF4444"))
+                txtPairingStatus.text = "Phòng chờ đã đóng. Vui lòng tạo mã mới khi cần ghép thêm máy phụ."
+            }
+        )
+
+        btnCopyPairingOtp.setOnClickListener {
+            if (currentOtp.isNotBlank()) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = ClipData.newPlainText("Pairing Code", currentOtp)
+                clipboard.setPrimaryClip(clip)
+                Toast.makeText(this, "Đã sao chép mã: $currentOtp", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnClosePairingDialog.setOnClickListener {
+            activeHostPairingHandle?.cancel()
+            activeHostPairingHandle = null
+            dialog.dismiss()
+            senderPairingDialog = null
+        }
+
+        dialog.setOnDismissListener {
+            activeHostPairingHandle?.cancel()
+            activeHostPairingHandle = null
+            senderPairingDialog = null
+        }
+
+        if (!isFinishing && !isDestroyed) {
+            dialog.show()
+        }
+    }
+
+    private fun submitClientPairing() {
+        val code = edtPairingCode.text.toString().trim()
+        if (code.length != 6 || !code.all { it.isDigit() }) {
+            Toast.makeText(this, "Vui lòng nhập đúng mã 6 chữ số từ máy chính", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val padH = (24 * density).toInt()
+        val padV = (16 * density).toInt()
+
+        val progressView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, padV)
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_card_surface)
+        }
+        val progressBar = ProgressBar(this).apply {
+            isIndeterminate = true
+        }
+        val txtProgressStatus = TextView(this).apply {
+            text = "Đang kết nối tới ntfy và bắt tay với máy chính..."
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 13f
+            setPadding(0, padV, 0, 0)
+            gravity = Gravity.CENTER
+        }
+        progressView.addView(progressBar)
+        progressView.addView(txtProgressStatus)
+
+        clientProgressDialog?.dismiss()
+
+        val progressDialog = AlertDialog.Builder(this)
+            .setView(progressView)
+            .setCancelable(true)
+            .setOnCancelListener {
+                activeClientPairingHandle?.cancel()
+                activeClientPairingHandle = null
+                clientProgressDialog = null
+            }
+            .setNegativeButton("Hủy") { d, _ ->
+                activeClientPairingHandle?.cancel()
+                activeClientPairingHandle = null
+                d.dismiss()
+                clientProgressDialog = null
+            }
+            .create()
+
+        clientProgressDialog = progressDialog
+
+        if (!isFinishing && !isDestroyed) {
+            progressDialog.show()
+        }
+
+        activeClientPairingHandle?.cancel()
+        activeClientPairingHandle = NtfyPairingManager.performClientHandshake(
+            baseUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL },
+            otp6 = code,
+            onStatus = { status ->
+                if (!isFinishing && !isDestroyed) {
+                    txtProgressStatus.text = status
+                }
+            },
+            onSuccess = { channelTopic, aesKeyBase64, serverUrl ->
+                activeClientPairingHandle = null
+                if (clientProgressDialog?.isShowing == true) {
+                    clientProgressDialog?.dismiss()
+                }
+                clientProgressDialog = null
+
+                configStore.ntfyChannelTopic = channelTopic
+                configStore.ntfyAesKey = aesKeyBase64
+                configStore.ntfyServerUrl = serverUrl
+                configStore.ntfyEnabled = true
+
+                // Start NtfyReceiverService immediately
+                NtfyReceiverService.startService(this@MainActivity)
+
+                if (!isFinishing && !isDestroyed) {
+                    edtPairingCode.setText("")
+                    updateNtfyStatusUi()
+
+                    AlertDialog.Builder(this)
+                        .setTitle("🎉 Ghép Đôi Thành Công!")
+                        .setMessage("Đã hoàn tất bắt tay P2P không qua server trung gian.\n\nKênh nhận tin: $channelTopic\nMã hóa bảo mật: AES-256-GCM\n\nTrạm thu ngân đang tự động lắng nghe giao dịch trực tiếp trong nền.")
+                        .setPositiveButton("Bắt Đầu Sử Dụng") { d, _ -> d.dismiss() }
+                        .show()
+                }
+            },
+            onError = { err ->
+                activeClientPairingHandle = null
+                if (clientProgressDialog?.isShowing == true) {
+                    clientProgressDialog?.dismiss()
+                }
+                clientProgressDialog = null
+
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Ghép Đôi Thất Bại")
+                        .setMessage(err)
+                        .setPositiveButton("Thử Lại") { d, _ -> d.dismiss() }
+                        .show()
+                }
+            }
+        )
     }
 }
