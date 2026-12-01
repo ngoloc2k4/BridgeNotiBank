@@ -4420,6 +4420,19 @@
                     </LinearLayout>
 
                     <Button
+                        android:id="@+id/btnDemoSendNtfyTest"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="44dp"
+                        android:text="📡 Gửi Tin Mẫu Kết Nối Thành Công (ntfy + TTS)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_inflow_green"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <Button
                         android:id="@+id/btnCleanDemoHistory"
                         android:layout_width="match_parent"
                         android:layout_height="38dp"

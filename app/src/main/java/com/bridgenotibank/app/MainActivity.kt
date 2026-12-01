@@ -340,6 +340,7 @@ class MainActivity : Activity() {
     private lateinit var btnExecuteDemoTx: Button
     private lateinit var btnDemoChimeOnly: Button
     private lateinit var btnDemoTtsOnly: Button
+    private lateinit var btnDemoSendNtfyTest: Button
     private lateinit var btnCleanDemoHistory: Button
     private var selectedDemoBank = "MB Bank"
 
@@ -705,6 +706,7 @@ class MainActivity : Activity() {
         btnExecuteDemoTx = findViewById(R.id.btnExecuteDemoTx)
         btnDemoChimeOnly = findViewById(R.id.btnDemoChimeOnly)
         btnDemoTtsOnly = findViewById(R.id.btnDemoTtsOnly)
+        btnDemoSendNtfyTest = findViewById(R.id.btnDemoSendNtfyTest)
         btnCleanDemoHistory = findViewById(R.id.btnCleanDemoHistory)
 
         // Persistent Bottom Bar
@@ -1019,6 +1021,14 @@ class MainActivity : Activity() {
             val spoken = VietnameseCurrencySpeller.toSpokenWords(amount)
             Toast.makeText(this, "🔊 Đang đọc: Đã nhận $spoken từ $selectedDemoBank", Toast.LENGTH_SHORT).show()
             ttsPlayer.speakCreditPayment(amount, selectedDemoBank, useAlarmStream = configStore.useAlarmAudio)
+        }
+        btnDemoSendNtfyTest.setOnClickListener {
+            val amount = edtDemoAmount.text.toString().toLongOrNull()?.takeIf { it > 0L } ?: 50_000L
+            sendNtfyConnectedSample(
+                amountMinor = amount,
+                bankLabel = selectedDemoBank,
+                memo = "Kết nối thành công! Kiểm tra hiển thị & giọng đọc TTS"
+            )
         }
         btnCleanDemoHistory.setOnClickListener {
             inboxRepository.clearAll()
@@ -3001,6 +3011,78 @@ Yêu cầu:
         }
     }
 
+    private fun sendNtfyConnectedSample(
+        amountMinor: Long = 50_000L,
+        bankLabel: String = "BridgeNotiBank",
+        memo: String = "Kết nối thành công! Kiểm tra chuông & TTS",
+        silentSuccessToast: Boolean = false
+    ) {
+        val channelTopic = configStore.ntfyChannelTopic.trim()
+        val aesKeyBase64 = configStore.ntfyAesKey.trim()
+        val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+
+        if (channelTopic.isBlank() || aesKeyBase64.isBlank()) {
+            Toast.makeText(
+                this,
+                "Chưa có kênh ntfy. Hãy Tạo Mã Ghép Nối hoặc ghép đôi thiết bị trước!",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        Thread {
+            try {
+                val keyBytes = Base64Compat.decode(aesKeyBase64)
+                val now = System.currentTimeMillis()
+                val payload = JSONObject().apply {
+                    put("eventId", "TEST-${UUID.randomUUID().toString().take(12)}")
+                    put("bank", bankLabel)
+                    put("amountMinor", amountMinor)
+                    put("memo", memo)
+                    put("txId", "CONNECTED-OK")
+                    put("timestamp", now)
+                    put("sourcePackage", packageName)
+                }.toString()
+
+                val cipherText = CryptoHelper.encrypt(payload, keyBytes)
+                val result = NtfyClient.publish(
+                    baseUrl = serverUrl,
+                    topic = channelTopic,
+                    message = cipherText,
+                    noCache = false,
+                    firebase = false,
+                    title = null,
+                    priority = 4
+                )
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        if (result.isSuccess) {
+                            if (!silentSuccessToast) {
+                                Toast.makeText(
+                                    this,
+                                    "✅ Đã gửi tin mẫu kết nối thành công tới thiết bị nhận!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } else {
+                            Toast.makeText(
+                                this,
+                                "❌ Gửi tin mẫu thất bại: ${result.exceptionOrNull()?.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "❌ Lỗi gửi tin mẫu: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun setupDemoBankButtons() {
         val banks = listOf(
             btnQuickMb to "MB Bank",
@@ -3204,6 +3286,14 @@ Yêu cầu:
                     txtPairingStatus.text = "✅ Đã cấp khóa thành công cho thiết bị (Nonce: ${nonce.take(6)}...)"
                     txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
                     Toast.makeText(this, "Thiết bị mới đã ghép nối thành công!", Toast.LENGTH_SHORT).show()
+                    mainHandler.postDelayed({
+                        sendNtfyConnectedSample(
+                            amountMinor = 10_000L,
+                            bankLabel = "BridgeNotiBank",
+                            memo = "Kết nối thành công! Máy nhận đã sẵn sàng",
+                            silentSuccessToast = true
+                        )
+                    }, 1500L)
                 },
                 onError = { errMsg ->
                     if (isFinishing || isDestroyed) return@startHostSession
