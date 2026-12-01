@@ -93,7 +93,8 @@ class ReceiverCoordinator(
                 bankLabel = event.bankLabel,
                 formattedAmount = spokenOrFormatted,
                 generation = modeGenerationProvider(),
-                modeProvider = modeProvider
+                modeProvider = modeProvider,
+                useAlarmStream = dbHelper.isUseAlarmAudio()
             )
         }
 

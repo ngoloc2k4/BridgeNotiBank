@@ -2,6 +2,7 @@ package com.bridgenotibank.app.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.util.Log
@@ -17,17 +18,22 @@ class AppTtsPlayer(
     private val onReadyCallback: ((Boolean, String) -> Unit)? = null
 ) : TextToSpeech.OnInitListener {
 
+    private val appContext = context.applicationContext
     private val isReady = AtomicBoolean(false)
     private var isVietnamese = false
     private var tts: TextToSpeech? = null
-    private val pendingQueue = ArrayDeque<String>()
+    private val pendingQueue = ArrayDeque<Pair<String, Boolean>>()
     private val utteranceCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private var speechRate = 1.0f
     private var statusDescription = "Đang khởi tạo TTS..."
 
     init {
+        initEngine()
+    }
+
+    private fun initEngine() {
         try {
-            tts = TextToSpeech(context.applicationContext, this)
+            tts = TextToSpeech(appContext, this)
         } catch (e: Exception) {
             statusDescription = "Lỗi khởi tạo TTS: ${e.message}"
             Log.e(TAG, "Failed to instantiate TextToSpeech", e)
@@ -56,10 +62,16 @@ class AppTtsPlayer(
                 isVietnamese = true
                 statusDescription = "Giọng đọc tiếng Việt (vi) sẵn sàng"
             } else {
-                val defLocale = Locale.getDefault()
-                tts?.setLanguage(defLocale)
-                isVietnamese = false
-                statusDescription = "Giọng đọc mặc định máy (${defLocale.language})"
+                val directTry = tts?.setLanguage(viLocale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (directTry >= TextToSpeech.LANG_AVAILABLE) {
+                    isVietnamese = true
+                    statusDescription = "Giọng đọc tiếng Việt (vi-VN) sẵn sàng"
+                } else {
+                    val defLocale = Locale.getDefault()
+                    tts?.setLanguage(defLocale)
+                    isVietnamese = false
+                    statusDescription = "Giọng đọc mặc định máy (${defLocale.language})"
+                }
             }
 
             tts?.setSpeechRate(speechRate)
@@ -76,10 +88,13 @@ class AppTtsPlayer(
             onReadyCallback?.invoke(true, statusDescription)
 
             // Auto-speak any pending transaction announcements requested before init finished
+            val toDrain: List<Pair<String, Boolean>>
             synchronized(pendingQueue) {
-                while (pendingQueue.isNotEmpty()) {
-                    speakText(pendingQueue.removeFirst())
-                }
+                toDrain = pendingQueue.toList()
+                pendingQueue.clear()
+            }
+            for ((text, useAlarm) in toDrain) {
+                speakText(text, useAlarm)
             }
         } else {
             isReady.set(false)
@@ -98,11 +113,11 @@ class AppTtsPlayer(
      * Speaks formatted payment receipt.
      * Example: "Đã nhận hai trăm năm mươi nghìn đồng từ MB Bank"
      */
-    fun speakCreditPayment(amount: Long, bankLabel: String): Boolean {
+    fun speakCreditPayment(amount: Long, bankLabel: String, useAlarmStream: Boolean = false): Boolean {
         val spokenWords = VietnameseCurrencySpeller.toSpokenWords(amount)
         val cleanBank = bankLabel.trim()
         val speechText = "Đã nhận $spokenWords từ $cleanBank"
-        return speakText(speechText)
+        return speakText(speechText, useAlarmStream)
     }
 
     fun setSpeechRate(rate: Float) {
@@ -112,18 +127,27 @@ class AppTtsPlayer(
         }
     }
 
-    fun speakText(text: String): Boolean {
+    fun speakText(text: String, useAlarmStream: Boolean = false): Boolean {
         if (!isReady.get() || tts == null) {
-            // Queue speech so it will be voiced in order when TTS engine finishes initializing
             synchronized(pendingQueue) {
-                pendingQueue.addLast(text)
+                pendingQueue.addLast(text to useAlarmStream)
             }
             return true
         }
 
+        val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+        val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+        tts?.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+
         val utteranceId = "tts-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
         }
 
         val code = tts?.speak(
@@ -132,7 +156,17 @@ class AppTtsPlayer(
             params,
             utteranceId
         )
-        return code == TextToSpeech.SUCCESS
+        if (code != TextToSpeech.SUCCESS) {
+            Log.w(TAG, "TTS speak failed with code=$code, re-initializing engine")
+            synchronized(pendingQueue) {
+                pendingQueue.addLast(text to useAlarmStream)
+            }
+            isReady.set(false)
+            runCatching { tts?.shutdown() }
+            initEngine()
+            return false
+        }
+        return true
     }
 
     fun stop() {

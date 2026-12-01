@@ -193,9 +193,21 @@ class NtfyReceiverService : Service() {
                 persistedAt = System.currentTimeMillis()
             )
 
+            configStore.syncRuntimeConfigToDb(dbHelper)
             if (configStore.activeMode == AppMode.POS) {
                 posCoordinator?.processEvent(inboxEvent)
             } else {
+                if (ttsPlayer == null) {
+                    ttsPlayer = ReceiverTtsPlayer(this)
+                    receiverCoordinator = ReceiverCoordinator(
+                        inboxRepo = inboxRepo,
+                        quietHoursScheduler = quietHoursScheduler,
+                        dbHelper = dbHelper,
+                        audioPlayer = audioPlayer,
+                        ttsPlayer = ttsPlayer,
+                        modeProvider = { configStore.activeMode }
+                    )
+                }
                 receiverCoordinator?.processEvent(inboxEvent)
             }
 

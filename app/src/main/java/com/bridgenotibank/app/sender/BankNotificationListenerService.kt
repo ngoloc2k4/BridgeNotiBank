@@ -195,16 +195,17 @@ class BankNotificationListenerService : NotificationListenerService() {
         val playChime = configStore.tingtingEnabled
         val playTts = configStore.ttsEnabled
 
+        val useAlarm = configStore.useAlarmAudio
         if (playChime) {
-            audioPlayer?.playRaw(useAlarmStream = configStore.useAlarmAudio)
+            audioPlayer?.playRaw(useAlarmStream = useAlarm)
         }
         if (playTts) {
             if (playChime) {
                 mainHandler.postDelayed({
-                    ttsPlayer?.speakCreditPayment(amount, bankLabel)
+                    ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
                 }, 450L)
             } else {
-                ttsPlayer?.speakCreditPayment(amount, bankLabel)
+                ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
             }
         }
     }

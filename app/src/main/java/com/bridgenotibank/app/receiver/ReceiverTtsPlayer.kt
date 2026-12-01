@@ -1,6 +1,9 @@
 package com.bridgenotibank.app.receiver
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import com.bridgenotibank.app.mode.AppMode
 import java.util.Locale
@@ -14,28 +17,50 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
+    private val appContext = context.applicationContext
     private val isReady = AtomicBoolean(false)
     private val currentModeGeneration = AtomicLong(0L)
     private val utteranceCounter = AtomicLong(0L)
+    private val pendingQueue = ArrayDeque<Triple<String, Long, Boolean>>()
     private var tts: TextToSpeech? = null
 
     init {
-        tts = TextToSpeech(context.applicationContext, this)
+        initEngine()
+    }
+
+    private fun initEngine() {
+        runCatching {
+            tts = TextToSpeech(appContext, this)
+        }
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val result = tts?.setLanguage(Locale("vi", "VN"))
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                // Fallback to default locale if Vietnamese voice pack is not installed
-                tts?.language = Locale.getDefault()
+                val genericResult = tts?.setLanguage(Locale("vi"))
+                if (genericResult == TextToSpeech.LANG_MISSING_DATA || genericResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.language = Locale.getDefault()
+                }
             }
             isReady.set(true)
+
+            val toDrain: List<Triple<String, Long, Boolean>>
+            synchronized(pendingQueue) {
+                toDrain = pendingQueue.toList()
+                pendingQueue.clear()
+            }
+            for ((speechText, gen, useAlarm) in toDrain) {
+                if (gen == currentModeGeneration.get()) {
+                    speakInternal(speechText, gen, useAlarm)
+                }
+            }
         }
     }
 
     fun updateModeGeneration(gen: Long) {
         currentModeGeneration.set(gen)
+        synchronized(pendingQueue) { pendingQueue.clear() }
         stop()
     }
 
@@ -46,25 +71,53 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
         bankLabel: String,
         formattedAmount: String,
         generation: Long,
-        modeProvider: () -> AppMode
+        modeProvider: () -> AppMode,
+        useAlarmStream: Boolean = false
     ): Boolean {
-        if (!isReady.get() || modeProvider() != AppMode.RECEIVER) {
-            return false
-        }
-        if (generation != currentModeGeneration.get()) {
+        if (modeProvider() != AppMode.RECEIVER || generation != currentModeGeneration.get()) {
             return false
         }
 
         val speechText = "Đã nhận $formattedAmount từ $bankLabel"
-        val utteranceId = "credit-$generation-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
+        if (!isReady.get() || tts == null) {
+            synchronized(pendingQueue) {
+                pendingQueue.addLast(Triple(speechText, generation, useAlarmStream))
+            }
+            return true
+        }
+        return speakInternal(speechText, generation, useAlarmStream)
+    }
 
+    private fun speakInternal(speechText: String, generation: Long, useAlarmStream: Boolean): Boolean {
+        val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+        val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+        tts?.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
+        }
+        val utteranceId = "credit-$generation-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
         val code = tts?.speak(
             speechText,
             TextToSpeech.QUEUE_ADD,
-            null,
+            params,
             utteranceId
         )
-        return code == TextToSpeech.SUCCESS
+        if (code != TextToSpeech.SUCCESS) {
+            synchronized(pendingQueue) {
+                pendingQueue.addLast(Triple(speechText, generation, useAlarmStream))
+            }
+            isReady.set(false)
+            runCatching { tts?.shutdown() }
+            initEngine()
+            return false
+        }
+        return true
     }
 
     fun stop() {

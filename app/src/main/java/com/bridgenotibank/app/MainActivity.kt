@@ -855,6 +855,7 @@ class MainActivity : Activity() {
         }
         btnTtsToggle.setOnClickListener {
             configStore.ttsEnabled = !configStore.ttsEnabled
+            configStore.syncRuntimeConfigToDb(dbHelper)
             swTtsVoice.isChecked = configStore.ttsEnabled
             updateSoundButtonsState()
         }
@@ -1017,7 +1018,7 @@ class MainActivity : Activity() {
             val amount = edtDemoAmount.text.toString().toLongOrNull() ?: 250_000L
             val spoken = VietnameseCurrencySpeller.toSpokenWords(amount)
             Toast.makeText(this, "🔊 Đang đọc: Đã nhận $spoken từ $selectedDemoBank", Toast.LENGTH_SHORT).show()
-            ttsPlayer.speakCreditPayment(amount, selectedDemoBank)
+            ttsPlayer.speakCreditPayment(amount, selectedDemoBank, useAlarmStream = configStore.useAlarmAudio)
         }
         btnCleanDemoHistory.setOnClickListener {
             inboxRepository.clearAll()
@@ -2985,16 +2986,17 @@ Yêu cầu:
         val playChime = configStore.tingtingEnabled || forceAnnounce
         val playTts = configStore.ttsEnabled || forceAnnounce
 
+        val useAlarm = configStore.useAlarmAudio
         if (playChime) {
-            audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+            audioPlayer.playRaw(useAlarmStream = useAlarm)
         }
         if (playTts) {
             if (playChime) {
                 mainHandler.postDelayed({
-                    ttsPlayer.speakCreditPayment(amount, bankLabel)
+                    ttsPlayer.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
                 }, 450L)
             } else {
-                ttsPlayer.speakCreditPayment(amount, bankLabel)
+                ttsPlayer.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
             }
         }
     }
