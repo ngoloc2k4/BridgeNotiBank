@@ -34,8 +34,8 @@ class OutboxWorker(
 
         val db = com.bridgenotibank.app.storage.BridgeDatabaseHelper(applicationContext)
         val repo = OutboxRepository(db)
-        repo.pruneExpired()
-        val events = repo.getPending(limit = 20)
+        repo.pruneExpired(maxRetries = MAX_RETRIES)
+        val events = repo.getPending(limit = 20, maxRetries = MAX_RETRIES)
 
         if (events.isEmpty()) return Result.success()
 
@@ -46,7 +46,7 @@ class OutboxWorker(
                 repo.markSent(event.eventId, success)
             } else {
                 val delay = backoffMs(event.retryCount)
-                repo.markFailed(event.eventId, System.currentTimeMillis() + delay, MAX_RETRIES)
+                repo.markFailed(event.eventId, System.currentTimeMillis() + delay)
                 if (event.retryCount + 1 < MAX_RETRIES) {
                     shouldRetry = true
                 }

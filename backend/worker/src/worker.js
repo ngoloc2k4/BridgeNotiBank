@@ -36,7 +36,7 @@ export default {
 
     // 4. Pairing Poll for issued credential (Public, one-time retrieval)
     if (request.method === "GET" && url.pathname === "/api/v1/pairing/poll") {
-      return handlePairingPoll(url, env, now);
+      return handlePairingPoll(url, env, now, request);
     }
 
     // Authenticated endpoints below:
@@ -71,6 +71,9 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/v1/devices/revoke") {
       if (auth.role !== "OWNER") return jsonResponse({ error: "Forbidden: Owner only" }, 403);
       return handleRevokeDevice(request, env, now);
+    }
+    if (request.method === "POST" && url.pathname === "/api/v1/devices/fcm-token") {
+      return handleRegisterFcmToken(request, env, auth, now);
     }
 
     // 9. Ingest Transaction Event (Owner/Sender only)
@@ -184,8 +187,49 @@ async function timingSafeEqualStrings(a, b) {
   return diff === 0;
 }
 
+async function enforceRateLimit(request, env, scope, maxRequests = 15, windowMs = 60_000, nowMs = Date.now()) {
+  try {
+    const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown";
+    const bucketKey = `${scope}:${ip}`;
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS rate_limits (
+         bucket_key TEXT PRIMARY KEY,
+         count INTEGER NOT NULL,
+         window_start INTEGER NOT NULL
+       )`
+    ).run();
+
+    const row = await env.DB.prepare(
+      "SELECT count, window_start FROM rate_limits WHERE bucket_key = ?"
+    ).bind(bucketKey).first();
+
+    if (!row || nowMs - Number(row.window_start) >= windowMs) {
+      await env.DB.prepare(
+        `INSERT INTO rate_limits (bucket_key, count, window_start)
+         VALUES (?, 1, ?)
+         ON CONFLICT(bucket_key) DO UPDATE SET count = 1, window_start = excluded.window_start`
+      ).bind(bucketKey, nowMs).run();
+      return null;
+    }
+
+    const nextCount = Number(row.count) + 1;
+    if (nextCount > maxRequests) {
+      return jsonResponse({ error: "Too many requests" }, 429);
+    }
+
+    await env.DB.prepare(
+      "UPDATE rate_limits SET count = ? WHERE bucket_key = ?"
+    ).bind(nextCount, bucketKey).run();
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Ticket 11: Owner Bootstrap via OWNER_ADMIN_SECRET */
 async function handleOwnerBootstrap(request, env, now) {
+  const limited = await enforceRateLimit(request, env, "owner_bootstrap", 10, 60_000, now());
+  if (limited) return limited;
   const secretHeader = request.headers.get("X-Owner-Secret") || "";
   const authHeader = request.headers.get("Authorization") || "";
   const bearerSecret = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
@@ -253,6 +297,8 @@ async function handlePairingGenerate(request, env, auth, now) {
 
 /** Ticket 12: Device submits Pairing Request */
 async function handlePairingRequest(request, env, now) {
+  const limited = await enforceRateLimit(request, env, "pairing_request", 15, 60_000, now());
+  if (limited) return limited;
   let body;
   try {
     body = await request.json();
@@ -377,7 +423,11 @@ async function handlePairingApprove(request, env, auth, now) {
 }
 
 /** Ticket 12: Device Polls for Issued Credential */
-async function handlePairingPoll(url, env, now) {
+async function handlePairingPoll(url, env, now, request = null) {
+  if (request) {
+    const limited = await enforceRateLimit(request, env, "pairing_poll", 30, 60_000, now());
+    if (limited) return limited;
+  }
   const code = (url.searchParams.get("code") || "").trim();
   const deviceId = (url.searchParams.get("deviceId") || "").trim();
   if (!code || !deviceId) {
@@ -451,6 +501,27 @@ async function handleRevokeDevice(request, env, now) {
   }
 
   return jsonResponse({ success: true, revokedDeviceId: deviceId }, 200);
+}
+
+async function handleRegisterFcmToken(request, env, auth, now) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const fcmToken = (body.fcmToken || "").trim();
+  if (!fcmToken) {
+    return jsonResponse({ error: "fcmToken is required" }, 400);
+  }
+
+  const nowMs = now();
+  await env.DB.prepare(
+    "UPDATE paired_devices SET fcm_token = ?, last_seen_at = ? WHERE device_id = ?"
+  ).bind(fcmToken, nowMs, auth.deviceId).run();
+
+  return jsonResponse({ success: true, deviceId: auth.deviceId }, 200);
 }
 
 /** Ticket 13: Idempotent Event Ingestion */
@@ -534,8 +605,12 @@ async function handleIngestEvent(request, env, auth, now) {
   await dispatchFcmPush(env, {
     eventId,
     bankLabel,
+    direction,
     amountMinor,
     currency,
+    scale,
+    accountMasked,
+    observedAt: observedAt || nowMs,
     serverSequence: nextSeq
   });
 
@@ -696,10 +771,15 @@ async function dispatchFcmPush(env, event) {
             message: {
               token,
               data: {
+                variant: "A",
                 eventId: event.eventId,
                 bankLabel: event.bankLabel,
+                direction: event.direction || "credit",
                 amountMinor: String(event.amountMinor),
-                currency: event.currency,
+                currency: event.currency || "VND",
+                scale: String(event.scale ?? 0),
+                accountMasked: event.accountMasked || "***",
+                observedAt: String(event.observedAt || Date.now()),
                 serverSequence: String(event.serverSequence)
               },
               android: { priority: "high" }

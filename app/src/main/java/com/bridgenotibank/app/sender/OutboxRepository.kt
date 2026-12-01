@@ -51,44 +51,49 @@ class OutboxRepository(private val db: BridgeDatabaseHelper) {
         db.writableDatabase.update("outbox", values, "event_id = ?", arrayOf(eventId))
     }
 
-    /** Đánh dấu event là FAILED và lên lịch retry; chuyển DEAD nếu vượt [maxRetries]. */
+    /** Đánh dấu event là FAILED và lên lịch retry (giữ status='FAILED' khớp CHECK constraint). */
     @Synchronized
-    fun markFailed(eventId: String, nextAttemptMs: Long, maxRetries: Int = 5) {
+    fun markFailed(eventId: String, nextAttemptMs: Long) {
         db.writableDatabase.execSQL(
             """
             UPDATE outbox
             SET retry_count = retry_count + 1,
-                status = CASE WHEN retry_count + 1 >= ? THEN 'DEAD' ELSE 'FAILED' END,
+                status = 'FAILED',
                 next_attempt_at = ?
             WHERE event_id = ?
             """.trimIndent(),
-            arrayOf(maxRetries, nextAttemptMs, eventId)
+            arrayOf(nextAttemptMs, eventId)
         )
     }
 
-    /** Xóa các event đã SENT/DEAD hoặc quá hạn TTL [maxAgeMs]. */
+    /** Xóa các event đã SENT hoặc FAILED vượt quá [maxRetries] sau TTL [maxAgeMs]. */
     @Synchronized
     fun pruneExpired(
         maxAgeMs: Long = 7L * 24 * 60 * 60 * 1000,
+        maxRetries: Int = 5,
         nowMs: Long = System.currentTimeMillis()
     ): Int {
         val cutoff = nowMs - maxAgeMs
         return db.writableDatabase.delete(
             "outbox",
-            "created_at < ? AND status IN ('SENT', 'DEAD')",
-            arrayOf(cutoff.toString())
+            "created_at < ? AND (status = 'SENT' OR (status = 'FAILED' AND retry_count >= ?))",
+            arrayOf(cutoff.toString(), maxRetries.toString())
         )
     }
 
-    /** Lấy [limit] events PENDING hoặc FAILED chờ retry (next_attempt_at <= nowMs). */
+    /** Lấy [limit] events PENDING hoặc FAILED còn lượt retry (retry_count < [maxRetries] && next_attempt_at <= nowMs). */
     @Synchronized
-    fun getPending(limit: Int, nowMs: Long = System.currentTimeMillis()): List<OutboxEvent> {
+    fun getPending(
+        limit: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        maxRetries: Int = 5
+    ): List<OutboxEvent> {
         val cursor = db.readableDatabase.rawQuery(
             """SELECT * FROM outbox
-               WHERE (status = 'PENDING' OR (status = 'FAILED' AND next_attempt_at <= ?))
+               WHERE (status = 'PENDING' OR (status = 'FAILED' AND retry_count < ? AND next_attempt_at <= ?))
                ORDER BY created_at ASC
                LIMIT ?""",
-            arrayOf(nowMs.toString(), limit.toString())
+            arrayOf(maxRetries.toString(), nowMs.toString(), limit.toString())
         )
         return cursor.use { it.toOutboxEvents() }
     }
