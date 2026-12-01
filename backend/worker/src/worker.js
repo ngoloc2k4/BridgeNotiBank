@@ -278,15 +278,24 @@ async function handleOwnerBootstrap(request, env, now) {
 /** Ticket 12: Generate 10-minute One-Time Pairing Code */
 async function handlePairingGenerate(request, env, auth, now) {
   const nowMs = now();
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  const code = String(100000 + (buf[0] % 900000));
   const expiresAt = nowMs + 10 * 60 * 1000; // 10 minutes TTL
+  let code = null;
 
-  await env.DB.prepare(
-    `INSERT INTO pairing_codes (code, created_by, created_at, expires_at, status)
-     VALUES (?, ?, ?, ?, 'PENDING')`
-  ).bind(code, auth.deviceId, nowMs, expiresAt).run();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    const candidate = String(100000 + (buf[0] % 900000));
+    try {
+      await env.DB.prepare(
+        `INSERT INTO pairing_codes (code, created_by, created_at, expires_at, status)
+         VALUES (?, ?, ?, ?, 'PENDING')`
+      ).bind(candidate, auth.deviceId, nowMs, expiresAt).run();
+      code = candidate;
+      break;
+    } catch (err) {
+      if (attempt === 2) throw err;
+    }
+  }
 
   return jsonResponse({
     success: true,
@@ -601,7 +610,7 @@ async function handleIngestEvent(request, env, auth, now) {
     )
   ]);
 
-  // Async FCM dispatch stub (will dispatch to active paired devices)
+  // Async FCM dispatch (will dispatch to active paired devices)
   await dispatchFcmPush(env, {
     eventId,
     bankLabel,
@@ -611,21 +620,24 @@ async function handleIngestEvent(request, env, auth, now) {
     scale,
     accountMasked,
     observedAt: observedAt || nowMs,
+    serverAcceptedAt: nowMs,
     serverSequence: nextSeq
   });
 
-  // Async Telegram dispatch (Ticket 16)
-  await dispatchTelegramPush(env, {
-    eventId,
-    bankLabel,
-    amountMinor,
-    currency,
-    scale,
-    accountMasked,
-    memo,
-    observedAt: observedAt || nowMs,
-    serverSequence: nextSeq
-  });
+  // Async Telegram dispatch (Ticket 16) unless Sender already sent directly
+  if (body.skipTelegram !== true) {
+    await dispatchTelegramPush(env, {
+      eventId,
+      bankLabel,
+      amountMinor,
+      currency,
+      scale,
+      accountMasked,
+      memo,
+      observedAt: observedAt || nowMs,
+      serverSequence: nextSeq
+    });
+  }
 
   return jsonResponse({
     success: true,
@@ -756,10 +768,11 @@ async function dispatchFcmPush(env, event) {
     return;
   }
 
-  // FCM v1 HTTP dispatch stub (wrapped in runCatching to not block event acceptance)
+  // FCM v1 HTTP dispatch
+  const fetchFn = env.fetch || fetch;
   for (const token of tokens) {
     try {
-      await fetch(
+      await fetchFn(
         `https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID || "bridgenotibank"}/messages:send`,
         {
           method: "POST",
@@ -780,6 +793,7 @@ async function dispatchFcmPush(env, event) {
                 scale: String(event.scale ?? 0),
                 accountMasked: event.accountMasked || "***",
                 observedAt: String(event.observedAt || Date.now()),
+                serverAcceptedAt: String(event.serverAcceptedAt || event.observedAt || Date.now()),
                 serverSequence: String(event.serverSequence)
               },
               android: { priority: "high" }

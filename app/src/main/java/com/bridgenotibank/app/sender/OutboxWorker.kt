@@ -41,15 +41,19 @@ class OutboxWorker(
 
         var shouldRetry = false
         for (event in events) {
-            val success = sendEvent(workerUrl, bearerToken, senderId, event)
-            if (success != null) {
-                repo.markSent(event.eventId, success)
-            } else {
-                val delay = backoffMs(event.retryCount)
-                repo.markFailed(event.eventId, System.currentTimeMillis() + delay)
-                if (event.retryCount + 1 < MAX_RETRIES) {
-                    shouldRetry = true
+            try {
+                val success = sendEvent(workerUrl, bearerToken, senderId, event)
+                if (success != null) {
+                    repo.markSent(event.eventId, success)
+                } else {
+                    val delay = backoffMs(event.retryCount)
+                    repo.markFailed(event.eventId, System.currentTimeMillis() + delay)
+                    if (event.retryCount + 1 < MAX_RETRIES) {
+                        shouldRetry = true
+                    }
                 }
+            } catch (_: Exception) {
+                shouldRetry = true
             }
         }
 
@@ -79,6 +83,8 @@ class OutboxWorker(
                 put("occurredAt", event.occurredAt ?: JSONObject.NULL)
                 put("ruleVersion", event.ruleVersion)
                 put("dedupeKey", event.dedupeKey)
+                val cfg = com.bridgenotibank.app.AppConfigStore(applicationContext)
+                put("skipTelegram", cfg.telegramEnabled && cfg.telegramBotToken.isNotBlank() && cfg.telegramTargetUserId.isNotBlank())
             }.toString().toByteArray(Charsets.UTF_8)
 
             val cleanBase = workerUrl.trim().trimEnd('/')

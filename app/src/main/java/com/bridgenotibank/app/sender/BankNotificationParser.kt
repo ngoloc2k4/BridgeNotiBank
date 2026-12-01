@@ -54,13 +54,15 @@ object BankNotificationParser {
     )
 
     private val AMOUNT_PATTERNS = listOf(
-        // Explicit "(+)150.000" or "+ 250,000 VND" (prioritized over balance numbers)
-        Regex("""(?:\(\+\)|\+)\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
+        // Explicit "(+)150.000" or "+ 250,000 VND" (formatted thousands or unformatted with explicit currency unit)
+        Regex("""(?:\(\+\)|\+)\s*(?:([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?|([0-9]{4,})\s*(?:VND|VNĐ|đ|d)\b)""", RegexOption.IGNORE_CASE),
         // "Nhan 500000 VND"
         Regex("""(?:nhan|nhận|cộng|cong|vao|vào|credit)\s*(?:\(\+\)|\+)?\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
         // Fallback: formatted amount anywhere
         Regex("""([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE)
     )
+
+    private val DEBIT_AMOUNT_REGEX = Regex("""(?:^|\s)-\s*[0-9]{1,3}(?:[.,][0-9]{3})+""")
 
     private val MEMO_PATTERNS = listOf(
         Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)""", RegexOption.IGNORE_CASE),
@@ -122,7 +124,7 @@ object BankNotificationParser {
         if (lowerContent.contains("chuyển đi") || lowerContent.contains("chuyen di") ||
             lowerContent.contains("thanh toan thanh cong") && lowerContent.contains("tru") ||
             lowerContent.contains("so du giam") || lowerContent.contains("số dư giảm") ||
-            lowerContent.contains("-") && !lowerContent.contains("+")
+            (DEBIT_AMOUNT_REGEX.containsMatchIn(lowerContent) && !lowerContent.contains("+"))
         ) {
             return null
         }
@@ -183,7 +185,11 @@ object BankNotificationParser {
         for (pattern in AMOUNT_PATTERNS) {
             val match = pattern.find(fullContent)
             if (match != null) {
-                val rawDigits = match.groupValues[1].replace(".", "").replace(",", "").trim()
+                val rawGroup = (1 until match.groupValues.size)
+                    .map { match.groupValues[it] }
+                    .firstOrNull { it.isNotBlank() }
+                    ?: continue
+                val rawDigits = rawGroup.replace(".", "").replace(",", "").trim()
                 val parsed = rawDigits.toLongOrNull()
                 if (parsed != null && parsed >= 1_000L) {
                     detectedAmount = parsed

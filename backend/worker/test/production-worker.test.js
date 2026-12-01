@@ -646,3 +646,89 @@ test("Slice 7: Monthly Archive State Machine, SHA-256 Verify, 24h Cleanup & Rest
   assert.equal(restoredEvents[0].eventId, "evt-oct-1");
   assert.equal(restoredEvents[1].eventId, "evt-oct-2");
 });
+
+test("Slice 8: Rate limiting (429), FCM token registration & Variant A FCM payload", async () => {
+  const fcmCalls = [];
+  const env = makeEnv({
+    fetch: async (url, init) => {
+      fcmCalls.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ name: "projects/test/messages/1" }), { status: 200 });
+    }
+  });
+
+  // 1. Rate limiting on /api/v1/pairing/request (limit 15/min/IP)
+  for (let i = 0; i < 15; i++) {
+    const r = await worker.fetch(new Request("https://worker.local/api/v1/pairing/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "1.2.3.4" },
+      body: JSON.stringify({ code: "000000", deviceId: "dev-1", role: "RECEIVER" })
+    }), env);
+    assert.equal(r.status, 400);
+  }
+  const blocked = await worker.fetch(new Request("https://worker.local/api/v1/pairing/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "1.2.3.4" },
+    body: JSON.stringify({ code: "000000", deviceId: "dev-1", role: "RECEIVER" })
+  }), env);
+  assert.equal(blocked.status, 429);
+
+  // 2. Pair a receiver and register its FCM token
+  const bRes = await worker.fetch(new Request("https://worker.local/api/v1/owner/bootstrap", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Owner-Secret": "test-admin-secret-xyz" },
+    body: JSON.stringify({ deviceId: "owner-1", name: "Owner" })
+  }), env);
+  const { ownerToken } = await bRes.json();
+
+  const genRes = await worker.fetch(new Request("https://worker.local/api/v1/pairing/generate", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}` }
+  }), env);
+  const { code } = await genRes.json();
+
+  await worker.fetch(new Request("https://worker.local/api/v1/pairing/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "5.6.7.8" },
+    body: JSON.stringify({ code, deviceId: "recv-fcm-1", name: "Receiver", role: "RECEIVER" })
+  }), env);
+
+  await worker.fetch(new Request("https://worker.local/api/v1/pairing/approve", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ code, deviceId: "recv-fcm-1" })
+  }), env);
+
+  const pollRes = await worker.fetch(new Request(`https://worker.local/api/v1/pairing/poll?code=${code}&deviceId=recv-fcm-1`), env);
+  const { deviceToken } = await pollRes.json();
+
+  const fcmRegRes = await worker.fetch(new Request("https://worker.local/api/v1/devices/fcm-token", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${deviceToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ fcmToken: "fcm-tok-abc-123" })
+  }), env);
+  assert.equal(fcmRegRes.status, 200);
+
+  // 3. Ingest event and verify FCM Variant A payload fields
+  const ingestRes = await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      eventId: "evt-fcm-var-a",
+      sourcePackage: "com.VCB",
+      bankLabel: "Vietcombank",
+      direction: "credit",
+      amountMinor: 320000,
+      observedAt: 1700000005000,
+      skipTelegram: true
+    })
+  }), env);
+  assert.equal(ingestRes.status, 201);
+  assert.equal(fcmCalls.length, 1);
+  const data = fcmCalls[0].body.message.data;
+  assert.equal(data.variant, "A");
+  assert.equal(data.direction, "credit");
+  assert.equal(data.eventId, "evt-fcm-var-a");
+  assert.equal(data.amountMinor, "320000");
+  assert.equal(data.observedAt, "1700000005000");
+  assert.ok(data.serverAcceptedAt);
+});

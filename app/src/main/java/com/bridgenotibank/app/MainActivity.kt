@@ -1529,8 +1529,7 @@ class MainActivity : Activity() {
 
     private fun saveQuietHoursToDb() {
         val masterEnabled = swQuietHoursSetting.isChecked
-        val targetModes = linkedSetOf(currentMode, AppMode.POS, AppMode.RECEIVER)
-            .filter { it != AppMode.STOPPED }
+        val targetModes = listOf(AppMode.POS, AppMode.RECEIVER)
         for (mode in targetModes) {
             quietHoursScheduler.clearSchedule(mode)
         }

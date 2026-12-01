@@ -171,4 +171,24 @@ class BankNotificationParserTest {
         assertEquals("ND:\\s*(.*)", obj.getString("memoRegex"))
         assertEquals("GD:\\s*([A-Za-z0-9]+)", obj.getString("txIdRegex"))
     }
+
+    @Test
+    fun testIgnoresPhoneNumberAndAllowsDashInMemo() {
+        val phoneOnly = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "Khach hang +84901234567 da dang ky nhan tin",
+            bigText = ""
+        )
+        assertNull(phoneOnly)
+
+        val dashInMemo = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "Tai khoan 0987654321 ghi co 500,000 VND. ND: Thanh toan HD-001",
+            bigText = ""
+        )
+        assertNotNull(dashInMemo)
+        assertEquals(500_000L, dashInMemo?.amountMinor)
+    }
 }

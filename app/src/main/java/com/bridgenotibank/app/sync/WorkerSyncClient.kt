@@ -55,8 +55,16 @@ object WorkerSyncClient {
         }
         conn.disconnect()
 
+        return parseSyncResponse(raw, cursor, recipientId)
+    }
+
+    fun parseSyncResponse(
+        raw: String,
+        fallbackCursor: Long,
+        recipientId: String
+    ): Pair<Long, List<InboxEvent>> {
         val root = JSONObject(raw)
-        val nextCursor = root.optLong("cursor", cursor)
+        val nextCursor = root.optLong("cursor", fallbackCursor)
         val arr = root.optJSONArray("events") ?: JSONArray()
         val out = ArrayList<InboxEvent>(arr.length())
         val nowMs = System.currentTimeMillis()
