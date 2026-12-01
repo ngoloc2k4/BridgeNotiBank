@@ -60,4 +60,10 @@ class VietnameseCurrencySpellerTest {
         val s24k = VietnameseCurrencySpeller.toSpokenWords(24_000L)
         assertTrue(s24k.contains("tư") && s24k.endsWith("đồng"))
     }
+
+    @Test
+    fun testQuadrillionAndAboveDoesNotTruncate() {
+        val oneQuadrillion = 1_000_000_000_000_000L
+        assertEquals("một triệu tỷ đồng", VietnameseCurrencySpeller.toSpokenWords(oneQuadrillion))
+    }
 }

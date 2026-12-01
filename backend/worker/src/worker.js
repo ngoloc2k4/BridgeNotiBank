@@ -169,6 +169,21 @@ async function authenticateRequest(request, env, now) {
 // Handler Implementations
 // ============================================================================
 
+async function timingSafeEqualStrings(a, b) {
+  const enc = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(String(a || ""))),
+    crypto.subtle.digest("SHA-256", enc.encode(String(b || "")))
+  ]);
+  const bytesA = new Uint8Array(hashA);
+  const bytesB = new Uint8Array(hashB);
+  let diff = a.length === b.length ? 0 : 1;
+  for (let i = 0; i < bytesA.length; i++) {
+    diff |= bytesA[i] ^ bytesB[i];
+  }
+  return diff === 0;
+}
+
 /** Ticket 11: Owner Bootstrap via OWNER_ADMIN_SECRET */
 async function handleOwnerBootstrap(request, env, now) {
   const secretHeader = request.headers.get("X-Owner-Secret") || "";
@@ -177,7 +192,7 @@ async function handleOwnerBootstrap(request, env, now) {
   const candidateSecret = secretHeader || bearerSecret;
 
   const expectedSecret = env.OWNER_ADMIN_SECRET;
-  if (!expectedSecret || candidateSecret !== expectedSecret) {
+  if (!expectedSecret || !(await timingSafeEqualStrings(candidateSecret, expectedSecret))) {
     return jsonResponse({ error: "Invalid or missing OWNER_ADMIN_SECRET" }, 401);
   }
 
@@ -219,7 +234,9 @@ async function handleOwnerBootstrap(request, env, now) {
 /** Ticket 12: Generate 10-minute One-Time Pairing Code */
 async function handlePairingGenerate(request, env, auth, now) {
   const nowMs = now();
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  const code = String(100000 + (buf[0] % 900000));
   const expiresAt = nowMs + 10 * 60 * 1000; // 10 minutes TTL
 
   await env.DB.prepare(
@@ -261,15 +278,19 @@ async function handlePairingRequest(request, env, now) {
     return jsonResponse({ error: "Pairing code is invalid, expired, or already used" }, 400);
   }
 
-  await env.DB.prepare(
+  const updateResult = await env.DB.prepare(
     `UPDATE pairing_codes
      SET status = 'REQUESTED',
          requested_device_id = ?,
          requested_name = ?,
          requested_role = ?,
          requested_at = ?
-     WHERE code = ?`
-  ).bind(deviceId, name, role, nowMs, code).run();
+     WHERE code = ? AND status = 'PENDING' AND expires_at > ?`
+  ).bind(deviceId, name, role, nowMs, code, nowMs).run();
+
+  if (!updateResult?.meta?.changes) {
+    return jsonResponse({ error: "Pairing code is invalid, expired, or already claimed" }, 409);
+  }
 
   return jsonResponse({
     success: true,
@@ -378,10 +399,14 @@ async function handlePairingPoll(url, env, now) {
 
   if (row.status === "APPROVED" && row.one_time_token) {
     const token = row.one_time_token;
-    // Consume one-time token immediately so it cannot be read again
-    await env.DB.prepare(
-      "UPDATE pairing_codes SET status = 'USED', one_time_token = NULL WHERE code = ?"
+    // Consume one-time token atomically so concurrent polls cannot both read it
+    const consumeRes = await env.DB.prepare(
+      "UPDATE pairing_codes SET status = 'USED', one_time_token = NULL WHERE code = ? AND status = 'APPROVED'"
     ).bind(code).run();
+
+    if (!consumeRes?.meta?.changes) {
+      return jsonResponse({ status: "USED" }, 409);
+    }
 
     return jsonResponse({
       status: "APPROVED",
@@ -417,9 +442,13 @@ async function handleRevokeDevice(request, env, now) {
   if (!deviceId) return jsonResponse({ error: "deviceId is required" }, 400);
 
   const nowMs = now();
-  await env.DB.prepare(
+  const revokeRes = await env.DB.prepare(
     "UPDATE paired_devices SET revoked_at = ? WHERE device_id = ?"
   ).bind(nowMs, deviceId).run();
+
+  if (!revokeRes?.meta?.changes) {
+    return jsonResponse({ error: "Device not found" }, 404);
+  }
 
   return jsonResponse({ success: true, revokedDeviceId: deviceId }, 200);
 }
@@ -445,8 +474,19 @@ async function handleIngestEvent(request, env, auth, now) {
   const observedAt = Number(body.observedAt);
   const occurredAt = body.occurredAt ? Number(body.occurredAt) : null;
 
-  // Strict Draft v1 validation: credit only, positive integer amountMinor
-  if (!eventId || !sourcePackage || !bankLabel || direction !== "credit" || !Number.isInteger(amountMinor) || amountMinor <= 0) {
+  // Strict Draft v1 validation: credit only, positive safe-integer amountMinor, valid scale
+  if (
+    !eventId ||
+    eventId.length > 128 ||
+    !sourcePackage ||
+    !bankLabel ||
+    direction !== "credit" ||
+    !Number.isInteger(amountMinor) ||
+    amountMinor <= 0 ||
+    amountMinor > Number.MAX_SAFE_INTEGER ||
+    !Number.isInteger(scale) ||
+    scale < 0
+  ) {
     return jsonResponse({ error: "Invalid event: direction must be credit and amountMinor > 0" }, 400);
   }
 
@@ -523,8 +563,13 @@ async function handleIngestEvent(request, env, auth, now) {
 
 /** Ticket 13: Cursor Sync Replay */
 async function handleCursorSync(url, env, auth, now) {
-  const cursor = Number(url.searchParams.get("cursor") || "0");
-  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || "50"), 1), 100);
+  const rawCursor = url.searchParams.get("cursor") ?? "0";
+  const rawLimit = url.searchParams.get("limit") ?? "50";
+  if (!/^\d+$/.test(rawCursor) || !/^\d+$/.test(rawLimit)) {
+    return jsonResponse({ error: "cursor and limit must be non-negative integers" }, 400);
+  }
+  const cursor = Number(rawCursor);
+  const limit = Math.min(Math.max(Number(rawLimit), 1), 100);
 
   const rows = await env.DB.prepare(
     `SELECT event_id, sender_id, server_sequence, source_package, bank_label,
@@ -580,6 +625,9 @@ async function handleDeviceAck(request, env, auth, now) {
   }
 
   const acks = Array.isArray(body) ? body : [body];
+  if (acks.length > 50) {
+    return jsonResponse({ error: "Batch acks limited to 50 items" }, 400);
+  }
   const nowMs = now();
 
   const statements = [];
@@ -587,10 +635,17 @@ async function handleDeviceAck(request, env, auth, now) {
     if (!ack.eventId) continue;
     statements.push(
       env.DB.prepare(
-        `INSERT OR REPLACE INTO device_acks (
+        `INSERT INTO device_acks (
            device_id, event_id, server_sequence, fcm_received_at,
            db_persisted_at, popup_shown_at, ack_sent_at, recorded_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(device_id, event_id) DO UPDATE SET
+           server_sequence = MAX(device_acks.server_sequence, excluded.server_sequence),
+           fcm_received_at = COALESCE(device_acks.fcm_received_at, excluded.fcm_received_at),
+           db_persisted_at = COALESCE(device_acks.db_persisted_at, excluded.db_persisted_at),
+           popup_shown_at = COALESCE(device_acks.popup_shown_at, excluded.popup_shown_at),
+           ack_sent_at = COALESCE(device_acks.ack_sent_at, excluded.ack_sent_at),
+           recorded_at = excluded.recorded_at`
       ).bind(
         auth.deviceId,
         ack.eventId,

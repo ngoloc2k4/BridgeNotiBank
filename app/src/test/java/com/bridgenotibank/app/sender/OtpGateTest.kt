@@ -26,7 +26,9 @@ class OtpGateTest {
             "Ma xac thuc: 998811. Vui long khong tiet lo ma nay.",
             "Mã xác thực chuyển tiền là 112233.",
             "Mã xác minh giao dịch trực tuyến: 334455.",
-            "Ma kich hoat Smart OTP la 556677."
+            "Ma kich hoat Smart OTP la 556677.",
+            "Mã của bạn là 482913",
+            "482913"
         )
         for (sample in samples) {
             assertTrue("Phải chặn tin OTP: '$sample'", OtpGate.isOtpOrAuth(sample))

@@ -34,26 +34,29 @@ class OutboxWorker(
 
         val db = com.bridgenotibank.app.storage.BridgeDatabaseHelper(applicationContext)
         val repo = OutboxRepository(db)
+        repo.pruneExpired()
         val events = repo.getPending(limit = 20)
 
         if (events.isEmpty()) return Result.success()
 
-        var allOk = true
+        var shouldRetry = false
         for (event in events) {
             val success = sendEvent(workerUrl, bearerToken, senderId, event)
             if (success != null) {
                 repo.markSent(event.eventId, success)
             } else {
                 val delay = backoffMs(event.retryCount)
-                repo.markFailed(event.eventId, System.currentTimeMillis() + delay)
-                allOk = false
+                repo.markFailed(event.eventId, System.currentTimeMillis() + delay, MAX_RETRIES)
+                if (event.retryCount + 1 < MAX_RETRIES) {
+                    shouldRetry = true
+                }
             }
         }
 
-        return if (allOk) Result.success() else Result.retry()
+        return if (shouldRetry) Result.retry() else Result.success()
     }
 
-    /** Gửi 1 event lên /event. Trả serverSequence nếu OK, null nếu thất bại. */
+    /** Gửi 1 event lên /api/v1/events. Trả serverSequence nếu OK, null nếu thất bại. */
     private suspend fun sendEvent(
         workerUrl: String,
         bearerToken: String,
@@ -78,7 +81,8 @@ class OutboxWorker(
                 put("dedupeKey", event.dedupeKey)
             }.toString().toByteArray(Charsets.UTF_8)
 
-            val conn = URL("$workerUrl/event").openConnection() as HttpURLConnection
+            val cleanBase = workerUrl.trim().trimEnd('/')
+            val conn = URL("$cleanBase/api/v1/events").openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.setRequestProperty("Authorization", "Bearer $bearerToken")
             conn.setRequestProperty("Content-Type", "application/json")
@@ -110,6 +114,7 @@ class OutboxWorker(
         const val KEY_WORKER_URL = "worker_url"
         const val KEY_BEARER_TOKEN = "bearer_token"
         const val KEY_SENDER_ID = "sender_id"
+        const val MAX_RETRIES = 5
         private const val WORK_NAME = "outbox_sender"
 
         /** Enqueue OutboxWorker với constraints mạng. */

@@ -27,4 +27,4 @@ data class OutboxEvent(
     val sentAt: Long? = null
 )
 
-enum class OutboxStatus { PENDING, SENT, FAILED }
+enum class OutboxStatus { PENDING, SENT, FAILED, DEAD }

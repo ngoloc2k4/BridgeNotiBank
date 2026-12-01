@@ -828,16 +828,20 @@ class MainActivity : Activity() {
         }
 
         // Audio & TTS
+        configStore.syncRuntimeConfigToDb(dbHelper)
         swTingTingAudio.setOnCheckedChangeListener { _, isChecked ->
             configStore.tingtingEnabled = isChecked
+            configStore.syncRuntimeConfigToDb(dbHelper)
             updateSoundButtonsState()
         }
         swTtsVoice.setOnCheckedChangeListener { _, isChecked ->
             configStore.ttsEnabled = isChecked
+            configStore.syncRuntimeConfigToDb(dbHelper)
             updateSoundButtonsState()
         }
         swAlarmChannel.setOnCheckedChangeListener { _, isChecked ->
             configStore.useAlarmAudio = isChecked
+            configStore.syncRuntimeConfigToDb(dbHelper)
         }
         btnTestAudioAndTts.setOnClickListener {
             Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
@@ -845,6 +849,7 @@ class MainActivity : Activity() {
         }
         btnSoundToggle.setOnClickListener {
             configStore.tingtingEnabled = !configStore.tingtingEnabled
+            configStore.syncRuntimeConfigToDb(dbHelper)
             swTingTingAudio.isChecked = configStore.tingtingEnabled
             updateSoundButtonsState()
         }
@@ -892,7 +897,7 @@ class MainActivity : Activity() {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Sender Channel", topic)
                 clipboard.setPrimaryClip(clip)
-                Toast.makeText(this, "Đã sao chép tên kênh: $topic", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã sao chép tên kênh bảo mật", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "Kênh chưa khởi tạo. Bấm 'Tạo Mã Ghép Nối' để khởi tạo.", Toast.LENGTH_SHORT).show()
             }
@@ -1101,6 +1106,8 @@ class MainActivity : Activity() {
 
     private fun activateSavedMode(mode: AppMode) {
         currentMode = mode
+        configStore.activeMode = mode
+        configStore.syncRuntimeConfigToDb(dbHelper)
         screenModeChooser.visibility = View.GONE
 
         // Configure tab label
@@ -1511,30 +1518,25 @@ class MainActivity : Activity() {
 
     private fun saveQuietHoursToDb() {
         val masterEnabled = swQuietHoursSetting.isChecked
-        quietHoursScheduler.clearSchedule(currentMode)
-        quietHoursScheduler.clearSchedule(AppMode.POS)
-        quietHoursScheduler.clearSchedule(AppMode.RECEIVER)
+        val targetModes = linkedSetOf(currentMode, AppMode.POS, AppMode.RECEIVER)
+            .filter { it != AppMode.STOPPED }
+        for (mode in targetModes) {
+            quietHoursScheduler.clearSchedule(mode)
+        }
 
         for ((_, sched) in perDayQuietSchedules) {
             val dayEnabled = masterEnabled && sched.enabled
-            quietHoursScheduler.addInterval(
-                QuietHoursInterval(
-                    mode = currentMode,
-                    dayOfWeek = sched.dayOfWeek,
-                    startMinute = sched.startMinute,
-                    endMinute = sched.endMinute,
-                    enabled = dayEnabled
+            for (mode in targetModes) {
+                quietHoursScheduler.addInterval(
+                    QuietHoursInterval(
+                        mode = mode,
+                        dayOfWeek = sched.dayOfWeek,
+                        startMinute = sched.startMinute,
+                        endMinute = sched.endMinute,
+                        enabled = dayEnabled
+                    )
                 )
-            )
-            quietHoursScheduler.addInterval(
-                QuietHoursInterval(
-                    mode = AppMode.POS,
-                    dayOfWeek = sched.dayOfWeek,
-                    startMinute = sched.startMinute,
-                    endMinute = sched.endMinute,
-                    enabled = dayEnabled
-                )
-            )
+            }
         }
         updateQuietHoursActiveDayUI()
         updateQuietHoursSummaryText()
@@ -1557,7 +1559,10 @@ class MainActivity : Activity() {
         val deviceIdStr = configStore.deviceId.ifBlank { fallbackId }
         txtInfoDeviceId.text = "Mã thiết bị: $deviceIdStr"
         txtInfoAppMode.text = "Chế độ hiện tại: ${currentMode.name} (Chính thức)"
-        txtInfoAppVersion.text = "Phiên bản: 1.0.0 (Build 48) • Release Keystore Verified"
+        val pkgInfo = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        val vName = pkgInfo?.versionName ?: "0.1.0"
+        val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo?.longVersionCode ?: 1L else @Suppress("DEPRECATION") (pkgInfo?.versionCode?.toLong() ?: 1L)
+        txtInfoAppVersion.text = "Phiên bản: $vName (Build $vCode)"
 
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val isOnline = cm?.activeNetworkInfo?.isConnectedOrConnecting == true
@@ -1791,6 +1796,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isBankEnabled(
+        packageName: String,
+        allowedInDb: Set<String> = dbHelper.getAllowedPackages()
+    ): Boolean = !dbHelper.isPackageUserDisabled(packageName) && packageName in allowedInDb
+
     private fun setupBankAppsWhitelist() {
         renderBankAppList()
 
@@ -1877,12 +1887,7 @@ class MainActivity : Activity() {
         // Active count: only those enabled
         var enabledCount = 0
         for (app in matchedApps) {
-            val isEnabled = if (dbHelper.isPackageUserDisabled(app.packageName)) {
-                false
-            } else {
-                app.packageName in allowedInDb || !dbHelper.isPackageUserDisabled(app.packageName)
-            }
-            if (isEnabled) enabledCount++
+            if (isBankEnabled(app.packageName, allowedInDb)) enabledCount++
         }
         updateBankAppsCount(enabledCount)
 
@@ -1946,18 +1951,14 @@ class MainActivity : Activity() {
                 txtHistoryBadge.setTextColor(Color.parseColor(if (rawNotifs.isNotEmpty()) "#10B981" else "#94A3B8"))
             }
 
-            val isAllowed = if (dbHelper.isPackageUserDisabled(app.packageName)) {
-                false
-            } else {
-                app.packageName in allowedInDb || !dbHelper.isPackageUserDisabled(app.packageName)
-            }
-            swToggle.isChecked = isAllowed
+            swToggle.isChecked = isBankEnabled(app.packageName, allowedInDb)
             swToggle.setOnCheckedChangeListener { _, isChecked ->
                 dbHelper.setPackageAllowed(app.packageName, app.displayName, isChecked)
                 dbHelper.setPackageUserDisabled(app.packageName, !isChecked)
+                val refreshedAllowed = dbHelper.getAllowedPackages()
                 var count = 0
                 for (a in matchedApps) {
-                    if (!dbHelper.isPackageUserDisabled(a.packageName) && (a.packageName in dbHelper.getAllowedPackages())) count++
+                    if (isBankEnabled(a.packageName, refreshedAllowed)) count++
                 }
                 updateBankAppsCount(count)
             }
@@ -2152,14 +2153,15 @@ class MainActivity : Activity() {
             txtBadge.text = app.shortCode
         }
 
-        val isEnabled = !dbHelper.isPackageUserDisabled(app.packageName) && (app.packageName in dbHelper.getAllowedPackages())
-        swToggle.isChecked = isEnabled
+        swToggle.isChecked = isBankEnabled(app.packageName)
         swToggle.setOnCheckedChangeListener { _, isChecked ->
             dbHelper.setPackageAllowed(app.packageName, app.displayName, isChecked)
             dbHelper.setPackageUserDisabled(app.packageName, !isChecked)
             renderBankAppList()
         }
         btnClose.setOnClickListener { dialog.dismiss() }
+
+        fun isBankEnabledCheck() = isBankEnabled(app.packageName)
 
         fun formatConfigJson(amt: String, memo: String, tx: String): String {
             val obj = JSONObject()
@@ -3042,16 +3044,17 @@ Yêu cầu:
     }
 
     private fun getRelativeTimeSpan(timestamp: Long): String {
-        val diff = System.currentTimeMillis() - timestamp
+        val diff = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
         val seconds = diff / 1000
         val minutes = seconds / 60
         val hours = minutes / 60
+        val days = hours / 24
 
         return when {
             seconds < 60 -> "Vừa xong"
             minutes < 60 -> "$minutes phút trước"
             hours < 24 -> "$hours giờ trước"
-            else -> "Hôm nay"
+            else -> "$days ngày trước"
         }
     }
 
@@ -3226,7 +3229,7 @@ Yêu cầu:
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Pairing Code", currentOtp)
                 clipboard.setPrimaryClip(clip)
-                Toast.makeText(this, "Đã sao chép mã: $currentOtp", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã sao chép mã ghép nối", Toast.LENGTH_SHORT).show()
             }
         }
 

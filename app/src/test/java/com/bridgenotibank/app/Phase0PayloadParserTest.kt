@@ -59,6 +59,32 @@ class Phase0PayloadParserTest {
             )
         )
         assertNull(Phase0PayloadParser.parseFcmData(mapOf("variant" to "B", "hintSequence" to "0")))
+        assertNull(
+            Phase0PayloadParser.parseFcmData(
+                mapOf(
+                    "variant" to "A",
+                    "eventId" to "evt-zero",
+                    "bankLabel" to "TPBank",
+                    "direction" to "credit",
+                    "amountMinor" to "0",
+                    "observedAt" to "1700000001000",
+                    "serverSequence" to "2"
+                )
+            )
+        )
+        assertNull(
+            Phase0PayloadParser.parseFcmData(
+                mapOf(
+                    "variant" to "A",
+                    "eventId" to "evt-debit",
+                    "bankLabel" to "TPBank",
+                    "direction" to "debit",
+                    "amountMinor" to "50000",
+                    "observedAt" to "1700000001000",
+                    "serverSequence" to "3"
+                )
+            )
+        )
     }
 
     @Test

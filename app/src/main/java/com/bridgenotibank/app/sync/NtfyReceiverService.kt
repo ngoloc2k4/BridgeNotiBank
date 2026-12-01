@@ -47,6 +47,7 @@ class NtfyReceiverService : Service() {
         super.onCreate()
         configStore = AppConfigStore(this)
         dbHelper = BridgeDatabaseHelper(this)
+        configStore.syncRuntimeConfigToDb(dbHelper)
         inboxRepo = InboxRepository(dbHelper)
         quietHoursScheduler = QuietHoursScheduler(dbHelper)
         audioPlayer = TingTingAudioPlayer()
@@ -98,11 +99,12 @@ class NtfyReceiverService : Service() {
 
             if (channelTopic.isBlank() || aesKeyBase64.isBlank()) {
                 Log.w(TAG, "ntfyChannelTopic or ntfyAesKey is blank. Pairing required before starting listener.")
+                isRunning.set(false)
                 updateNotification("Chưa ghép nối: Vui lòng ghép đôi với máy chính.")
                 return
             }
 
-            updateNotification("Đang lắng nghe: $channelTopic (Mã hóa AES-256)")
+            updateNotification("Đang lắng nghe kênh bảo mật (AES-256)")
 
             listenerThread = Thread({
                 var backoffMs = 2000L
@@ -110,13 +112,14 @@ class NtfyReceiverService : Service() {
                     Base64Compat.decode(aesKeyBase64)
                 } catch (e: Exception) {
                     Log.e(TAG, "Invalid AES key in storage", e)
+                    isRunning.set(false)
                     return@Thread
                 }
 
                 while (isRunning.get()) {
                     try {
                         val lastSyncId = configStore.ntfyLastSyncId.takeIf { it.isNotBlank() }
-                        Log.i(TAG, "Subscribing to ntfy topic $channelTopic (since=$lastSyncId)...")
+                        Log.d(TAG, "Subscribing to ntfy stream (hasSince=${lastSyncId != null})...")
 
                         NtfyClient.subscribeJsonStream(
                             baseUrl = serverUrl,
@@ -153,14 +156,23 @@ class NtfyReceiverService : Service() {
     }
 
     private fun handleEncryptedMessage(msg: NtfyMessage, keyBytes: ByteArray) {
-        try {
+        val obj = try {
             val cipherText = msg.message ?: return
             val plainText = CryptoHelper.decrypt(cipherText, keyBytes)
-            val obj = JSONObject(plainText)
+            JSONObject(plainText)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to decrypt incoming transaction: ${e.message}")
+            return
+        }
 
+        try {
             val eventId = obj.optString("eventId", "NTFY-${msg.id.ifBlank { UUID.randomUUID().toString().take(8) }}")
             val bank = obj.optString("bank", "Ngân Hàng")
             val amountMinor = obj.optLong("amountMinor", 0L)
+            if (amountMinor <= 0L) {
+                Log.w(TAG, "Ignoring non-positive amountMinor ($amountMinor) for eventId=$eventId")
+                return
+            }
             val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
             val txId = obj.optString("txId", "")
             val timestamp = obj.optLong("timestamp", msg.time * 1000)
@@ -202,9 +214,9 @@ class NtfyReceiverService : Service() {
             }
             sendBroadcast(broadcastIntent)
 
-            Log.i(TAG, "Processed transaction: +$amountMinor from $bank (eventId=$eventId)")
+            Log.d(TAG, "Processed incoming transaction (eventId=$eventId)")
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to decrypt incoming transaction: ${e.message}")
+            Log.e(TAG, "Failed to process decrypted transaction: ${e.message}", e)
         }
     }
 

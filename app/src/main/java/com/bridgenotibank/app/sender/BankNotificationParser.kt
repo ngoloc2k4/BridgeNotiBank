@@ -54,10 +54,12 @@ object BankNotificationParser {
     )
 
     private val AMOUNT_PATTERNS = listOf(
-        // "+ 250,000 VND" or "+250.000d"
-        Regex("""[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
+        // Explicit "(+)150.000" or "+ 250,000 VND" (prioritized over balance numbers)
+        Regex("""(?:\(\+\)|\+)\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
         // "Nhan 500000 VND"
-        Regex("""(?:nhan|nhận|cộng|cong|vao|vào|credit)\s*[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})*|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE)
+        Regex("""(?:nhan|nhận|cộng|cong|vao|vào|credit)\s*(?:\(\+\)|\+)?\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
+        // Fallback: formatted amount anywhere
+        Regex("""([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE)
     )
 
     private val MEMO_PATTERNS = listOf(

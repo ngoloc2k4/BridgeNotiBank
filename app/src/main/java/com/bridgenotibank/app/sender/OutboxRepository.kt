@@ -51,17 +51,32 @@ class OutboxRepository(private val db: BridgeDatabaseHelper) {
         db.writableDatabase.update("outbox", values, "event_id = ?", arrayOf(eventId))
     }
 
-    /** Đánh dấu event là FAILED và lên lịch retry. */
+    /** Đánh dấu event là FAILED và lên lịch retry; chuyển DEAD nếu vượt [maxRetries]. */
     @Synchronized
-    fun markFailed(eventId: String, nextAttemptMs: Long) {
-        val values = ContentValues().apply {
-            put("status", OutboxStatus.FAILED.name)
-            put("next_attempt_at", nextAttemptMs)
-        }
-        // Tăng retry_count
+    fun markFailed(eventId: String, nextAttemptMs: Long, maxRetries: Int = 5) {
         db.writableDatabase.execSQL(
-            "UPDATE outbox SET status = 'FAILED', retry_count = retry_count + 1, next_attempt_at = ? WHERE event_id = ?",
-            arrayOf(nextAttemptMs, eventId)
+            """
+            UPDATE outbox
+            SET retry_count = retry_count + 1,
+                status = CASE WHEN retry_count + 1 >= ? THEN 'DEAD' ELSE 'FAILED' END,
+                next_attempt_at = ?
+            WHERE event_id = ?
+            """.trimIndent(),
+            arrayOf(maxRetries, nextAttemptMs, eventId)
+        )
+    }
+
+    /** Xóa các event đã SENT/DEAD hoặc quá hạn TTL [maxAgeMs]. */
+    @Synchronized
+    fun pruneExpired(
+        maxAgeMs: Long = 7L * 24 * 60 * 60 * 1000,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val cutoff = nowMs - maxAgeMs
+        return db.writableDatabase.delete(
+            "outbox",
+            "created_at < ? AND status IN ('SENT', 'DEAD')",
+            arrayOf(cutoff.toString())
         )
     }
 

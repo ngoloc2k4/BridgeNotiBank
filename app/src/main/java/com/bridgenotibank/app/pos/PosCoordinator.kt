@@ -72,12 +72,11 @@ class PosCoordinator(
         // 6. Active Alert (Ting Ting + Tier-1 Banner / Fallback notification)
         var audioPlayed = false
         if (dbHelper.isTingTingEnabled(AppMode.POS)) {
-            audioPlayer.playForMode(
+            audioPlayed = audioPlayer.playForMode(
                 mode = AppMode.POS,
                 enabledForMode = true,
                 useAlarmStream = dbHelper.isUseAlarmAudio()
             )
-            audioPlayed = true
         }
 
         var bannerShown = false

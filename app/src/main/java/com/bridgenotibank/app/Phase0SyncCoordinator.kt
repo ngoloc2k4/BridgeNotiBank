@@ -63,13 +63,21 @@ class Phase0SyncCoordinator(
         while (pages < 20) {
             pages++
             val currentCursor = store.getCursor()
-            val response = transport.syncSince(currentCursor)
+            val response = try {
+                transport.syncSince(currentCursor)
+            } catch (_: Exception) {
+                break
+            }
             for (event in response.events) {
-                val persistedAt = clock()
-                val inserted = store.persistEvent(event, fcmReceivedAt, persistedAt)
-                if (inserted) {
-                    newCount++
-                    notifyAndAck(event, fcmReceivedAt, persistedAt)
+                try {
+                    val persistedAt = clock()
+                    val inserted = store.persistEvent(event, fcmReceivedAt, persistedAt)
+                    if (inserted) {
+                        newCount++
+                        notifyAndAck(event, fcmReceivedAt, persistedAt)
+                    }
+                } catch (_: Exception) {
+                    // Continue processing remaining events in page
                 }
             }
             if (response.nextCursor > currentCursor) {
@@ -85,9 +93,13 @@ class Phase0SyncCoordinator(
     private fun notifyAndAck(event: Phase0Event, fcmReceivedAt: Long?, persistedAt: Long) {
         val ageMs = clock() - event.observedAt
         val popupShownAt: Long? = if (ageMs <= LATE_EVENT_CUTOFF_MS) {
-            val shown = alertSink.showEventAlert(event)
-            store.markPopupShown(event.eventId, shown)
-            shown
+            try {
+                val shown = alertSink.showEventAlert(event)
+                store.markPopupShown(event.eventId, shown)
+                shown
+            } catch (_: Exception) {
+                null
+            }
         } else {
             null
         }

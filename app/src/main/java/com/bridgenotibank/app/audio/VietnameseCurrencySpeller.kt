@@ -7,7 +7,7 @@ package com.bridgenotibank.app.audio
 object VietnameseCurrencySpeller {
 
     private val DIGITS = arrayOf("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín")
-    private val UNITS = arrayOf("", "nghìn", "triệu", "tỷ", "nghìn tỷ")
+    private val UNITS = arrayOf("", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ", "tỷ tỷ")
 
     /**
      * Converts a numeric amount into spoken Vietnamese words ending with "đồng".

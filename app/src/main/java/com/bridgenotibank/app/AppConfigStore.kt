@@ -27,8 +27,8 @@ class AppConfigStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_WORKER_URL, value.trim().trimEnd('/')).apply()
 
     var workerToken: String
-        get() = prefs.getString(KEY_WORKER_TOKEN, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_WORKER_TOKEN, value.trim()).apply()
+        get() = getSecret(KEY_WORKER_TOKEN)
+        set(value) = putSecret(KEY_WORKER_TOKEN, value.trim())
 
     var deviceId: String
         get() {
@@ -44,8 +44,8 @@ class AppConfigStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_DEVICE_ID, value.trim()).apply()
 
     var telegramBotToken: String
-        get() = prefs.getString(KEY_TELEGRAM_BOT_TOKEN, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_TELEGRAM_BOT_TOKEN, value.trim()).apply()
+        get() = getSecret(KEY_TELEGRAM_BOT_TOKEN)
+        set(value) = putSecret(KEY_TELEGRAM_BOT_TOKEN, value.trim())
 
     var telegramTargetUserId: String
         get() = prefs.getString(KEY_TELEGRAM_TARGET_USER_ID, "") ?: ""
@@ -84,8 +84,8 @@ class AppConfigStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_WEBHOOK_URL, value.trim()).apply()
 
     var webhookSecret: String
-        get() = prefs.getString(KEY_WEBHOOK_SECRET, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_WEBHOOK_SECRET, value.trim()).apply()
+        get() = getSecret(KEY_WEBHOOK_SECRET)
+        set(value) = putSecret(KEY_WEBHOOK_SECRET, value.trim())
 
     var webhookEnabled: Boolean
         get() = prefs.getBoolean(KEY_WEBHOOK_ENABLED, false)
@@ -100,8 +100,8 @@ class AppConfigStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_NTFY_CHANNEL_TOPIC, value.trim()).apply()
 
     var ntfyAesKey: String
-        get() = prefs.getString(KEY_NTFY_AES_KEY, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_NTFY_AES_KEY, value.trim()).apply()
+        get() = getSecret(KEY_NTFY_AES_KEY)
+        set(value) = putSecret(KEY_NTFY_AES_KEY, value.trim())
 
     var ntfyEnabled: Boolean
         get() = prefs.getBoolean(KEY_NTFY_ENABLED, true)
@@ -110,6 +110,16 @@ class AppConfigStore(context: Context) {
     var ntfyLastSyncId: String
         get() = prefs.getString(KEY_NTFY_LAST_SYNC_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim()).apply()
+
+    fun syncRuntimeConfigToDb(dbHelper: com.bridgenotibank.app.storage.BridgeDatabaseHelper) {
+        dbHelper.saveMode(activeMode)
+        dbHelper.setTingTingEnabled(AppMode.SENDER, tingtingEnabled)
+        dbHelper.setTingTingEnabled(AppMode.RECEIVER, tingtingEnabled)
+        dbHelper.setTingTingEnabled(AppMode.POS, tingtingEnabled)
+        dbHelper.setSenderTtsEnabled(ttsEnabled)
+        dbHelper.setReceiverTtsEnabled(ttsEnabled)
+        dbHelper.setUseAlarmAudio(useAlarmAudio)
+    }
 
     fun ensureNtfyCredentials(): Pair<String, String> {
         var topic = ntfyChannelTopic
@@ -152,7 +162,90 @@ class AppConfigStore(context: Context) {
             .replace(">", "&gt;")
     }
 
+    private fun getSecret(key: String): String {
+        val raw = prefs.getString(key, "") ?: ""
+        if (raw.isEmpty()) return ""
+        if (!raw.startsWith(ENC_PREFIX)) {
+            // Migrate legacy plaintext secret to Keystore-encrypted form if Keystore is available
+            putSecret(key, raw)
+            return raw
+        }
+        return decryptWithKeystore(raw.removePrefix(ENC_PREFIX)) ?: ""
+    }
+
+    private fun putSecret(key: String, value: String) {
+        if (value.isEmpty()) {
+            prefs.edit().putString(key, "").apply()
+            return
+        }
+        val encrypted = encryptWithKeystore(value)
+        val stored = if (encrypted != null) "$ENC_PREFIX$encrypted" else value
+        prefs.edit().putString(key, stored).apply()
+    }
+
+    private fun getOrCreateKeystoreKey(): javax.crypto.SecretKey? {
+        return try {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = ks.getKey(KEYSTORE_ALIAS, null) as? javax.crypto.SecretKey
+            if (existing != null) return existing
+            val gen = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore"
+            )
+            val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                    android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            gen.init(spec)
+            gen.generateKey()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun encryptWithKeystore(plainText: String): String? {
+        return try {
+            val key = getOrCreateKeystoreKey() ?: return null
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ct = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ct, 0, combined, iv.size, ct.size)
+            Base64Compat.encodeToString(combined)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decryptWithKeystore(encoded: String): String? {
+        return try {
+            val combined = Base64Compat.decode(encoded)
+            if (combined.size <= 12) return null
+            val iv = combined.copyOfRange(0, 12)
+            val ct = combined.copyOfRange(12, combined.size)
+            val key = getOrCreateKeystoreKey() ?: return null
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                key,
+                javax.crypto.spec.GCMParameterSpec(128, iv)
+            )
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     companion object {
+        private const val KEYSTORE_ALIAS = "bridgenotibank_prefs_aes"
+        private const val ENC_PREFIX = "enc:v1:"
         const val DEFAULT_TELEGRAM_TEMPLATE = """🔔 <b>BIẾN ĐỘNG SỐ DƯ (+{amount})</b>
 🏦 <b>Ngân hàng:</b> {bank}
 💰 <b>Số tiền:</b> +{amount}

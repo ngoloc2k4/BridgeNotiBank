@@ -1683,7 +1683,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Phiên bản: 1.0.0 (Build 48) • Release Keystore Verified"
+                        android:text="Phiên bản: Đang tải..."
                         android:textColor="@color/color_text_secondary"
                         android:textSize="13sp" />
 
@@ -2019,7 +2019,7 @@
                             android:background="@drawable/bg_badge_neutral"
                             android:paddingHorizontal="8dp"
                             android:paddingVertical="3dp"
-                            android:text="Đang bật: 13 app"
+                            android:text="Đang bật: 0 app"
                             android:textColor="@color/color_inflow_green"
                             android:textSize="11sp"
                             android:textStyle="bold" />

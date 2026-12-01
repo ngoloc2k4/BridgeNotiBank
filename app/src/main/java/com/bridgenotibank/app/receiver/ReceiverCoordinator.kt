@@ -71,24 +71,27 @@ class ReceiverCoordinator(
         // 5. Active Alerting (Ting Ting + optional TTS + Notification)
         var audioPlayed = false
         if (dbHelper.isTingTingEnabled(AppMode.RECEIVER)) {
-            audioPlayer.playForMode(
+            audioPlayed = audioPlayer.playForMode(
                 mode = AppMode.RECEIVER,
                 enabledForMode = true,
                 useAlarmStream = dbHelper.isUseAlarmAudio()
             )
-            audioPlayed = true
         }
 
         var ttsSpoken = false
         if (dbHelper.isReceiverTtsEnabled() && ttsPlayer != null) {
-            val formatted = Phase0AmountFormatter.formatCredit(
-                event.amountMinor.toString(),
-                event.currency,
-                event.scale
-            )
+            val spokenOrFormatted = if (event.currency.equals("VND", ignoreCase = true) && event.scale == 0) {
+                com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(event.amountMinor)
+            } else {
+                Phase0AmountFormatter.formatCredit(
+                    event.amountMinor.toString(),
+                    event.currency,
+                    event.scale
+                )
+            }
             ttsSpoken = ttsPlayer.speakCredit(
                 bankLabel = event.bankLabel,
-                formattedAmount = formatted,
+                formattedAmount = spokenOrFormatted,
                 generation = modeGenerationProvider(),
                 modeProvider = modeProvider
             )

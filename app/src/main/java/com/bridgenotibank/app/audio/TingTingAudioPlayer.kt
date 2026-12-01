@@ -14,11 +14,12 @@ class TingTingAudioPlayer {
     private val pcmSamples: ShortArray by lazy { synthesizeTingTingChime() }
     private var activeTrack: AudioTrack? = null
 
-    fun playForMode(mode: AppMode, enabledForMode: Boolean, useAlarmStream: Boolean) {
-        if (mode == AppMode.STOPPED || !enabledForMode) {
-            return
+    fun playForMode(mode: AppMode, enabledForMode: Boolean, useAlarmStream: Boolean): Boolean {
+        if (mode == AppMode.STOPPED || !enabledForMode || audioExecutor.isShutdown) {
+            return false
         }
         playRaw(useAlarmStream)
+        return true
     }
 
     fun playRaw(useAlarmStream: Boolean) {

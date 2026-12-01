@@ -16,6 +16,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     private val isReady = AtomicBoolean(false)
     private val currentModeGeneration = AtomicLong(0L)
+    private val utteranceCounter = AtomicLong(0L)
     private var tts: TextToSpeech? = null
 
     init {
@@ -55,11 +56,11 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
         }
 
         val speechText = "Đã nhận $formattedAmount từ $bankLabel"
-        val utteranceId = "credit-$generation-${System.currentTimeMillis()}"
+        val utteranceId = "credit-$generation-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
 
         val code = tts?.speak(
             speechText,
-            TextToSpeech.QUEUE_FLUSH,
+            TextToSpeech.QUEUE_ADD,
             null,
             utteranceId
         )

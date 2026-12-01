@@ -34,6 +34,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     private lateinit var dbHelper: BridgeDatabaseHelper
     private lateinit var inboxRepository: InboxRepository
+    private lateinit var outboxRepository: OutboxRepository
     private lateinit var configStore: AppConfigStore
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioPlayer: TingTingAudioPlayer? = null
@@ -44,6 +45,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         super.onCreate()
         dbHelper = BridgeDatabaseHelper(applicationContext)
         inboxRepository = InboxRepository(dbHelper)
+        outboxRepository = OutboxRepository(dbHelper)
         configStore = AppConfigStore(applicationContext)
         audioPlayer = TingTingAudioPlayer()
         ttsPlayer = AppTtsPlayer(applicationContext)
@@ -69,89 +71,124 @@ class BankNotificationListenerService : NotificationListenerService() {
         super.onNotificationPosted(sbn)
         if (sbn == null) return
 
-        val packageName = sbn.packageName ?: return
+        try {
+            val packageName = sbn.packageName ?: return
 
-        // 1. Verify if package is in allowed list (strict fail-closed)
-        if (!dbHelper.isPackageAllowed(packageName)) {
-            return
-        }
+            // 1. Verify if package is in allowed list (strict fail-closed)
+            if (!dbHelper.isPackageAllowed(packageName)) {
+                return
+            }
 
-        val notification = sbn.notification ?: return
-        val extras = notification.extras ?: return
+            val notification = sbn.notification ?: return
+            val extras = notification.extras ?: return
 
-        val title = extras.getString(Notification.EXTRA_TITLE).orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+            val title = extras.getString(Notification.EXTRA_TITLE).orEmpty()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
 
-        // 2. Fail-Closed Zero-OTP Gate: reject authentication/OTP notifications without persistence or raw logging
-        val fullContent = "$title\n$text\n$bigText".trim()
-        val verdict = OtpGate.evaluate(fullContent)
-        if (verdict is OtpGate.Verdict.Rejected) {
-            Log.w(TAG, "Notification from $packageName rejected by OtpGate: ${verdict.reason}")
-            return
-        }
+            // 2. Fail-Closed Zero-OTP Gate: reject authentication/OTP notifications without persistence or raw logging
+            val fullContent = "$title\n$text\n$bigText".trim()
+            val verdict = OtpGate.evaluate(fullContent)
+            if (verdict is OtpGate.Verdict.Rejected) {
+                Log.w(TAG, "Notification from $packageName rejected by OtpGate: ${verdict.reason}")
+                return
+            }
 
-        // Save into raw_notifications table (only non-OTP notifications)
-        runCatching {
-            dbHelper.insertRawNotification(
-                packageName = packageName,
-                bankLabel = BankNotificationParser.resolveBankLabel(packageName, title),
-                title = title,
-                text = text,
-                bigText = bigText,
-                postTime = sbn.postTime
+            // Save into raw_notifications table (only non-OTP notifications)
+            runCatching {
+                dbHelper.insertRawNotification(
+                    packageName = packageName,
+                    bankLabel = BankNotificationParser.resolveBankLabel(packageName, title),
+                    title = title,
+                    text = text,
+                    bigText = bigText,
+                    postTime = sbn.postTime
+                )
+            }
+
+            // 3. Parse banking notification with custom regex if configured
+            val customRegex = runCatching { dbHelper.getCustomRegex(packageName) }.getOrNull()
+            val parsed = BankNotificationParser.parseNotification(packageName, title, text, bigText, customRegex) ?: return
+
+            Log.d(TAG, "Matched credit event from ${parsed.bankLabel}")
+
+            val now = System.currentTimeMillis()
+            val eventId = "NT-${UUID.randomUUID().toString().take(12)}"
+
+            // 3. Persist to Inbox / Outbox
+            val inboxEvent = InboxEvent(
+                recipientId = configStore.deviceId.ifBlank { "LOCAL-DEVICE" },
+                eventId = eventId,
+                serverSequence = now,
+                senderId = configStore.deviceId.ifBlank { "SENDER-STATION" },
+                sourcePackage = packageName,
+                bankLabel = parsed.bankLabel,
+                amountMinor = parsed.amountMinor,
+                accountMasked = "***",
+                memo = parsed.memo,
+                observedAt = now,
+                acceptedAt = now,
+                persistedAt = now
             )
+            val persisted = inboxRepository.persistEvent(inboxEvent)
+            if (!persisted) {
+                Log.w(TAG, "Failed or duplicate persistEvent for eventId=$eventId")
+            }
+
+            val senderId = configStore.deviceId.ifBlank { "SENDER-STATION" }
+            val outboxEvent = OutboxEvent(
+                eventId = eventId,
+                senderId = senderId,
+                sourcePackage = packageName,
+                bankLabel = parsed.bankLabel,
+                direction = "credit",
+                amountMinor = parsed.amountMinor,
+                currency = "VND",
+                scale = 0,
+                accountMasked = "***",
+                memo = parsed.memo,
+                observedAt = now,
+                occurredAt = sbn.postTime,
+                ruleVersion = 1,
+                dedupeKey = eventId,
+                createdAt = now
+            )
+            outboxRepository.enqueue(outboxEvent)
+            if (configStore.workerUrl.isNotBlank() && configStore.workerToken.isNotBlank()) {
+                OutboxWorker.enqueue(
+                    context = applicationContext,
+                    workerUrl = configStore.workerUrl,
+                    bearerToken = configStore.workerToken,
+                    senderId = senderId
+                )
+            }
+
+            // 4. Play TingTing & Vietnamese TTS announcement
+            mainHandler.post {
+                announceTransaction(parsed.amountMinor, parsed.bankLabel)
+            }
+
+            // 5. Send to Telegram with custom formatted template
+            forwardToTelegramIfEnabled(parsed, now)
+
+            // 6. Forward to Custom Webhook if configured
+            forwardToWebhookIfEnabled(parsed, now)
+
+            // 7. Forward encrypted transaction to ntfy P2P channel using the same eventId
+            forwardToNtfyIfEnabled(parsed, packageName, now, eventId)
+
+            // 8. Broadcast local event so MainActivity UI updates in real time
+            val broadcastIntent = Intent(ACTION_NEW_TRANSACTION).apply {
+                putExtra(EXTRA_AMOUNT, parsed.amountMinor)
+                putExtra(EXTRA_BANK, parsed.bankLabel)
+                putExtra(EXTRA_MEMO, parsed.memo)
+                putExtra(EXTRA_TX_ID, parsed.txId)
+                setPackage(applicationContext.packageName)
+            }
+            sendBroadcast(broadcastIntent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unhandled error in onNotificationPosted", e)
         }
-
-        // 3. Parse banking notification with custom regex if configured
-        val customRegex = runCatching { dbHelper.getCustomRegex(packageName) }.getOrNull()
-        val parsed = BankNotificationParser.parseNotification(packageName, title, text, bigText, customRegex) ?: return
-
-        Log.i(TAG, "Matched transaction: +${parsed.amountMinor} from ${parsed.bankLabel} (${parsed.txId})")
-
-        val now = System.currentTimeMillis()
-        val eventId = "NT-${UUID.randomUUID().toString().take(12)}"
-
-        // 3. Persist to Inbox / Outbox
-        val inboxEvent = InboxEvent(
-            recipientId = configStore.deviceId.ifBlank { "LOCAL-DEVICE" },
-            eventId = eventId,
-            serverSequence = now,
-            senderId = configStore.deviceId.ifBlank { "SENDER-STATION" },
-            sourcePackage = packageName,
-            bankLabel = parsed.bankLabel,
-            amountMinor = parsed.amountMinor,
-            accountMasked = "***",
-            memo = parsed.memo,
-            observedAt = now,
-            acceptedAt = now,
-            persistedAt = now
-        )
-        inboxRepository.persistEvent(inboxEvent)
-
-        // 4. Play TingTing & Vietnamese TTS announcement
-        mainHandler.post {
-            announceTransaction(parsed.amountMinor, parsed.bankLabel)
-        }
-
-        // 5. Send to Telegram with custom formatted template
-        forwardToTelegramIfEnabled(parsed, now)
-
-        // 6. Forward to Custom Webhook if configured
-        forwardToWebhookIfEnabled(parsed, now)
-
-        // 7. Forward encrypted transaction to ntfy P2P channel
-        forwardToNtfyIfEnabled(parsed, packageName, now)
-
-        // 8. Broadcast local event so MainActivity UI updates in real time
-        val broadcastIntent = Intent(ACTION_NEW_TRANSACTION).apply {
-            putExtra(EXTRA_AMOUNT, parsed.amountMinor)
-            putExtra(EXTRA_BANK, parsed.bankLabel)
-            putExtra(EXTRA_MEMO, parsed.memo)
-            putExtra(EXTRA_TX_ID, parsed.txId)
-            setPackage(applicationContext.packageName)
-        }
-        sendBroadcast(broadcastIntent)
     }
 
     private fun announceTransaction(amount: Long, bankLabel: String) {
@@ -232,7 +269,12 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun forwardToNtfyIfEnabled(parsed: ParsedNotification, packageName: String, timestampMs: Long) {
+    private fun forwardToNtfyIfEnabled(
+        parsed: ParsedNotification,
+        packageName: String,
+        timestampMs: Long,
+        eventId: String
+    ) {
         if (!configStore.ntfyEnabled) return
         val channelTopic = configStore.ntfyChannelTopic.trim()
         val aesKeyBase64 = configStore.ntfyAesKey.trim()
@@ -244,7 +286,7 @@ class BankNotificationListenerService : NotificationListenerService() {
             try {
                 val keyBytes = Base64Compat.decode(aesKeyBase64)
                 val payload = JSONObject().apply {
-                    put("eventId", "NT-${UUID.randomUUID().toString().take(12)}")
+                    put("eventId", eventId)
                     put("bank", parsed.bankLabel)
                     put("amountMinor", parsed.amountMinor)
                     put("memo", parsed.memo ?: "")
@@ -254,8 +296,6 @@ class BankNotificationListenerService : NotificationListenerService() {
                 }.toString()
 
                 val cipherText = CryptoHelper.encrypt(payload, keyBytes)
-                val formattedAmount = BankNotificationParser.formatVnd(parsed.amountMinor)
-                val title = "${parsed.bankLabel} +$formattedAmount"
 
                 val result = NtfyClient.publish(
                     baseUrl = serverUrl,
@@ -263,11 +303,11 @@ class BankNotificationListenerService : NotificationListenerService() {
                     message = cipherText,
                     noCache = false,
                     firebase = false,
-                    title = title,
+                    title = null,
                     priority = 4
                 )
                 if (result.isSuccess) {
-                    Log.i(TAG, "ntfy transaction dispatched successfully to topic $channelTopic")
+                    Log.d(TAG, "ntfy transaction dispatched successfully (eventId=$eventId)")
                 } else {
                     Log.w(TAG, "ntfy transaction dispatch failed: ${result.exceptionOrNull()?.message}")
                 }

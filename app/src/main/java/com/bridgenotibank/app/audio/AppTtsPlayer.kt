@@ -20,7 +20,9 @@ class AppTtsPlayer(
     private val isReady = AtomicBoolean(false)
     private var isVietnamese = false
     private var tts: TextToSpeech? = null
-    private var pendingSpeech: String? = null
+    private val pendingQueue = ArrayDeque<String>()
+    private val utteranceCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    private var speechRate = 1.0f
     private var statusDescription = "Đang khởi tạo TTS..."
 
     init {
@@ -60,15 +62,24 @@ class AppTtsPlayer(
                 statusDescription = "Giọng đọc mặc định máy (${defLocale.language})"
             }
 
-            tts?.setSpeechRate(1.02f)
+            tts?.setSpeechRate(speechRate)
             tts?.setPitch(1.0f)
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {}
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    Log.w(TAG, "TTS utterance error: $utteranceId")
+                }
+            })
             isReady.set(true)
             onReadyCallback?.invoke(true, statusDescription)
 
-            // Auto-speak any pending transaction announcement requested before init finished
-            pendingSpeech?.let { text ->
-                speakText(text)
-                pendingSpeech = null
+            // Auto-speak any pending transaction announcements requested before init finished
+            synchronized(pendingQueue) {
+                while (pendingQueue.isNotEmpty()) {
+                    speakText(pendingQueue.removeFirst())
+                }
             }
         } else {
             isReady.set(false)
@@ -94,21 +105,30 @@ class AppTtsPlayer(
         return speakText(speechText)
     }
 
+    fun setSpeechRate(rate: Float) {
+        speechRate = rate.coerceIn(0.8f, 1.3f)
+        if (isReady.get()) {
+            tts?.setSpeechRate(speechRate)
+        }
+    }
+
     fun speakText(text: String): Boolean {
         if (!isReady.get() || tts == null) {
-            // Queue speech so it will be voiced immediately when TTS engine finishes initializing
-            pendingSpeech = text
+            // Queue speech so it will be voiced in order when TTS engine finishes initializing
+            synchronized(pendingQueue) {
+                pendingQueue.addLast(text)
+            }
             return true
         }
 
-        val utteranceId = "tts-${System.currentTimeMillis()}"
+        val utteranceId = "tts-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
 
         val code = tts?.speak(
             text,
-            TextToSpeech.QUEUE_FLUSH,
+            TextToSpeech.QUEUE_ADD,
             params,
             utteranceId
         )

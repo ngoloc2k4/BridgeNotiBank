@@ -46,8 +46,12 @@ object AppWebhookClient {
         executor.execute {
             try {
                 val cleanUrl = webhookUrl.trim()
-                if (cleanUrl.isBlank() || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) {
-                    onResult?.invoke(false, 0, "URL Webhook không hợp lệ (phải bắt đầu bằng http:// hoặc https://)")
+                val isLocalHttp = cleanUrl.startsWith("http://localhost") ||
+                    cleanUrl.startsWith("http://127.") ||
+                    cleanUrl.startsWith("http://10.") ||
+                    cleanUrl.startsWith("http://192.168.")
+                if (cleanUrl.isBlank() || (!cleanUrl.startsWith("https://") && !isLocalHttp)) {
+                    onResult?.invoke(false, 0, "URL Webhook phải dùng https:// (hoặc http:// nội bộ LAN)")
                     return@execute
                 }
 
@@ -60,7 +64,6 @@ object AppWebhookClient {
                     setRequestProperty("User-Agent", "BridgeNotiBank-Webhook/1.0")
                     if (secret.isNotBlank()) {
                         setRequestProperty("X-Webhook-Secret", secret.trim())
-                        setRequestProperty("Authorization", "Bearer ${secret.trim()}")
                     }
                 }
 

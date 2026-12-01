@@ -5,6 +5,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class NtfyMessage(
     val id: String,
@@ -40,7 +41,8 @@ object NtfyClient {
         priority: Int? = null
     ): Result<String> {
         return try {
-            val endpoint = "${baseUrl.trim().trimEnd('/')}/${topic.trim()}"
+            val encodedTopic = URLEncoder.encode(topic.trim(), "UTF-8").replace("+", "%20")
+            val endpoint = "${baseUrl.trim().trimEnd('/')}/$encodedTopic"
             val url = URL(endpoint)
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -103,8 +105,9 @@ object NtfyClient {
         isCancelled: () -> Boolean,
         onMessage: (message: NtfyMessage) -> Boolean
     ) {
-        val query = if (!since.isNullOrBlank()) "?since=${since.trim()}" else ""
-        val endpoint = "${baseUrl.trim().trimEnd('/')}/${topic.trim()}/json$query"
+        val encodedTopic = URLEncoder.encode(topic.trim(), "UTF-8").replace("+", "%20")
+        val query = if (!since.isNullOrBlank()) "?since=${URLEncoder.encode(since.trim(), "UTF-8")}" else ""
+        val endpoint = "${baseUrl.trim().trimEnd('/')}/$encodedTopic/json$query"
         var conn: HttpURLConnection? = null
         try {
             val url = URL(endpoint)

@@ -170,20 +170,22 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
         val safeRecipient = recipientId.trim()
         val db = dbHelper.writableDatabase
 
-        val deleted = db.compileStatement(
+        val stmt = db.compileStatement(
             """
             DELETE FROM inbox
-            WHERE recipient_id = '$safeRecipient'
+            WHERE recipient_id = ?
               AND event_id NOT IN (
                   SELECT event_id FROM inbox
-                  WHERE recipient_id = '$safeRecipient'
+                  WHERE recipient_id = ?
                   ORDER BY server_sequence DESC
-                  LIMIT $maxEntries
+                  LIMIT ?
               )
             """.trimIndent()
-        ).executeUpdateDelete()
-
-        return deleted
+        )
+        stmt.bindString(1, safeRecipient)
+        stmt.bindString(2, safeRecipient)
+        stmt.bindLong(3, maxEntries.toLong())
+        return stmt.executeUpdateDelete()
     }
 
     @Synchronized

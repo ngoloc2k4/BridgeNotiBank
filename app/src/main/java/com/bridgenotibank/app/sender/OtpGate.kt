@@ -27,8 +27,13 @@ object OtpGate {
         Regex("""(?i)\b(?:m[aậ]t\s+kh[aẩ]u|password|passcode)\b"""),
         Regex("""(?i)\bm[aã]\s+pin\b"""),
         Regex("""(?i)\b(?:[đd][oổ]i|reset|qu[eê]n)\s+(?:m[aậ]t\s+kh[aẩ]u|pin)\b"""),
-        Regex("""(?i)\b(?:kh[oó]a|m[oBatch] khóa)\s+(?:th[eẻ]|t[aà]i\s+kho[aả]n)\b""")
+        Regex("""(?i)\b(?:kh[oó]a|m[ởo]\s*kh[óo]a)\s+(?:th[eẻ]|t[aà]i\s+kho[aả]n)\b"""),
+
+        // Contextual numeric OTP without explicit "OTP" keyword (e.g. "Mã của bạn là 482913")
+        Regex("""(?i)\b(?:m[aã]|code)\s+(?:c[uủ]a\s+b[aạ]n\s+)?(?:l[aà]|:)\s*\d{4,8}\b""")
     )
+
+    private val BARE_DIGITS_OTP_REGEX = Regex("""^\s*\d{4,8}\s*$""")
 
     sealed class Verdict {
         object Allowed : Verdict()
@@ -42,6 +47,10 @@ object OtpGate {
     fun evaluate(text: String?): Verdict {
         if (text.isNullOrBlank()) {
             return Verdict.Rejected("EMPTY_OR_BLANK_TEXT")
+        }
+
+        if (BARE_DIGITS_OTP_REGEX.matches(text)) {
+            return Verdict.Rejected("BARE_NUMERIC_OTP_DETECTED")
         }
 
         for (pattern in OTP_PATTERNS) {

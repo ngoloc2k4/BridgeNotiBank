@@ -31,11 +31,12 @@ export function formatEventTelegramMessage(event) {
     ? new Date(event.observedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })
     : "Vừa xong";
 
+  const safeAccount = String(event.accountMasked || "N/A").replace(/`/g, "'");
   return `💰 *TIỀN VỀ TÀI KHOẢN*
 🏦 *Ngân hàng:* ${escapeMarkdown(event.bankLabel || "N/A")}
 💵 *Số tiền:* *${amountStr}*
-💳 *Tài khoản:* \`${event.accountMasked || "N/A"}\`${memoStr}
-🔢 *Mã giao dịch:* #${event.serverSequence}
+💳 *Tài khoản:* \`${safeAccount}\`${memoStr}
+🔢 *Thứ tự đồng bộ:* #${event.serverSequence}
 ⏰ *Thời gian:* ${timeStr}`;
 }
 
