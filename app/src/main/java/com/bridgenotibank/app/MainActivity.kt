@@ -957,12 +957,12 @@ class MainActivity : Activity() {
         btnPastePairingOtp.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipText = clipboard.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-            val digits = clipText.filter { it.isDigit() }.take(6)
-            if (digits.length == 6) {
-                edtPairingCode.setText(digits)
-                Toast.makeText(this, "Đã dán mã: $digits", Toast.LENGTH_SHORT).show()
+            val code = CryptoHelper.normalizePairingCode(clipText).filter { it.isLetterOrDigit() }.take(8)
+            if (code.length == 8) {
+                edtPairingCode.setText(code)
+                Toast.makeText(this, "Đã dán mã: $code", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "Không tìm thấy mã 6 số trong clipboard", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Không tìm thấy mã ghép nối 8 ký tự trong clipboard", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -3085,7 +3085,7 @@ Yêu cầu:
                     baseUrl = serverUrl,
                     topic = channelTopic,
                     message = cipherText,
-                    noCache = false,
+                    noCache = true,
                     firebase = false,
                     title = null,
                     priority = 4
@@ -3304,7 +3304,7 @@ Yêu cầu:
                 onOtpReady = { otp, pairTopic ->
                     if (isFinishing || isDestroyed) return@startHostSession
                     currentOtp = otp
-                    val formattedOtp = if (otp.length == 6) "${otp.take(3)} ${otp.takeLast(3)}" else otp
+                    val formattedOtp = if (otp.length == 8) "${otp.take(4)} ${otp.takeLast(4)}" else if (otp.length == 6) "${otp.take(3)} ${otp.takeLast(3)}" else otp
                     txtPairingOtp.text = formattedOtp
                     txtPairingStatus.text = "🟢 Đang mở phòng chờ bắt tay...\nKênh tạm: $pairTopic"
                     txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
@@ -3380,9 +3380,9 @@ Yêu cầu:
     }
 
     private fun submitClientPairing() {
-        val code = edtPairingCode.text.toString().trim()
-        if (code.length != 6 || !code.all { it.isDigit() }) {
-            Toast.makeText(this, "Vui lòng nhập đúng mã 6 chữ số từ máy chính", Toast.LENGTH_SHORT).show()
+        val code = CryptoHelper.normalizePairingCode(edtPairingCode.text.toString())
+        if (code.length != 8 || !code.all { it.isLetterOrDigit() }) {
+            Toast.makeText(this, "Vui lòng nhập đúng mã ghép nối 8 ký tự từ máy chính", Toast.LENGTH_SHORT).show()
             return
         }
 

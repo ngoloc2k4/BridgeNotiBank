@@ -62,29 +62,36 @@ class CryptoHelperTest {
 
     @Test
     fun testPairTopicDerivation() {
-        val otp1 = "482917"
-        val topic1 = CryptoHelper.derivePairTopic(otp1)
-        val topic2 = CryptoHelper.derivePairTopic(otp1)
+        val code1 = "A7B9K2M4"
+        val topic1 = CryptoHelper.derivePairTopic(code1)
+        val topic2 = CryptoHelper.derivePairTopic("a7b9-k2m4")
         assertEquals(topic1, topic2)
         assertTrue(topic1.startsWith("bnb_p_"))
         assertEquals(26, topic1.length) // "bnb_p_" (6) + 20 hex chars = 26
 
-        val otpDifferent = "482918"
-        val topicDifferent = CryptoHelper.derivePairTopic(otpDifferent)
+        val codeDifferent = "A7B9K2M5"
+        val topicDifferent = CryptoHelper.derivePairTopic(codeDifferent)
         assertNotEquals(topic1, topicDifferent)
     }
 
     @Test
     fun testPairKeyDerivation() {
-        val otp = "123456"
+        val code = "A7B9K2M4"
         val nonce = "abcdef1234567890"
-        val key1 = CryptoHelper.derivePairKey(otp, nonce)
-        val key2 = CryptoHelper.derivePairKey(otp, nonce)
+        val key1 = CryptoHelper.derivePairKey(code, nonce)
+        val key2 = CryptoHelper.derivePairKey("a7b9 k2m4", nonce)
         assertEquals(32, key1.size)
         assertEquals(key1.toList(), key2.toList())
 
-        val keyDiffNonce = CryptoHelper.derivePairKey(otp, "differentNonce12")
+        val keyDiffNonce = CryptoHelper.derivePairKey(code, "differentNonce12")
         assertNotEquals(key1.toList(), keyDiffNonce.toList())
+    }
+
+    @Test
+    fun testPairingCodeGeneration() {
+        val code = CryptoHelper.generatePairingCode()
+        assertEquals(8, code.length)
+        assertTrue(code.all { it in "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" })
     }
 
     @Test

@@ -71,19 +71,37 @@ object Base64Compat {
  */
 object CryptoHelper {
     const val APP_SALT = "BridgeNotiBank_v1_SecretSalt"
+    private const val PAIRING_KDF_ROUNDS = 50_000
+    private const val PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_LENGTH_BITS = 128
 
     fun sha256(input: String): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
 
-    fun derivePairTopic(otp6: String): String {
-        val hex = sha256("$APP_SALT:TOPIC:${otp6.trim()}").joinToString("") { "%02x".format(it) }
+    private fun stretchSha256(seed: String, rounds: Int = PAIRING_KDF_ROUNDS): ByteArray {
+        val md = MessageDigest.getInstance("SHA-256")
+        var digest = md.digest(seed.toByteArray(Charsets.UTF_8))
+        for (i in 1 until rounds) {
+            md.reset()
+            digest = md.digest(digest)
+        }
+        return digest
+    }
+
+    fun normalizePairingCode(code: String): String =
+        code.trim().uppercase().replace("-", "").replace(" ", "")
+
+    fun derivePairTopic(pairingCode: String): String {
+        val normalized = normalizePairingCode(pairingCode)
+        val hex = stretchSha256("$APP_SALT:TOPIC_V2:$normalized").joinToString("") { "%02x".format(it) }
         return "bnb_p_${hex.take(20)}"
     }
 
-    fun derivePairKey(otp6: String, nonce: String): ByteArray =
-        sha256("$APP_SALT:KEY:${otp6.trim()}:${nonce.trim()}")
+    fun derivePairKey(pairingCode: String, nonce: String): ByteArray {
+        val normalized = normalizePairingCode(pairingCode)
+        return stretchSha256("$APP_SALT:KEY_V2:$normalized:${nonce.trim()}")
+    }
 
     /**
      * Encrypts plain text using AES-256-GCM.
@@ -133,8 +151,12 @@ object CryptoHelper {
         return "bnb_" + bytes.joinToString("") { "%02x".format(it) }
     }
 
-    fun generateOtp6(): String {
+    fun generatePairingCode(length: Int = 8): String {
         val sr = SecureRandom()
-        return "%06d".format(sr.nextInt(1_000_000))
+        return (1..length)
+            .map { PAIRING_CODE_ALPHABET[sr.nextInt(PAIRING_CODE_ALPHABET.length)] }
+            .joinToString("")
     }
+
+    fun generateOtp6(): String = generatePairingCode(8)
 }

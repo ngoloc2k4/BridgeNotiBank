@@ -302,7 +302,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                     baseUrl = serverUrl,
                     topic = channelTopic,
                     message = cipherText,
-                    noCache = false,
+                    noCache = true,
                     firebase = false,
                     title = null,
                     priority = 4
