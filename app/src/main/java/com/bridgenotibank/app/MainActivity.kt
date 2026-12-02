@@ -79,7 +79,8 @@ data class UiTransaction(
     val amount: Long,
     val time: String,
     val relative: String,
-    val memo: String
+    val memo: String,
+    val isDemo: Boolean = false
 )
 
 data class InstalledAppPickerItem(
@@ -1045,11 +1046,13 @@ class MainActivity : Activity() {
             )
         }
         btnCleanDemoHistory.setOnClickListener {
-            inboxRepository.clearAll()
-            realTransactions.clear()
-            renderTransactionsList()
-            updatePosShiftTotal()
-            Toast.makeText(this, "Đã xóa lịch sử thử nghiệm", Toast.LENGTH_SHORT).show()
+            val deleted = inboxRepository.deleteBySenderId("DEMO-STATION")
+            loadRealTransactionsFromDatabase()
+            Toast.makeText(
+                this,
+                if (deleted > 0) "Đã xóa $deleted giao dịch thử nghiệm (giữ nguyên giao dịch thật)" else "Không có giao dịch thử nghiệm để xóa",
+                Toast.LENGTH_SHORT
+            ).show()
         }
 
         // Dashboard Quick Mock 1-Touch
@@ -2711,14 +2714,16 @@ Yêu cầu:
         for (event in storedEvents) {
             val timeStr = timeFormat.format(Date(event.observedAt))
             val relativeStr = getRelativeTimeSpan(event.observedAt)
+            val isDemo = event.senderId == "DEMO-STATION" || event.sourcePackage == "com.bank.demo"
             realTransactions.add(
                 UiTransaction(
                     id = event.eventId,
-                    bank = event.bankLabel,
+                    bank = if (isDemo) "[DEMO] ${event.bankLabel}" else event.bankLabel,
                     amount = event.amountMinor,
                     time = timeStr,
                     relative = relativeStr,
-                    memo = event.memo ?: "Chuyển khoản thanh toán"
+                    memo = event.memo ?: "Chuyển khoản thanh toán",
+                    isDemo = isDemo
                 )
             )
         }
@@ -2803,8 +2808,9 @@ Yêu cầu:
     }
 
     private fun updatePosShiftTotal() {
-        val totalAmount = realTransactions.sumOf { it.amount }
-        val count = realTransactions.size
+        val realOnly = realTransactions.filterNot { it.isDemo }
+        val totalAmount = realOnly.sumOf { it.amount }
+        val count = realOnly.size
         val summaryStr = "${formatVnd(totalAmount)} ($count GD)"
         txtPosShiftTotal.text = summaryStr
         txtReceiverSummary.text = "Tổng nhận hôm nay: $summaryStr"
@@ -2997,14 +3003,15 @@ Yêu cầu:
     }
 
     private fun exportHistoryToCsv() {
-        if (realTransactions.isEmpty()) {
-            Toast.makeText(this, "Chưa có giao dịch nào để xuất!", Toast.LENGTH_SHORT).show()
+        val exportList = realTransactions.filterNot { it.isDemo }
+        if (exportList.isEmpty()) {
+            Toast.makeText(this, "Chưa có giao dịch thật nào để xuất!", Toast.LENGTH_SHORT).show()
             return
         }
 
         val sb = StringBuilder()
         sb.append("Thời gian,Ngân hàng,Số tiền,Nội dung,Mã GD\n")
-        for (tx in realTransactions) {
+        for (tx in exportList) {
             val cleanBank = tx.bank.replace(",", " ")
             val cleanMemo = tx.memo.replace(",", " ").replace("\n", " ")
             sb.append("\"${tx.time}\",\"${cleanBank}\",${tx.amount},\"${cleanMemo}\",\"${tx.id}\"\n")
@@ -3016,7 +3023,7 @@ Yêu cầu:
 
         Toast.makeText(
             this,
-            "📋 Đã sao chép ${realTransactions.size} giao dịch định dạng CSV vào bộ nhớ tạm!",
+            "📋 Đã sao chép ${exportList.size} giao dịch định dạng CSV vào bộ nhớ tạm!",
             Toast.LENGTH_LONG
         ).show()
     }

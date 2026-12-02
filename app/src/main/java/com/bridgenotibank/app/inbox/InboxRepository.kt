@@ -220,6 +220,17 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
+    fun deleteBySenderId(senderId: String): Int {
+        val safeSender = senderId.trim()
+        if (safeSender.isEmpty()) return 0
+        return dbHelper.writableDatabase.delete(
+            "inbox",
+            "sender_id = ?",
+            arrayOf(safeSender)
+        )
+    }
+
+    @Synchronized
     fun clearAll(): Int {
         return dbHelper.writableDatabase.delete("inbox", null, null)
     }

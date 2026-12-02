@@ -141,4 +141,17 @@ class InboxRepositoryTest {
         assertEquals(65L, remaining.first().serverSequence)
         assertEquals(16L, remaining.last().serverSequence)
     }
+
+    @Test
+    fun `deleteBySenderId removes only demo events and preserves real events`() {
+        repo.persistEvent(createEvent(1, eventId = "real-1"))
+        repo.persistEvent(createEvent(2, eventId = "demo-1").copy(senderId = "DEMO-STATION"))
+
+        val deleted = repo.deleteBySenderId("DEMO-STATION")
+        assertEquals(1, deleted)
+
+        val remaining = repo.getEvents("device-1", limit = 10)
+        assertEquals(1, remaining.size)
+        assertEquals("real-1", remaining[0].eventId)
+    }
 }
