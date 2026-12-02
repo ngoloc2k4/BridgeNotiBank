@@ -1874,7 +1874,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Cloudflare Worker D1: Đang sẵn sàng"
+                        android:text="Cloudflare Worker D1: Chưa kiểm tra kết nối"
                         android:textColor="@color/color_text_secondary"
                         android:textSize="13sp" />
 
@@ -1883,7 +1883,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Telegram Bot: Đã kết nối"
+                        android:text="Telegram Bot: Chưa cấu hình ID nhận tin"
                         android:textColor="@color/color_text_secondary"
                         android:textSize="13sp" />
 

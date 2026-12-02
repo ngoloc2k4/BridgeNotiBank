@@ -757,32 +757,131 @@ async function handleDeviceAck(request, env, auth, now) {
 // Internal Utilities & FCM Dispatch
 // ============================================================================
 
+const fcmOAuthCache = new Map();
+
+function base64UrlEncode(input) {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : new Uint8Array(input);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToArrayBuffer(pem) {
+  const b64 = pem
+    .replace(/-----BEGIN [^-]+-----/g, "")
+    .replace(/-----END [^-]+-----/g, "")
+    .replace(/\s+/g, "");
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function resolveFcmAuth(env, fetchFn) {
+  if (env.FCM_SERVICE_ACCOUNT_JSON) {
+    try {
+      const sa = typeof env.FCM_SERVICE_ACCOUNT_JSON === "string"
+        ? JSON.parse(env.FCM_SERVICE_ACCOUNT_JSON)
+        : env.FCM_SERVICE_ACCOUNT_JSON;
+      if (sa && sa.client_email && sa.private_key) {
+        const projectId = env.FCM_PROJECT_ID || sa.project_id || "bridgenotibank";
+        const cacheKey = `${sa.client_email}:${projectId}`;
+        const cached = fcmOAuthCache.get(cacheKey);
+        if (cached && cached.expiresAtMs > Date.now() + 60_000) {
+          return { accessToken: cached.accessToken, projectId };
+        }
+
+        const tokenUri = sa.token_uri || "https://oauth2.googleapis.com/token";
+        const nowSec = Math.floor(Date.now() / 1000);
+        const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+        const claims = base64UrlEncode(JSON.stringify({
+          iss: sa.client_email,
+          scope: "https://www.googleapis.com/auth/firebase.messaging",
+          aud: tokenUri,
+          iat: nowSec,
+          exp: nowSec + 3600
+        }));
+        const signingInput = `${header}.${claims}`;
+        const key = await crypto.subtle.importKey(
+          "pkcs8",
+          pemToArrayBuffer(sa.private_key),
+          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        const signature = await crypto.subtle.sign(
+          "RSASSA-PKCS1-v1_5",
+          key,
+          new TextEncoder().encode(signingInput)
+        );
+        const assertion = `${signingInput}.${base64UrlEncode(signature)}`;
+
+        const tokenRes = await fetchFn(tokenUri, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`
+        });
+        if (tokenRes && tokenRes.ok) {
+          const tokenData = await tokenRes.json();
+          if (tokenData && tokenData.access_token) {
+            const ttlMs = (Number(tokenData.expires_in) || 3600) * 1000;
+            fcmOAuthCache.set(cacheKey, {
+              accessToken: tokenData.access_token,
+              expiresAtMs: Date.now() + ttlMs
+            });
+            return { accessToken: tokenData.access_token, projectId };
+          }
+        }
+      }
+    } catch {
+      // Fall through to static FCM_ACCESS_TOKEN if configured
+    }
+  }
+
+  if (env.FCM_ACCESS_TOKEN) {
+    return {
+      accessToken: env.FCM_ACCESS_TOKEN,
+      projectId: env.FCM_PROJECT_ID || "bridgenotibank"
+    };
+  }
+  return null;
+}
+
 async function dispatchFcmPush(env, event) {
   // Query paired devices with registered fcm_token
   const devices = await env.DB.prepare(
     "SELECT device_id, fcm_token FROM paired_devices WHERE revoked_at IS NULL AND fcm_token IS NOT NULL"
   ).all();
 
-  const tokens = (devices.results || []).map(d => d.fcm_token).filter(Boolean);
-  if (tokens.length === 0 || !env.FCM_ACCESS_TOKEN) {
+  const targets = (devices.results || []).filter(d => Boolean(d.fcm_token));
+  if (targets.length === 0) {
+    return;
+  }
+
+  const fetchFn = env.fetch || fetch;
+  const auth = await resolveFcmAuth(env, fetchFn);
+  if (!auth || !auth.accessToken) {
     return;
   }
 
   // FCM v1 HTTP dispatch
-  const fetchFn = env.fetch || fetch;
-  for (const token of tokens) {
+  for (const target of targets) {
     try {
-      await fetchFn(
-        `https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID || "bridgenotibank"}/messages:send`,
+      const res = await fetchFn(
+        `https://fcm.googleapis.com/v1/projects/${auth.projectId}/messages:send`,
         {
           method: "POST",
           headers: {
-            "Authorization": `Bearer ${env.FCM_ACCESS_TOKEN}`,
+            "Authorization": `Bearer ${auth.accessToken}`,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
             message: {
-              token,
+              token: target.fcm_token,
               data: {
                 variant: "A",
                 eventId: event.eventId,
@@ -801,6 +900,11 @@ async function dispatchFcmPush(env, event) {
           })
         }
       );
+      if (res && (res.status === 404 || res.status === 410)) {
+        await env.DB.prepare(
+          "UPDATE paired_devices SET fcm_token = NULL WHERE device_id = ?"
+        ).bind(target.device_id).run();
+      }
     } catch {
       // Ignore background push failure; device will recover via Cursor sync
     }

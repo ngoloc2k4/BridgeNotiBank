@@ -732,3 +732,124 @@ test("Slice 8: Rate limiting (429), FCM token registration & Variant A FCM paylo
   assert.equal(data.observedAt, "1700000005000");
   assert.ok(data.serverAcceptedAt);
 });
+
+test("Slice 9: FCM Service Account OAuth2 JWT minting, caching & 410 token cleanup", async () => {
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" }
+  });
+
+  const oauthCalls = [];
+  const fcmCalls = [];
+  let fcmNextStatus = 200;
+
+  const env = makeEnv({
+    FCM_ACCESS_TOKEN: undefined,
+    FCM_PROJECT_ID: undefined,
+    FCM_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      project_id: "bnb-prod-proj",
+      client_email: "fcm@bnb-prod-proj.iam.gserviceaccount.com",
+      private_key: privateKey,
+      token_uri: "https://oauth2.test/token"
+    }),
+    fetch: async (url, init) => {
+      if (url === "https://oauth2.test/token") {
+        oauthCalls.push({ url, body: init.body });
+        return new Response(JSON.stringify({ access_token: "minted-oauth-tok-1", expires_in: 3600 }), { status: 200 });
+      }
+      fcmCalls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({}), { status: fcmNextStatus });
+    }
+  });
+
+  const bRes = await worker.fetch(new Request("https://worker.local/api/v1/owner/bootstrap", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Owner-Secret": "test-admin-secret-xyz" },
+    body: JSON.stringify({ deviceId: "owner-sa", name: "Owner" })
+  }), env);
+  const { ownerToken } = await bRes.json();
+
+  const genRes = await worker.fetch(new Request("https://worker.local/api/v1/pairing/generate", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}` }
+  }), env);
+  const { code } = await genRes.json();
+
+  await worker.fetch(new Request("https://worker.local/api/v1/pairing/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.9.9.9" },
+    body: JSON.stringify({ code, deviceId: "recv-sa-1", name: "Receiver", role: "RECEIVER" })
+  }), env);
+  await worker.fetch(new Request("https://worker.local/api/v1/pairing/approve", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ code, deviceId: "recv-sa-1" })
+  }), env);
+  const pollRes = await worker.fetch(new Request(`https://worker.local/api/v1/pairing/poll?code=${code}&deviceId=recv-sa-1`), env);
+  const { deviceToken } = await pollRes.json();
+
+  await worker.fetch(new Request("https://worker.local/api/v1/devices/fcm-token", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${deviceToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ fcmToken: "stale-fcm-tok-999" })
+  }), env);
+
+  // 1st ingest: mints OAuth token + sends FCM to bnb-prod-proj
+  const r1 = await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      eventId: "evt-sa-1",
+      sourcePackage: "com.VCB",
+      bankLabel: "Vietcombank",
+      direction: "credit",
+      amountMinor: 100000,
+      observedAt: 1700000010000,
+      skipTelegram: true
+    })
+  }), env);
+  assert.equal(r1.status, 201);
+  assert.equal(oauthCalls.length, 1);
+  assert.match(oauthCalls[0].body, /grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=/);
+  assert.equal(fcmCalls.length, 1);
+  assert.equal(fcmCalls[0].url, "https://fcm.googleapis.com/v1/projects/bnb-prod-proj/messages:send");
+  assert.equal(fcmCalls[0].headers.Authorization, "Bearer minted-oauth-tok-1");
+
+  // 2nd ingest: reuses cached OAuth token; FCM returns 410 -> clears fcm_token in D1
+  fcmNextStatus = 410;
+  const r2 = await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      eventId: "evt-sa-2",
+      sourcePackage: "com.VCB",
+      bankLabel: "Vietcombank",
+      direction: "credit",
+      amountMinor: 200000,
+      observedAt: 1700000020000,
+      skipTelegram: true
+    })
+  }), env);
+  assert.equal(r2.status, 201);
+  assert.equal(oauthCalls.length, 1);
+  assert.equal(fcmCalls.length, 2);
+
+  // 3rd ingest: stale token was cleared, so 0 new FCM calls
+  const r3 = await worker.fetch(new Request("https://worker.local/api/v1/events", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      eventId: "evt-sa-3",
+      sourcePackage: "com.VCB",
+      bankLabel: "Vietcombank",
+      direction: "credit",
+      amountMinor: 300000,
+      observedAt: 1700000030000,
+      skipTelegram: true
+    })
+  }), env);
+  assert.equal(r3.status, 201);
+  assert.equal(fcmCalls.length, 2);
+});

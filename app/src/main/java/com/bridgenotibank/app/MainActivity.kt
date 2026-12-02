@@ -1619,9 +1619,9 @@ class MainActivity : Activity() {
         }
 
         val workerUrl = configStore.workerUrl
-        txtInfoWorkerStatus.text = if (workerUrl.isNotBlank()) "Cloudflare Worker D1: Đang kết nối ($workerUrl)" else "Cloudflare Worker D1: Chưa cấu hình URL"
+        txtInfoWorkerStatus.text = if (workerUrl.isNotBlank()) "Cloudflare Worker D1: Đã cấu hình ($workerUrl)" else "Cloudflare Worker D1: Chưa cấu hình URL"
         val tgTarget = configStore.telegramGroupId.ifBlank { configStore.telegramTargetUserId }
-        txtInfoTelegramStatus.text = if (tgTarget.isNotBlank()) "Telegram Bot: Đã kết nối (Target: $tgTarget)" else "Telegram Bot: Chưa cấu hình ID nhận tin"
+        txtInfoTelegramStatus.text = if (tgTarget.isNotBlank()) "Telegram Bot: Đã cấu hình (Target: $tgTarget)" else "Telegram Bot: Chưa cấu hình ID nhận tin"
     }
 
     private fun showActiveModeScreen() {
