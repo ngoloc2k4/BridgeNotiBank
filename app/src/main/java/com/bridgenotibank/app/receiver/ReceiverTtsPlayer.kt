@@ -43,6 +43,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
                     tts?.language = Locale.getDefault()
                 }
             }
+            tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
             isReady.set(true)
 
             val toDrain: List<Triple<String, Long, Boolean>>
@@ -89,6 +90,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     }
 
     private fun speakInternal(speechText: String, generation: Long, useAlarmStream: Boolean): Boolean {
+        tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
         val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
         tts?.setAudioAttributes(

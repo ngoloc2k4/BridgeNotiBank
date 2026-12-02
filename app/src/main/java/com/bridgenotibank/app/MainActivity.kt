@@ -299,6 +299,9 @@ class MainActivity : Activity() {
     private lateinit var swTingTingAudio: Switch
     private lateinit var swTtsVoice: Switch
     private lateinit var swAlarmChannel: Switch
+    private lateinit var btnTtsRateSlow: Button
+    private lateinit var btnTtsRateNormal: Button
+    private lateinit var btnTtsRateFast: Button
     private lateinit var btnTestAudioAndTts: Button
 
     // Worker Views
@@ -665,6 +668,9 @@ class MainActivity : Activity() {
         swTingTingAudio = findViewById(R.id.swTingTingAudio)
         swTtsVoice = findViewById(R.id.swTtsVoice)
         swAlarmChannel = findViewById(R.id.swAlarmChannel)
+        btnTtsRateSlow = findViewById(R.id.btnTtsRateSlow)
+        btnTtsRateNormal = findViewById(R.id.btnTtsRateNormal)
+        btnTtsRateFast = findViewById(R.id.btnTtsRateFast)
         btnTestAudioAndTts = findViewById(R.id.btnTestAudioAndTts)
 
         // Worker
@@ -845,6 +851,14 @@ class MainActivity : Activity() {
             configStore.useAlarmAudio = isChecked
             configStore.syncRuntimeConfigToDb(dbHelper)
         }
+        val onSelectTtsRate: (Float) -> Unit = { rate ->
+            configStore.ttsSpeechRate = rate
+            ttsPlayer.setSpeechRate(rate)
+            updateTtsRateButtonsState()
+        }
+        btnTtsRateSlow.setOnClickListener { onSelectTtsRate(0.9f) }
+        btnTtsRateNormal.setOnClickListener { onSelectTtsRate(1.0f) }
+        btnTtsRateFast.setOnClickListener { onSelectTtsRate(1.1f) }
         btnTestAudioAndTts.setOnClickListener {
             Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
             announceTransaction(250_000L, "MB Bank", forceAnnounce = true)
@@ -2626,6 +2640,7 @@ Yêu cầu:
         swTtsVoice.isChecked = configStore.ttsEnabled
         swAlarmChannel.isChecked = configStore.useAlarmAudio
         updateSoundButtonsState()
+        updateTtsRateButtonsState()
 
         edtWorkerUrl.setText(configStore.workerUrl)
         edtWorkerToken.setText(configStore.workerToken)
@@ -2664,6 +2679,21 @@ Yêu cầu:
             btnTtsToggle.setTextColor(getColor(R.color.color_danger))
             btnTtsToggle.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_voice_off, 0, 0, 0)
         }
+    }
+
+    private fun updateTtsRateButtonsState() {
+        val rate = configStore.ttsSpeechRate
+        val slowActive = rate < 0.95f
+        val fastActive = rate > 1.05f
+        val normalActive = !slowActive && !fastActive
+
+        val applyStyle: (Button, Boolean) -> Unit = { btn, active ->
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(getColor(if (active) R.color.color_white else R.color.color_text_primary))
+        }
+        applyStyle(btnTtsRateSlow, slowActive)
+        applyStyle(btnTtsRateNormal, normalActive)
+        applyStyle(btnTtsRateFast, fastActive)
     }
 
     private fun refreshSenderTelemetry() {

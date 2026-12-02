@@ -2243,6 +2243,60 @@
                         android:text="@string/setting_alarm_switch"
                         android:textColor="@color/color_text_primary" />
 
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Tốc độ giọng đọc TTS:"
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="13sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnTtsRateSlow"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="0.9x Chậm"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/btnTtsRateNormal"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginHorizontal="4dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:text="1.0x Chuẩn"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/btnTtsRateFast"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="1.1x Nhanh"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
                     <Button
                         android:id="@+id/btnTestAudioAndTts"
                         android:layout_width="match_parent"

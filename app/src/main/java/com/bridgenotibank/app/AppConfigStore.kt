@@ -2,6 +2,7 @@ package com.bridgenotibank.app
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.bridgenotibank.app.crypto.Base64Compat
 import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.mode.AppMode
@@ -78,6 +79,10 @@ class AppConfigStore(context: Context) {
     var useAlarmAudio: Boolean
         get() = prefs.getBoolean(KEY_USE_ALARM, false)
         set(value) = prefs.edit().putBoolean(KEY_USE_ALARM, value).apply()
+
+    var ttsSpeechRate: Float
+        get() = prefs.getFloat(KEY_TTS_SPEECH_RATE, 1.0f).coerceIn(0.8f, 1.3f)
+        set(value) = prefs.edit().putFloat(KEY_TTS_SPEECH_RATE, value.coerceIn(0.8f, 1.3f)).apply()
 
     var webhookUrl: String
         get() = prefs.getString(KEY_WEBHOOK_URL, "") ?: ""
@@ -179,6 +184,9 @@ class AppConfigStore(context: Context) {
             return
         }
         val encrypted = encryptWithKeystore(value)
+        if (encrypted == null) {
+            Log.w(TAG, "Keystore encryption failed for key=$key; falling back to unencrypted storage")
+        }
         val stored = if (encrypted != null) "$ENC_PREFIX$encrypted" else value
         prefs.edit().putString(key, stored).apply()
     }
@@ -244,6 +252,7 @@ class AppConfigStore(context: Context) {
     }
 
     companion object {
+        private const val TAG = "AppConfigStore"
         private const val KEYSTORE_ALIAS = "bridgenotibank_prefs_aes"
         private const val ENC_PREFIX = "enc:v1:"
         const val DEFAULT_TELEGRAM_TEMPLATE = """🔔 <b>BIẾN ĐỘNG SỐ DƯ (+{amount})</b>
@@ -266,6 +275,7 @@ class AppConfigStore(context: Context) {
         private const val KEY_TELEGRAM_TEMPLATE = "telegram_msg_template"
         private const val KEY_TINGTING_ENABLED = "tingting_enabled"
         private const val KEY_TTS_ENABLED = "tts_enabled"
+        private const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
         private const val KEY_USE_ALARM = "use_alarm_audio"
         private const val KEY_WEBHOOK_URL = "webhook_url"
         private const val KEY_WEBHOOK_SECRET = "webhook_secret"

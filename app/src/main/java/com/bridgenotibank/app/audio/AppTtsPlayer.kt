@@ -74,6 +74,7 @@ class AppTtsPlayer(
                 }
             }
 
+            speechRate = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate
             tts?.setSpeechRate(speechRate)
             tts?.setPitch(1.0f)
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
@@ -134,6 +135,9 @@ class AppTtsPlayer(
             }
             return true
         }
+
+        speechRate = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate
+        tts?.setSpeechRate(speechRate)
 
         val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
