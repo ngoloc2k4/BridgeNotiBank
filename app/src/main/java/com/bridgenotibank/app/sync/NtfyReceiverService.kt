@@ -63,7 +63,8 @@ class NtfyReceiverService : Service() {
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
             ttsPlayer = ttsPlayer,
-            modeProvider = { configStore.activeMode }
+            modeProvider = { configStore.activeMode },
+            notificationPoster = { event -> overlayController?.postFallbackNotification(event) }
         )
 
         posCoordinator = PosCoordinator(
@@ -71,7 +72,8 @@ class NtfyReceiverService : Service() {
             quietHoursScheduler = quietHoursScheduler,
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
-            overlayController = overlayController
+            overlayController = overlayController,
+            notificationFallback = { event -> overlayController?.postFallbackNotification(event) }
         )
 
         createNotificationChannel()
@@ -195,7 +197,8 @@ class NtfyReceiverService : Service() {
 
             configStore.syncRuntimeConfigToDb(dbHelper)
             if (configStore.activeMode == AppMode.POS) {
-                posCoordinator?.processEvent(inboxEvent)
+                val res = posCoordinator?.processEvent(inboxEvent)
+                Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
             } else {
                 if (ttsPlayer == null) {
                     ttsPlayer = ReceiverTtsPlayer(this)
@@ -205,10 +208,12 @@ class NtfyReceiverService : Service() {
                         dbHelper = dbHelper,
                         audioPlayer = audioPlayer,
                         ttsPlayer = ttsPlayer,
-                        modeProvider = { configStore.activeMode }
+                        modeProvider = { configStore.activeMode },
+                        notificationPoster = { event -> overlayController?.postFallbackNotification(event) }
                     )
                 }
-                receiverCoordinator?.processEvent(inboxEvent)
+                val res = receiverCoordinator?.processEvent(inboxEvent)
+                Log.i(TAG, "RECEIVER processEvent(eventId=$eventId) -> $res")
             }
 
             // Save last msg id to avoid duplicate catch-up

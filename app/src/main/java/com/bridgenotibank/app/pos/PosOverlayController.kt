@@ -3,6 +3,7 @@ package com.bridgenotibank.app.pos
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -664,19 +665,34 @@ class PosOverlayController(
             event.currency,
             event.scale
         )
-        val title = "${event.bankLabel}  $formatted"
-        val body = "#${event.serverSequence} • ${event.accountMasked} • ${event.memo ?: ""}".trim()
+        val title = "💰 ${event.bankLabel}: $formatted"
+        val body = event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
+        val notifId = (event.eventId.hashCode() and 0x7FFFFFFF).coerceAtLeast(10_000)
+
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = launchIntent?.let {
+            android.app.PendingIntent.getActivity(
+                context,
+                notifId,
+                it,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+        }
 
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
+            .apply { if (contentIntent != null) setContentIntent(contentIntent) }
             .build()
 
         runCatching {
-            notificationManager.notify(event.serverSequence.toInt().coerceAtLeast(1), notif)
+            notificationManager.notify(notifId, notif)
         }
     }
 

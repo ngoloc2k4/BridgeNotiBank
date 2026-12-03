@@ -3,6 +3,7 @@ package com.bridgenotibank.app.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.util.Log
 import com.bridgenotibank.app.mode.AppMode
 import java.util.concurrent.Executors
 import kotlin.math.PI
@@ -50,6 +51,8 @@ class TingTingAudioPlayer {
                 track.write(pcmSamples, 0, pcmSamples.size)
                 track.play()
                 activeTrack = track
+            }.onFailure { err ->
+                Log.w("TingTingAudioPlayer", "AudioTrack playback failed: ${err.message}", err)
             }
         }
     }
