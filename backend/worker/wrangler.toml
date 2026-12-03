@@ -5,7 +5,7 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "bridgenotibank"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "c0508329-dc12-4f8b-a89d-2b811e84981c"
 migrations_dir = "migrations"
 
 # Required Secrets (set via `wrangler secret put <KEY>`):
