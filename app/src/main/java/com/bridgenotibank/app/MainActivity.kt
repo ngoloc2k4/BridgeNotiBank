@@ -392,6 +392,7 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     loadRealTransactionsFromDatabase()
+                    refreshSenderTelemetry()
                     Toast.makeText(this@MainActivity, "🔔 Tiền về: +${formatVnd(amount)} từ $bank", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -2716,9 +2717,21 @@ Yêu cầu:
     }
 
     private fun refreshSenderTelemetry() {
-        val outboxCount = outboxRepository.countByStatus(OutboxStatus.SENT)
-        val pendingCount = outboxRepository.countByStatus(OutboxStatus.PENDING)
-        txtSenderOutboxCount.text = "$outboxCount GD"
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val startOfTodayMs = cal.timeInMillis
+        val todayForwardedCount = inboxRepository.getRecentEvents(200).count { ev ->
+            ev.senderId != "DEMO-STATION" &&
+                ev.sourcePackage != "com.bank.demo" &&
+                ev.observedAt >= startOfTodayMs
+        }
+        val pendingCount = outboxRepository.countByStatus(OutboxStatus.PENDING) +
+            outboxRepository.countByStatus(OutboxStatus.FAILED)
+        txtSenderOutboxCount.text = "$todayForwardedCount GD"
         txtSenderPendingCount.text = "$pendingCount GD"
     }
 
