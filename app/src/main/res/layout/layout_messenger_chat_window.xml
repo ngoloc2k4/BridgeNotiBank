@@ -68,6 +68,22 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Open Full App Button -->
+        <Button
+            android:id="@+id/btnMessengerOpenApp"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_btn_primary"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="📱 Mở App"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
         <!-- Minimize Button (Collapse back to bubble) -->
         <Button
             android:id="@+id/btnMessengerMinimize"

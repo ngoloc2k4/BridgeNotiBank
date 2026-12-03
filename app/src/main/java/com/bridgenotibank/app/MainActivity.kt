@@ -429,7 +429,8 @@ class MainActivity : Activity() {
         configStore = AppConfigStore(applicationContext)
         audioPlayer = TingTingAudioPlayer()
         ttsPlayer = AppTtsPlayer(applicationContext)
-        overlayController = PosOverlayController(applicationContext)
+        overlayController = PosOverlayController(applicationContext, inboxRepository)
+        overlayEnabled = configStore.overlayEnabled
         modeComponentManager = AndroidModeComponentManager(applicationContext)
         quietHoursScheduler = QuietHoursScheduler(dbHelper)
 
@@ -459,6 +460,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        AppConfigStore.isAppInForeground = true
+        // Auto-hide floating bubble/overlay while the app is active in foreground
+        overlayController.removeMessengerOverlay()
+        overlayController.removeTier1Banner()
+
         checkSystemPermissions()
         refreshSenderTelemetry()
         updateNtfyStatusUi()
@@ -475,6 +481,20 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         runCatching { unregisterReceiver(transactionReceiver) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppConfigStore.isAppInForeground = false
+        // Auto-show floating bubble when leaving app to background (if enabled & permitted)
+        if (!isChangingConfigurations &&
+            configStore.overlayEnabled &&
+            configStore.hasSelectedMode &&
+            configStore.activeMode != AppMode.STOPPED &&
+            Settings.canDrawOverlays(this)
+        ) {
+            openMessengerPopupFromRealData(autoExpand = false)
+        }
     }
 
     override fun onDestroy() {
@@ -827,8 +847,13 @@ class MainActivity : Activity() {
 
         btnToggleOverlay.setOnClickListener {
             overlayEnabled = !overlayEnabled
+            configStore.overlayEnabled = overlayEnabled
             btnToggleOverlay.text = if (overlayEnabled) "Cửa Sổ Nổi: BẬT" else "Cửa Sổ Nổi: TẮT"
             btnToggleOverlay.setTextColor(getColor(if (overlayEnabled) R.color.color_inflow_green else R.color.color_danger))
+            if (!overlayEnabled) {
+                overlayController.removeMessengerOverlay()
+                overlayController.removeTier1Banner()
+            }
             Toast.makeText(this, if (overlayEnabled) "Đã bật cửa sổ nổi" else "Đã tắt cửa sổ nổi", Toast.LENGTH_SHORT).show()
         }
 
@@ -1262,6 +1287,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openMessengerPopupFromRealData(autoExpand: Boolean) {
+        val latest = runCatching { inboxRepository.getRecentEvents(1).firstOrNull() }.getOrNull()
+        overlayController.showMessengerChatHead(
+            amountMinor = latest?.amountMinor ?: 0L,
+            bankLabel = latest?.bankLabel ?: "BridgeNotiBank",
+            memo = latest?.memo?.takeIf { it.isNotBlank() } ?: "Chưa có giao dịch nào",
+            txId = latest?.eventId ?: "---",
+            observedAt = latest?.observedAt ?: 0L,
+            autoExpand = autoExpand,
+            autoCollapseMs = if (autoExpand) PosOverlayController.AUTO_COLLAPSE_MS else 0L
+        ) {
+            audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+        }
+    }
+
     private fun setupChatPopupControls() {
         btnPreviewChatPopup.setOnClickListener {
             showChatPopupPreviewDialog()
@@ -1269,16 +1309,8 @@ class MainActivity : Activity() {
 
         btnOpenPopupInApp.setOnClickListener {
             if (Settings.canDrawOverlays(this)) {
-                overlayController.showMessengerChatHead(
-                    amountMinor = 50000000L,
-                    bankLabel = "Vietcombank",
-                    memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
-                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6),
-                    autoExpand = false
-                ) {
-                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
-                }
-                Toast.makeText(this, "Đã mở bong bóng nổi Messenger trên màn hình!", Toast.LENGTH_SHORT).show()
+                openMessengerPopupFromRealData(autoExpand = false)
+                Toast.makeText(this, "Đã mở bong bóng nổi trên màn hình!", Toast.LENGTH_SHORT).show()
             } else {
                 requestOverlayPermission()
             }
@@ -1286,16 +1318,8 @@ class MainActivity : Activity() {
 
         btnSwitchToPopupMode.setOnClickListener {
             if (Settings.canDrawOverlays(this)) {
-                overlayController.showMessengerChatHead(
-                    amountMinor = 50000000L,
-                    bankLabel = "Vietcombank",
-                    memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
-                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6),
-                    autoExpand = false
-                ) {
-                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
-                }
-                Toast.makeText(this, "Đang chuyển sang bong bóng nổi Messenger...", Toast.LENGTH_SHORT).show()
+                openMessengerPopupFromRealData(autoExpand = true)
+                Toast.makeText(this, "Đang chuyển sang bong bóng nổi...", Toast.LENGTH_SHORT).show()
                 moveTaskToBack(true)
             } else {
                 requestOverlayPermission()
@@ -1328,15 +1352,7 @@ class MainActivity : Activity() {
         btnOpenOverlay.setOnClickListener {
             dialog.dismiss()
             if (Settings.canDrawOverlays(this)) {
-                overlayController.showMessengerChatHead(
-                    amountMinor = 50000000L,
-                    bankLabel = "Vietcombank",
-                    memo = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO",
-                    txId = "VCB" + System.currentTimeMillis().toString().takeLast(6),
-                    autoExpand = true
-                ) {
-                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
-                }
+                openMessengerPopupFromRealData(autoExpand = true)
                 moveTaskToBack(true)
             } else {
                 requestOverlayPermission()
@@ -2863,15 +2879,8 @@ Yêu cầu:
         loadRealTransactionsFromDatabase()
         announceTransaction(amount, bank)
 
-        if (overlayEnabled) {
-            overlayController.showOrReplaceBanner(inboxEvent)
-            overlayController.showMessengerChatHead(
-                amountMinor = amount,
-                bankLabel = bank,
-                memo = memo,
-                txId = eventId,
-                autoExpand = false
-            ) {
+        if (overlayEnabled && !AppConfigStore.isAppInForeground) {
+            overlayController.showNewTransactionPopup(inboxEvent) {
                 audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
             }
         }

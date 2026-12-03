@@ -42,6 +42,7 @@ class PosOverlayController(
 ) {
     companion object {
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
+        const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
         private const val CHANNEL_ID = "pos_transaction_alerts"
     }
 
@@ -59,14 +60,18 @@ class PosOverlayController(
     private var messengerChatWindowView: View? = null
     private var bubbleLayoutParams: WindowManager.LayoutParams? = null
     private var chatWindowLayoutParams: WindowManager.LayoutParams? = null
-    private var lastAmountMinor: Long = 50000000L
-    private var lastBankLabel: String = "Vietcombank"
-    private var lastMemo: String = "NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO"
-    private var lastTxId: String = "VCB889900"
+    private var lastAmountMinor: Long = 0L
+    private var lastBankLabel: String = "BridgeNotiBank"
+    private var lastMemo: String = "Chưa có giao dịch nào"
+    private var lastTxId: String = "---"
+    private var lastObservedAt: Long = 0L
     private var lastReplayAudio: (() -> Unit)? = null
     private var isChatWindowExpanded: Boolean = false
     private val hideSnippetRunnable = Runnable {
         messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
+    }
+    private val autoCollapseRunnable = Runnable {
+        collapseMessengerChatWindow()
     }
     private var activeEvent: InboxEvent? = null
 
@@ -299,20 +304,53 @@ class PosOverlayController(
      * with snap-to-edge dragging, unread badge indicator, snippet toast preview,
      * and expandable floating chat window.
      */
+    private fun syncFromLatestRealEvent() {
+        val latest = runCatching { inboxRepo?.getRecentEvents(1)?.firstOrNull() }.getOrNull() ?: return
+        lastAmountMinor = latest.amountMinor
+        lastBankLabel = latest.bankLabel
+        lastMemo = latest.memo?.takeIf { it.isNotBlank() } ?: "Chuyển khoản thanh toán"
+        lastTxId = latest.eventId
+        lastObservedAt = latest.observedAt
+    }
+
+    fun showNewTransactionPopup(
+        event: InboxEvent,
+        onReplayAudio: (() -> Unit)? = null
+    ) {
+        removeTier1Banner()
+        showMessengerChatHead(
+            amountMinor = event.amountMinor,
+            bankLabel = event.bankLabel,
+            memo = event.memo?.takeIf { it.isNotBlank() } ?: "Chuyển khoản thanh toán",
+            txId = event.eventId,
+            observedAt = event.observedAt,
+            autoExpand = true,
+            autoCollapseMs = AUTO_COLLAPSE_MS,
+            onReplayAudio = onReplayAudio
+        )
+    }
+
     fun showMessengerChatHead(
-        amountMinor: Long = lastAmountMinor,
+        amountMinor: Long = 0L,
         bankLabel: String = lastBankLabel,
         memo: String = lastMemo,
         txId: String = lastTxId,
+        observedAt: Long = lastObservedAt,
         autoExpand: Boolean = false,
+        autoCollapseMs: Long = 0L,
         onReplayAudio: (() -> Unit)? = null
     ) {
         if (!canDrawOverlays()) return
 
-        lastAmountMinor = amountMinor
-        lastBankLabel = bankLabel
-        lastMemo = memo
-        lastTxId = txId
+        if (amountMinor <= 0L) {
+            syncFromLatestRealEvent()
+        } else {
+            lastAmountMinor = amountMinor
+            lastBankLabel = bankLabel
+            lastMemo = memo
+            lastTxId = txId
+            if (observedAt > 0L) lastObservedAt = observedAt
+        }
         if (onReplayAudio != null) {
             lastReplayAudio = onReplayAudio
         }
@@ -330,17 +368,28 @@ class PosOverlayController(
                 val txtAmount = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtSnippetAmount)
                 val txtBankMemo = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtSnippetBankMemo)
 
-                val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)
-                txtAmount?.text = "+$formatted"
-                txtBankMemo?.text = "$bankLabel • ${if (memo.isNotBlank()) memo else "Nhận tiền"}"
-
-                snippetCard?.visibility = View.VISIBLE
-                mainHandler.removeCallbacks(hideSnippetRunnable)
-                mainHandler.postDelayed(hideSnippetRunnable, 6000L)
+                if (lastAmountMinor > 0L) {
+                    val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(lastAmountMinor)
+                    txtAmount?.text = "+$formatted"
+                    txtBankMemo?.text = "$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
+                    snippetCard?.visibility = View.VISIBLE
+                    mainHandler.removeCallbacks(hideSnippetRunnable)
+                    mainHandler.postDelayed(hideSnippetRunnable, AUTO_COLLAPSE_MS)
+                } else {
+                    snippetCard?.visibility = View.GONE
+                }
             }
 
             if (autoExpand || isChatWindowExpanded) {
-                expandMessengerChatWindow(amountMinor, bankLabel, memo, txId, onReplayAudio)
+                expandMessengerChatWindow(
+                    amountMinor = lastAmountMinor,
+                    bankLabel = lastBankLabel,
+                    memo = lastMemo,
+                    txId = lastTxId,
+                    observedAt = lastObservedAt,
+                    autoCollapseMs = autoCollapseMs,
+                    onReplayAudio = lastReplayAudio
+                )
             }
         }
     }
@@ -435,11 +484,14 @@ class PosOverlayController(
         if (isChatWindowExpanded) {
             collapseMessengerChatWindow()
         } else {
+            syncFromLatestRealEvent()
             expandMessengerChatWindow(
                 lastAmountMinor,
                 lastBankLabel,
                 lastMemo,
                 lastTxId,
+                lastObservedAt,
+                0L,
                 lastReplayAudio
             )
         }
@@ -450,11 +502,17 @@ class PosOverlayController(
         bankLabel: String = lastBankLabel,
         memo: String = lastMemo,
         txId: String = lastTxId,
+        observedAt: Long = lastObservedAt,
+        autoCollapseMs: Long = 0L,
         onReplayAudio: (() -> Unit)? = null
     ) {
         if (!canDrawOverlays()) return
+        if (onReplayAudio != null) {
+            lastReplayAudio = onReplayAudio
+        }
 
         mainHandler.post {
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             ensureMessengerBubbleView()
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.txtBubbleBadge)?.visibility = View.GONE
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
@@ -477,6 +535,9 @@ class PosOverlayController(
                 }
                 chatWindowLayoutParams = params
 
+                windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerOpenApp)?.setOnClickListener {
+                    openFullApp()
+                }
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerMinimize)?.setOnClickListener {
                     collapseMessengerChatWindow()
                 }
@@ -501,22 +562,43 @@ class PosOverlayController(
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtChatHeaderTitle)?.text = "$bankLabel Thu Ngân"
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtIncomingMsgAvatar)?.text = bankLabel.take(3).uppercase()
 
-                val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)
-                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerAmount)?.text = "+$formatted"
+                val formatted = if (amountMinor > 0L) {
+                    "+${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}"
+                } else {
+                    "0 đ"
+                }
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerAmount)?.text = formatted
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerMemo)?.text =
                     if (memo.isNotBlank()) "📝 $memo" else "📝 Chuyển khoản thanh toán"
 
                 val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
+                val timeStr = sdf.format(Date(if (observedAt > 0L) observedAt else System.currentTimeMillis()))
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerTxIdAndTime)?.text =
-                    "🔖 Mã GD: $txId • ${sdf.format(Date())}"
+                    "🔖 Mã GD: $txId • $timeStr"
             }
 
             isChatWindowExpanded = true
+            if (autoCollapseMs > 0L) {
+                mainHandler.postDelayed(autoCollapseRunnable, autoCollapseMs)
+            }
+        }
+    }
+
+    private fun openFullApp() {
+        removeMessengerOverlay()
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        if (launchIntent != null) {
+            runCatching { context.startActivity(launchIntent) }
         }
     }
 
     fun collapseMessengerChatWindow() {
         mainHandler.post {
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             messengerChatWindowView?.let { v ->
                 runCatching { windowManager.removeView(v) }
             }
@@ -527,6 +609,7 @@ class PosOverlayController(
 
     fun removeMessengerOverlay() {
         mainHandler.post {
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             collapseMessengerChatWindow()
             messengerBubbleView?.let { b ->
                 runCatching { windowManager.removeView(b) }

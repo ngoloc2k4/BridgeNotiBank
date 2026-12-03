@@ -196,9 +196,10 @@ class NtfyReceiverService : Service() {
             )
 
             configStore.syncRuntimeConfigToDb(dbHelper)
-            if (configStore.activeMode == AppMode.POS) {
+            val isAlerted = if (configStore.activeMode == AppMode.POS) {
                 val res = posCoordinator?.processEvent(inboxEvent)
                 Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
+                res is com.bridgenotibank.app.pos.PosEventResult.Alerted
             } else {
                 if (ttsPlayer == null) {
                     ttsPlayer = ReceiverTtsPlayer(this)
@@ -214,6 +215,18 @@ class NtfyReceiverService : Service() {
                 }
                 val res = receiverCoordinator?.processEvent(inboxEvent)
                 Log.i(TAG, "RECEIVER processEvent(eventId=$eventId) -> $res")
+                res is com.bridgenotibank.app.receiver.ReceiverEventResult.Alerted
+            }
+
+            // When app is in background & overlay enabled, pop up floating window and auto-collapse after 5s
+            if (isAlerted &&
+                configStore.overlayEnabled &&
+                !AppConfigStore.isAppInForeground &&
+                overlayController?.canDrawOverlays() == true
+            ) {
+                overlayController?.showNewTransactionPopup(inboxEvent) {
+                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+                }
             }
 
             // Save last msg id to avoid duplicate catch-up

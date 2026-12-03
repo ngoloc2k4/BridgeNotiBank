@@ -84,6 +84,10 @@ class AppConfigStore(context: Context) {
         get() = prefs.getFloat(KEY_TTS_SPEECH_RATE, 1.0f).coerceIn(0.8f, 1.3f)
         set(value) = prefs.edit().putFloat(KEY_TTS_SPEECH_RATE, value.coerceIn(0.8f, 1.3f)).apply()
 
+    var overlayEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
+
     var webhookUrl: String
         get() = prefs.getString(KEY_WEBHOOK_URL, "") ?: ""
         set(value) = prefs.edit().putString(KEY_WEBHOOK_URL, value.trim()).apply()
@@ -277,6 +281,10 @@ class AppConfigStore(context: Context) {
         private const val KEY_TTS_ENABLED = "tts_enabled"
         private const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
         private const val KEY_USE_ALARM = "use_alarm_audio"
+        private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+
+        @Volatile
+        var isAppInForeground: Boolean = false
         private const val KEY_WEBHOOK_URL = "webhook_url"
         private const val KEY_WEBHOOK_SECRET = "webhook_secret"
         private const val KEY_WEBHOOK_ENABLED = "webhook_enabled"
