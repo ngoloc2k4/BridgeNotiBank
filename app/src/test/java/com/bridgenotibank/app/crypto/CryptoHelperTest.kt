@@ -106,7 +106,7 @@ class CryptoHelperTest {
         assertTrue(channelTopic.startsWith("bnb_"))
 
         val otp = CryptoHelper.generateOtp6()
-        assertEquals(6, otp.length)
-        assertTrue(otp.all { it.isDigit() })
+        assertEquals(8, otp.length)
+        assertTrue(otp.all { it in "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" })
     }
 }
