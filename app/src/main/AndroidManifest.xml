@@ -21,6 +21,7 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
         </intent>
+        <package android:name="com.google.android.tts" />
         <package android:name="com.VCB" />
         <package android:name="com.vcb" />
         <package android:name="com.mbmobile" />

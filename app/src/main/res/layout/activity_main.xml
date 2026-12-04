@@ -2297,6 +2297,27 @@
                             android:textSize="13sp" />
                     </LinearLayout>
 
+                    <TextView
+                        android:id="@+id/txtTtsEngineStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Đang kiểm tra Google TTS..."
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnGoogleTtsAction"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="⚙️ Mở / Cài Google TTS (com.google.android.tts)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_brand_blue"
+                        android:textSize="12sp" />
+
                     <Button
                         android:id="@+id/btnTestAudioAndTts"
                         android:layout_width="match_parent"

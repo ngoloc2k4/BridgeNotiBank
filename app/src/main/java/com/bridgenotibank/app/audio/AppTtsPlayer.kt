@@ -33,7 +33,11 @@ class AppTtsPlayer(
 
     private fun initEngine() {
         try {
-            tts = TextToSpeech(appContext, this)
+            tts = if (isGoogleTtsInstalled(appContext)) {
+                TextToSpeech(appContext, this, GOOGLE_TTS_PACKAGE)
+            } else {
+                TextToSpeech(appContext, this)
+            }
         } catch (e: Exception) {
             statusDescription = "Lỗi khởi tạo TTS: ${e.message}"
             Log.e(TAG, "Failed to instantiate TextToSpeech", e)
@@ -188,5 +192,15 @@ class AppTtsPlayer(
 
     companion object {
         private const val TAG = "AppTtsPlayer"
+        const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
+
+        fun isGoogleTtsInstalled(context: Context): Boolean {
+            return try {
+                context.packageManager.getPackageInfo(GOOGLE_TTS_PACKAGE, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 }

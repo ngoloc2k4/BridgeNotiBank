@@ -469,6 +469,7 @@ class MainActivity : Activity() {
         checkSystemPermissions()
         refreshSenderTelemetry()
         updateNtfyStatusUi()
+        refreshTtsEngineStatus()
 
         val filter = IntentFilter(BankNotificationListenerService.ACTION_NEW_TRANSACTION)
         ContextCompat.registerReceiver(
@@ -892,9 +893,24 @@ class MainActivity : Activity() {
         btnTtsRateSlow.setOnClickListener { onSelectTtsRate(0.9f) }
         btnTtsRateNormal.setOnClickListener { onSelectTtsRate(1.0f) }
         btnTtsRateFast.setOnClickListener { onSelectTtsRate(1.1f) }
+        findViewById<Button>(R.id.btnGoogleTtsAction)?.setOnClickListener {
+            openOrInstallGoogleTts()
+        }
         btnTestAudioAndTts.setOnClickListener {
-            Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
-            announceTransaction(250_000L, "MB Bank", forceAnnounce = true)
+            if (!com.bridgenotibank.app.audio.AppTtsPlayer.isGoogleTtsInstalled(this)) {
+                AlertDialog.Builder(this)
+                    .setTitle("⚠️ Cần cài Google TTS")
+                    .setMessage("Máy Samsung mặc định thường thiếu giọng tiếng Việt. Vui lòng cài ứng dụng Google Speech Recognition & Synthesis (package: ${com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE}) để đọc số tiền tiếng Việt.")
+                    .setPositiveButton("Cài Google TTS") { _, _ -> openOrInstallGoogleTts() }
+                    .setNegativeButton("Vẫn thử đọc") { _, _ ->
+                        Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
+                        announceTransaction(250_000L, "MB Bank", forceAnnounce = true)
+                    }
+                    .show()
+            } else {
+                Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
+                announceTransaction(250_000L, "MB Bank", forceAnnounce = true)
+            }
         }
         btnSoundToggle.setOnClickListener {
             configStore.tingtingEnabled = !configStore.tingtingEnabled
@@ -2720,6 +2736,39 @@ Yêu cầu:
         applyStyle(btnTtsRateSlow, slowActive)
         applyStyle(btnTtsRateNormal, normalActive)
         applyStyle(btnTtsRateFast, fastActive)
+        refreshTtsEngineStatus()
+    }
+
+    private fun refreshTtsEngineStatus() {
+        val txt = findViewById<TextView>(R.id.txtTtsEngineStatus) ?: return
+        val btn = findViewById<Button>(R.id.btnGoogleTtsAction) ?: return
+        val installed = com.bridgenotibank.app.audio.AppTtsPlayer.isGoogleTtsInstalled(this)
+        if (installed) {
+            txt.text = "🟢 Engine: Google TTS (${com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE})"
+            txt.setTextColor(getColor(R.color.color_inflow_green))
+            btn.text = "⚙️ Mở Cài Đặt TTS Hệ Thống"
+        } else {
+            txt.text = "⚠️ Chưa cài Google TTS (${com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE}) — máy Samsung cần cài để đọc tiếng Việt"
+            txt.setTextColor(getColor(R.color.color_warning))
+            btn.text = "⬇️ Cài Google TTS (Play Store)"
+        }
+    }
+
+    private fun openOrInstallGoogleTts() {
+        val pkg = com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE
+        if (com.bridgenotibank.app.audio.AppTtsPlayer.isGoogleTtsInstalled(this)) {
+            runCatching {
+                startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+            }.onFailure {
+                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+        } else {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
+            }.onFailure {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
+            }
+        }
     }
 
     private fun refreshSenderTelemetry() {

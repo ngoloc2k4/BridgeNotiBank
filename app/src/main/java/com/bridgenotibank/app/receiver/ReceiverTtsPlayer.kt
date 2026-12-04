@@ -30,7 +30,11 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     private fun initEngine() {
         runCatching {
-            tts = TextToSpeech(appContext, this)
+            tts = if (com.bridgenotibank.app.audio.AppTtsPlayer.isGoogleTtsInstalled(appContext)) {
+                TextToSpeech(appContext, this, com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE)
+            } else {
+                TextToSpeech(appContext, this)
+            }
         }
     }
 
