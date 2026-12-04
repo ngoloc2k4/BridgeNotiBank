@@ -44,22 +44,51 @@ class PosOverlayController(
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
         const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
         private const val CHANNEL_ID = "pos_transaction_alerts_v2"
+
+        // Process-wide shared overlay state so MainActivity & NtfyReceiverService
+        // can NEVER stack duplicate bubbles or popups on screen.
+        private var sharedTier1View: View? = null
+        private var sharedTier1Title: TextView? = null
+        private var sharedTier1Subtitle: TextView? = null
+        private var sharedTier2View: View? = null
+        private var sharedMessengerBubbleView: View? = null
+        private var sharedMessengerChatWindowView: View? = null
+        private var sharedBubbleLayoutParams: WindowManager.LayoutParams? = null
+        private var sharedChatWindowLayoutParams: WindowManager.LayoutParams? = null
+        private var savedPopupX: Int? = null
+        private var savedPopupY: Int? = null
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val windowManager = context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val notificationManager = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-    private var tier1View: View? = null
-    private var tier1Title: TextView? = null
-    private var tier1Subtitle: TextView? = null
+    private var tier1View: View?
+        get() = sharedTier1View
+        set(value) { sharedTier1View = value }
+    private var tier1Title: TextView?
+        get() = sharedTier1Title
+        set(value) { sharedTier1Title = value }
+    private var tier1Subtitle: TextView?
+        get() = sharedTier1Subtitle
+        set(value) { sharedTier1Subtitle = value }
 
-    private var tier2View: View? = null
+    private var tier2View: View?
+        get() = sharedTier2View
+        set(value) { sharedTier2View = value }
     private var chatPopupView: View? = null
-    private var messengerBubbleView: View? = null
-    private var messengerChatWindowView: View? = null
-    private var bubbleLayoutParams: WindowManager.LayoutParams? = null
-    private var chatWindowLayoutParams: WindowManager.LayoutParams? = null
+    private var messengerBubbleView: View?
+        get() = sharedMessengerBubbleView
+        set(value) { sharedMessengerBubbleView = value }
+    private var messengerChatWindowView: View?
+        get() = sharedMessengerChatWindowView
+        set(value) { sharedMessengerChatWindowView = value }
+    private var bubbleLayoutParams: WindowManager.LayoutParams?
+        get() = sharedBubbleLayoutParams
+        set(value) { sharedBubbleLayoutParams = value }
+    private var chatWindowLayoutParams: WindowManager.LayoutParams?
+        get() = sharedChatWindowLayoutParams
+        set(value) { sharedChatWindowLayoutParams = value }
     private var lastAmountMinor: Long = 0L
     private var lastBankLabel: String = "BridgeNotiBank"
     private var lastMemo: String = "Chưa có giao dịch nào"
@@ -90,6 +119,11 @@ class PosOverlayController(
         }
 
         mainHandler.post {
+            // Never stack a second Tier-1 banner if the Messenger bubble/popup is already active
+            if (messengerBubbleView != null || messengerChatWindowView != null) {
+                showNewTransactionPopup(event, lastReplayAudio)
+                return@post
+            }
             activeEvent = event
             val formatted = Phase0AmountFormatter.formatCredit(
                 event.amountMinor.toString(),
@@ -522,18 +556,25 @@ class PosOverlayController(
                 val windowRoot = inflater.inflate(com.bridgenotibank.app.R.layout.layout_messenger_chat_window, null)
 
                 val screenW = context.resources.displayMetrics.widthPixels
+                val popupWidth = (screenW * 0.84).toInt().coerceAtMost(dp(340))
+                val defaultX = ((screenW - popupWidth) / 2).coerceAtLeast(dp(12))
+                val defaultY = dp(80)
                 val params = WindowManager.LayoutParams(
-                    (screenW * 0.92).toInt().coerceAtMost(dp(420)),
+                    popupWidth,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     overlayWindowType(),
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT
                 ).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-                    y = dp(70)
+                    gravity = Gravity.TOP or Gravity.START
+                    x = savedPopupX ?: defaultX
+                    y = savedPopupY ?: defaultY
                 }
                 chatWindowLayoutParams = params
+
+                setupPopupDragListener(windowRoot, params)
 
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerOpenApp)?.setOnClickListener {
                     openFullApp()
@@ -580,6 +621,39 @@ class PosOverlayController(
             isChatWindowExpanded = true
             if (autoCollapseMs > 0L) {
                 mainHandler.postDelayed(autoCollapseRunnable, autoCollapseMs)
+            }
+        }
+    }
+
+    private fun setupPopupDragListener(windowRoot: View, params: WindowManager.LayoutParams) {
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        windowRoot.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    // Cancel auto-collapse while the user is interacting/moving the popup
+                    mainHandler.removeCallbacks(autoCollapseRunnable)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val metrics = context.resources.displayMetrics
+                    val maxX = (metrics.widthPixels - windowRoot.width).coerceAtLeast(0)
+                    val maxY = (metrics.heightPixels - windowRoot.height).coerceAtLeast(0)
+                    params.x = (initialX + (event.rawX - initialTouchX)).toInt().coerceIn(0, maxX)
+                    params.y = (initialY + (event.rawY - initialTouchY)).toInt().coerceIn(0, maxY)
+                    savedPopupX = params.x
+                    savedPopupY = params.y
+                    runCatching { windowManager.updateViewLayout(windowRoot, params) }
+                    true
+                }
+                else -> false
             }
         }
     }
