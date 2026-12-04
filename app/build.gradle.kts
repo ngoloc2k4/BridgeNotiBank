@@ -17,21 +17,18 @@ val keystoreProperties = Properties().apply {
     }
 }
 
-val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-val gitCommitCount = runCatching {
-    val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
-        .directory(rootProject.projectDir)
-        .redirectErrorStream(true)
-        .start()
-    proc.inputStream.bufferedReader().readText().trim().toIntOrNull()
-}.getOrNull() ?: 1
-val gitShortSha = runCatching {
-    val proc = ProcessBuilder("git", "rev-parse", "--short", "HEAD")
-        .directory(rootProject.projectDir)
-        .redirectErrorStream(true)
-        .start()
-    proc.inputStream.bufferedReader().readText().trim().ifBlank { "dev" }
-}.getOrNull() ?: "dev"
+val ciRunNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+val ciSha = providers.environmentVariable("GITHUB_SHA").orNull?.take(7)
+val gitCommitCount = if (ciRunNumber == null) {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { it.trim().toIntOrNull() ?: 1 }.getOrElse(1)
+} else 1
+val gitShortSha = ciSha ?: providers.exec {
+    commandLine("git", "rev-parse", "--short", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim().ifBlank { "dev" } }.getOrElse("dev")
 val autoVersionSeq = ciRunNumber ?: gitCommitCount
 val autoVersionCode = 100 + autoVersionSeq
 val autoVersionName = "1.0.$autoVersionSeq-$gitShortSha"
