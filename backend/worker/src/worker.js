@@ -24,6 +24,14 @@ export default {
       return jsonResponse({ status: "healthy", timestamp: now() }, 200);
     }
 
+    // 1b. App OTA Update Metadata & APK Proxy (for private GitHub release `ci-latest`)
+    if (request.method === "GET" && url.pathname === "/api/v1/app/update") {
+      return handleAppUpdateCheck(url, env);
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/app/update/download") {
+      return handleAppUpdateDownload(env);
+    }
+
     // 2. Owner Bootstrap (Protected by OWNER_ADMIN_SECRET)
     if (request.method === "POST" && url.pathname === "/api/v1/owner/bootstrap") {
       return handleOwnerBootstrap(request, env, now);
@@ -751,6 +759,73 @@ async function handleDeviceAck(request, env, auth, now) {
   }
 
   return jsonResponse({ success: true, ackedCount: statements.length }, 200);
+}
+
+async function fetchCiLatestRelease(env) {
+  const fetchFn = env.fetch || fetch;
+  const repo = env.GITHUB_REPO || "ngoloc2k4/BridgeNotiBank";
+  const headers = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "BridgeNotiBank-Worker/1.0"
+  };
+  if (env.GITHUB_TOKEN) {
+    headers["Authorization"] = `Bearer ${env.GITHUB_TOKEN}`;
+  }
+  const res = await fetchFn(`https://api.github.com/repos/${repo}/releases/tags/ci-latest`, { headers });
+  if (!res || !res.ok) {
+    return { errorStatus: res ? res.status : 502 };
+  }
+  return { release: await res.json(), headers, fetchFn };
+}
+
+async function handleAppUpdateCheck(url, env) {
+  const { release, errorStatus, headers, fetchFn } = await fetchCiLatestRelease(env);
+  if (errorStatus) {
+    return jsonResponse({ error: "Cannot fetch release metadata", status: errorStatus }, 502);
+  }
+  const assets = release.assets || [];
+  const versionAsset = assets.find(a => a.name === "version.json");
+  let meta = { versionCode: 0, versionName: release.name || "ci-latest", apkName: "bridgenotibank-phase0-release.apk" };
+  if (versionAsset) {
+    const assetRes = await fetchFn(versionAsset.url, {
+      headers: { ...headers, "Accept": "application/octet-stream" }
+    });
+    if (assetRes && assetRes.ok) {
+      meta = await assetRes.json();
+    }
+  }
+  return jsonResponse({
+    ...meta,
+    publishedAt: release.published_at || null,
+    apkUrl: `${url.origin}/api/v1/app/update/download`
+  }, 200);
+}
+
+async function handleAppUpdateDownload(env) {
+  const { release, errorStatus, headers, fetchFn } = await fetchCiLatestRelease(env);
+  if (errorStatus) {
+    return jsonResponse({ error: "Cannot fetch release APK", status: errorStatus }, 502);
+  }
+  const assets = release.assets || [];
+  const apkAsset = assets.find(a => a.name === "bridgenotibank-phase0-release.apk")
+    || assets.find(a => a.name && a.name.endsWith(".apk"));
+  if (!apkAsset) {
+    return jsonResponse({ error: "APK asset not found in ci-latest" }, 404);
+  }
+  const apkRes = await fetchFn(apkAsset.url, {
+    headers: { ...headers, "Accept": "application/octet-stream" },
+    redirect: "follow"
+  });
+  if (!apkRes || !apkRes.ok) {
+    return jsonResponse({ error: "Failed to download APK asset" }, 502);
+  }
+  return new Response(apkRes.body, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.android.package-archive",
+      "Content-Disposition": `attachment; filename="${apkAsset.name}"`
+    }
+  });
 }
 
 // ============================================================================

@@ -83,9 +83,9 @@ class PosCoordinator(
         if (overlayController != null && overlayController.canDrawOverlays()) {
             overlayController.showOrReplaceBanner(event)
             bannerShown = true
-        } else {
-            notificationFallback?.invoke(event)
         }
+        // Always post to system notification bar so the user sees & hears incoming transactions
+        notificationFallback?.invoke(event)
 
         return PosEventResult.Alerted(
             eventId = event.eventId,

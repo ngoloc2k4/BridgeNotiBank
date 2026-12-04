@@ -830,6 +830,12 @@ class MainActivity : Activity() {
             showModeChooserScreen()
         }
 
+        findViewById<TextView>(R.id.txtAppVersionInfo)?.text =
+            "Phiên bản hiện tại: ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})"
+        findViewById<Button>(R.id.btnCheckAppUpdate)?.setOnClickListener {
+            checkAndInstallAppUpdate()
+        }
+
         // Permission Handlers
         btnGrantNotiSender.setOnClickListener { openNotificationListenerSettings() }
         btnSettingsGrantNoti.setOnClickListener { openNotificationListenerSettings() }
@@ -3215,9 +3221,20 @@ Yêu cầu:
         if (currentMode == AppMode.SENDER) {
             cardSettingsSenderSection.visibility = View.VISIBLE
             cardSettingsReceiverSection.visibility = View.GONE
+            findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.cardWorkerSettings)?.visibility = View.VISIBLE
+            findViewById<View>(R.id.cardWebhook)?.visibility = View.VISIBLE
         } else {
             cardSettingsSenderSection.visibility = View.GONE
             cardSettingsReceiverSection.visibility = View.VISIBLE
+            findViewById<View>(R.id.cardReceiverNtfyServer)?.visibility = View.GONE
+            findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.GONE
+            findViewById<View>(R.id.containerCategoryBankApps)?.visibility = View.GONE
+            findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.GONE
+            findViewById<View>(R.id.containerCategoryTelegram)?.visibility = View.GONE
+            findViewById<View>(R.id.cardWorkerSettings)?.visibility = View.GONE
+            findViewById<View>(R.id.cardWebhook)?.visibility = View.GONE
         }
 
         // 2. Populate Sender Machine Information & Channel Status
@@ -3506,5 +3523,149 @@ Yêu cầu:
                 }
             }
         )
+    }
+
+    private fun checkAndInstallAppUpdate() {
+        val btn = findViewById<Button>(R.id.btnCheckAppUpdate)
+        btn?.isEnabled = false
+        btn?.text = "⏳ Đang kiểm tra bản cập nhật..."
+
+        Thread {
+            try {
+                val workerBase = configStore.workerUrl.trim().trimEnd('/')
+                val (remoteCode, remoteName, apkUrl) = if (workerBase.isNotBlank()) {
+                    val conn = (java.net.URL("$workerBase/api/v1/app/update").openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 10_000
+                    }
+                    if (conn.responseCode !in 200..299) {
+                        throw IllegalStateException("Worker trả mã ${conn.responseCode}")
+                    }
+                    val json = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
+                    Triple(
+                        json.optInt("versionCode", 0),
+                        json.optString("versionName", "ci-latest"),
+                        json.optString("apkUrl", "$workerBase/api/v1/app/update/download")
+                    )
+                } else {
+                    val conn = (java.net.URL("https://api.github.com/repos/ngoloc2k4/BridgeNotiBank/releases/tags/ci-latest")
+                        .openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 10_000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                    }
+                    if (conn.responseCode !in 200..299) {
+                        throw IllegalStateException("GitHub trả mã ${conn.responseCode} (Repo private cần cấu hình Worker URL + GITHUB_TOKEN)")
+                    }
+                    val release = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
+                    val assets = release.optJSONArray("assets")
+                    var verUrl: String? = null
+                    var downloadUrl: String? = null
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val a = assets.getJSONObject(i)
+                            when (a.optString("name")) {
+                                "version.json" -> verUrl = a.optString("browser_download_url")
+                                "bridgenotibank-phase0-release.apk" -> downloadUrl = a.optString("browser_download_url")
+                            }
+                        }
+                    }
+                    var code = 0
+                    var name = release.optString("name", "ci-latest")
+                    if (!verUrl.isNullOrBlank()) {
+                        val vConn = (java.net.URL(verUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 10_000
+                            readTimeout = 10_000
+                        }
+                        if (vConn.responseCode in 200..299) {
+                            val vJson = org.json.JSONObject(vConn.inputStream.bufferedReader().readText())
+                            code = vJson.optInt("versionCode", 0)
+                            name = vJson.optString("versionName", name)
+                        }
+                    }
+                    Triple(code, name, downloadUrl ?: "")
+                }
+
+                runOnUiThread {
+                    btn?.isEnabled = true
+                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+
+                    if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
+                        AlertDialog.Builder(this)
+                            .setTitle("🆕 Có bản cập nhật mới!")
+                            .setMessage("Hiện tại: ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})\nMới nhất: $remoteName (Code $remoteCode)\n\nTải và cài đặt ngay?")
+                            .setPositiveButton("Tải & Cài Đặt") { _, _ ->
+                                downloadAndInstallApk(apkUrl, remoteName)
+                            }
+                            .setNegativeButton("Để Sau", null)
+                            .show()
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "✅ Đang ở phiên bản mới nhất (${BuildConfig.VERSION_NAME})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    btn?.isEnabled = true
+                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Không kiểm tra được cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String, versionName: String) {
+        val btn = findViewById<Button>(R.id.btnCheckAppUpdate)
+        btn?.isEnabled = false
+        btn?.text = "⬇️ Đang tải bản cập nhật ($versionName)..."
+
+        Thread {
+            try {
+                val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
+                val apkFile = java.io.File(updatesDir, "bridgenotibank-update.apk")
+                val conn = (java.net.URL(apkUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = true
+                }
+                if (conn.responseCode !in 200..299) {
+                    throw IllegalStateException("Tải APK thất bại (HTTP ${conn.responseCode})")
+                }
+                conn.inputStream.use { input ->
+                    apkFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                    this,
+                    "${BuildConfig.APPLICATION_ID}.fileprovider",
+                    apkFile
+                )
+                runOnUiThread {
+                    btn?.isEnabled = true
+                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(apkUri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(installIntent)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    btn?.isEnabled = true
+                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Lỗi tải bản cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
     }
 }

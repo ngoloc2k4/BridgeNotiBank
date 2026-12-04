@@ -124,6 +124,12 @@ jobs:
           sha256sum bridgenotibank-phase0-release.apk > bridgenotibank-phase0-release.apk.sha256
           cat bridgenotibank-phase0-debug.apk.sha256
           cat bridgenotibank-phase0-release.apk.sha256
+          SHORT_SHA="${GITHUB_SHA::7}"
+          VER_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VER_NAME="1.0.${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          printf '{"versionCode":%s,"versionName":"%s","apkName":"bridgenotibank-phase0-release.apk","commit":"%s"}\n' \
+            "$VER_CODE" "$VER_NAME" "$GITHUB_SHA" > version.json
+          cat version.json
 
       - name: Upload Phase 0 APK Artifacts
         uses: actions/upload-artifact@v4

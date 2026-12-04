@@ -42,6 +42,8 @@ class NtfyReceiverService : Service() {
 
     private val isRunning = AtomicBoolean(false)
     private var listenerThread: Thread? = null
+    private var activeTopic: String = ""
+    private var activeKey: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -77,7 +79,7 @@ class NtfyReceiverService : Service() {
         )
 
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildForegroundNotification("Đang kết nối tới ntfy..."))
+        startForeground(NOTIFICATION_ID, buildForegroundNotification("Đang chạy ngầm"))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -85,6 +87,12 @@ class NtfyReceiverService : Service() {
             stopListening()
             stopSelf()
             return START_NOT_STICKY
+        }
+
+        val currentTopic = configStore.ntfyChannelTopic.trim()
+        val currentKey = configStore.ntfyAesKey.trim()
+        if (isRunning.get() && (currentTopic != activeTopic || currentKey != activeKey)) {
+            stopListening()
         }
 
         if (!isRunning.get()) {
@@ -102,11 +110,13 @@ class NtfyReceiverService : Service() {
             if (channelTopic.isBlank() || aesKeyBase64.isBlank()) {
                 Log.w(TAG, "ntfyChannelTopic or ntfyAesKey is blank. Pairing required before starting listener.")
                 isRunning.set(false)
-                updateNotification("Chưa ghép nối: Vui lòng ghép đôi với máy chính.")
+                updateNotification("Chưa ghép nối máy chính")
                 return
             }
 
-            updateNotification("Đang lắng nghe kênh bảo mật (AES-256)")
+            activeTopic = channelTopic
+            activeKey = aesKeyBase64
+            updateNotification("Đang chạy ngầm")
 
             listenerThread = Thread({
                 var backoffMs = 2000L
@@ -276,10 +286,10 @@ class NtfyReceiverService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Kênh Lắng Nghe ntfy",
-                NotificationManager.IMPORTANCE_LOW
+                "Dịch vụ chạy ngầm",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Lắng nghe thông báo giao dịch P2P qua ntfy.sh (Mã hóa AES-256-GCM)"
+                description = "Giữ kết nối nhận giao dịch trong nền"
                 setShowBadge(false)
             }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -290,9 +300,10 @@ class NtfyReceiverService : Service() {
     private fun buildForegroundNotification(status: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_sync)
-            .setContentTitle("BridgeNotiBank: Trạm Thu Ngân P2P")
+            .setContentTitle("BridgeNotiBank")
             .setContentText(status)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
             .setOngoing(true)
             .build()
     }
@@ -304,7 +315,7 @@ class NtfyReceiverService : Service() {
 
     companion object {
         private const val TAG = "NtfyReceiverService"
-        private const val CHANNEL_ID = "bridgenotibank_ntfy_receiver_channel"
+        private const val CHANNEL_ID = "bridgenotibank_ntfy_bg_v2"
         private const val NOTIFICATION_ID = 7771
 
         const val ACTION_START = "com.bridgenotibank.app.sync.START_NTFY_RECEIVER"

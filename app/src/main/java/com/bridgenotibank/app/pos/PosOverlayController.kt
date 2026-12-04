@@ -43,7 +43,7 @@ class PosOverlayController(
     companion object {
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
         const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
-        private const val CHANNEL_ID = "pos_transaction_alerts"
+        private const val CHANNEL_ID = "pos_transaction_alerts_v2"
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -781,13 +781,19 @@ class PosOverlayController(
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val soundUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "POS Giao Dịch",
+                "Thông Báo Tiền Về",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Thông báo giao dịch tiền về cho POS Mode"
+                description = "Thông báo giao dịch tiền về kèm chuông báo"
                 enableVibration(true)
+                setSound(soundUri, audioAttrs)
             }
             notificationManager.createNotificationChannel(channel)
         }

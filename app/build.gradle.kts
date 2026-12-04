@@ -17,6 +17,25 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val gitCommitCount = runCatching {
+    val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+        .directory(rootProject.projectDir)
+        .redirectErrorStream(true)
+        .start()
+    proc.inputStream.bufferedReader().readText().trim().toIntOrNull()
+}.getOrNull() ?: 1
+val gitShortSha = runCatching {
+    val proc = ProcessBuilder("git", "rev-parse", "--short", "HEAD")
+        .directory(rootProject.projectDir)
+        .redirectErrorStream(true)
+        .start()
+    proc.inputStream.bufferedReader().readText().trim().ifBlank { "dev" }
+}.getOrNull() ?: "dev"
+val autoVersionSeq = ciRunNumber ?: gitCommitCount
+val autoVersionCode = 100 + autoVersionSeq
+val autoVersionName = "1.0.$autoVersionSeq-$gitShortSha"
+
 android {
     namespace = "com.bridgenotibank.app"
     compileSdk = 34
@@ -25,8 +44,8 @@ android {
         applicationId = "com.bridgenotibank.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-phase0"
+        versionCode = autoVersionCode
+        versionName = autoVersionName
     }
 
     signingConfigs {
