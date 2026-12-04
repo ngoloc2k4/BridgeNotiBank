@@ -44,6 +44,15 @@ class NtfyReceiverService : Service() {
     private var listenerThread: Thread? = null
     private var activeTopic: String = ""
     private var activeKey: String = ""
+    private val notifHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val refreshNotifRunnable = object : Runnable {
+        override fun run() {
+            if (isRunning.get()) {
+                updateRecentSummaryNotification()
+                notifHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -79,7 +88,7 @@ class NtfyReceiverService : Service() {
         )
 
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildForegroundNotification("Đang chạy ngầm"))
+        startForeground(NOTIFICATION_ID, buildRecentSummaryNotification())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -116,7 +125,9 @@ class NtfyReceiverService : Service() {
 
             activeTopic = channelTopic
             activeKey = aesKeyBase64
-            updateNotification("Đang chạy ngầm")
+            updateRecentSummaryNotification()
+            notifHandler.removeCallbacks(refreshNotifRunnable)
+            notifHandler.postDelayed(refreshNotifRunnable, 60_000L)
 
             listenerThread = Thread({
                 var backoffMs = 2000L
@@ -244,6 +255,8 @@ class NtfyReceiverService : Service() {
                 configStore.ntfyLastSyncId = msg.id
             }
 
+            updateRecentSummaryNotification()
+
             // Broadcast so MainActivity UI reflects transaction instantly
             val broadcastIntent = Intent(BankNotificationListenerService.ACTION_NEW_TRANSACTION).apply {
                 putExtra(BankNotificationListenerService.EXTRA_AMOUNT, amountMinor)
@@ -262,6 +275,7 @@ class NtfyReceiverService : Service() {
 
     private fun stopListening() {
         isRunning.set(false)
+        notifHandler.removeCallbacks(refreshNotifRunnable)
         try {
             listenerThread?.interrupt()
         } catch (_: Exception) {}
@@ -297,9 +311,51 @@ class NtfyReceiverService : Service() {
         }
     }
 
+    private fun buildRecentSummaryNotification(): Notification {
+        val nowMs = System.currentTimeMillis()
+        val oneHourMs = 60L * 60L * 1000L
+        val recent = runCatching {
+            inboxRepo.getRecentEvents(10)
+                .filter { ev ->
+                    ev.senderId != "DEMO-STATION" &&
+                        ev.sourcePackage != "com.bank.demo" &&
+                        (nowMs - ev.observedAt) in 0L..oneHourMs
+                }
+                .take(2)
+        }.getOrDefault(emptyList())
+
+        val lines = recent.map { ev ->
+            val amountStr = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(ev.amountMinor)
+            val minsAgo = ((nowMs - ev.observedAt).coerceAtLeast(0L)) / 60_000L
+            val timeStr = if (minsAgo < 1L) "vừa xong" else "$minsAgo phút trước"
+            "Đã nhận +$amountStr từ ${ev.bankLabel} • $timeStr"
+        }
+
+        val summaryText = lines.firstOrNull() ?: "Chưa có giao dịch mới nào được update"
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(com.bridgenotibank.app.R.drawable.ic_bell)
+            .setContentTitle("BridgeNotiBank")
+            .setContentText(summaryText)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setOngoing(true)
+
+        if (lines.size >= 2) {
+            val style = NotificationCompat.InboxStyle()
+            lines.forEach { style.addLine(it) }
+            builder.setStyle(style)
+        }
+        return builder.build()
+    }
+
+    private fun updateRecentSummaryNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID, buildRecentSummaryNotification())
+    }
+
     private fun buildForegroundNotification(status: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_popup_sync)
+            .setSmallIcon(com.bridgenotibank.app.R.drawable.ic_bell)
             .setContentTitle("BridgeNotiBank")
             .setContentText(status)
             .setPriority(NotificationCompat.PRIORITY_MIN)
