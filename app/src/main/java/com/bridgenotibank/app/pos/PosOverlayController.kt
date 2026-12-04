@@ -43,7 +43,9 @@ class PosOverlayController(
     companion object {
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
         const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
-        private const val CHANNEL_ID = "pos_transaction_alerts_v2"
+        private const val CHANNEL_ID = "pos_transaction_alerts_v3"
+        private const val ALERT_GROUP_KEY = "bridgenotibank_tx_alerts"
+        private val nextAlertNotifId = java.util.concurrent.atomic.AtomicInteger(10_000)
 
         // Process-wide shared overlay state so MainActivity & NtfyReceiverService
         // can NEVER stack duplicate bubbles or popups on screen.
@@ -824,7 +826,7 @@ class PosOverlayController(
         )
         val title = "💰 ${event.bankLabel}: $formatted"
         val body = event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
-        val notifId = (event.eventId.hashCode() and 0x7FFFFFFF).coerceAtLeast(10_000)
+        val notifId = nextAlertNotifId.getAndIncrement()
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -843,7 +845,11 @@ class PosOverlayController(
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(false)
+            .setGroup(ALERT_GROUP_KEY)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
             .setAutoCancel(true)
             .apply { if (contentIntent != null) setContentIntent(contentIntent) }
             .build()

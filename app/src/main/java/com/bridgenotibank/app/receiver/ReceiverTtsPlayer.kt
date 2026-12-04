@@ -19,7 +19,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     private val appContext = context.applicationContext
     private val isReady = AtomicBoolean(false)
-    private val currentModeGeneration = AtomicLong(0L)
+    private val currentModeGeneration = AtomicLong(1L)
     private val utteranceCounter = AtomicLong(0L)
     private val pendingQueue = ArrayDeque<Triple<String, Long, Boolean>>()
     private var tts: TextToSpeech? = null
@@ -87,6 +87,26 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
             return true
         }
         return speakInternal(speechText, generation, useAlarmStream)
+    }
+
+    /**
+     * Direct TTS invocation when an incoming transaction alert is confirmed,
+     * independent of notification bar or mode restrictions.
+     */
+    fun speakDirect(
+        bankLabel: String,
+        formattedAmount: String,
+        useAlarmStream: Boolean = false
+    ): Boolean {
+        val gen = currentModeGeneration.get()
+        val speechText = "Đã nhận $formattedAmount từ $bankLabel"
+        if (!isReady.get() || tts == null) {
+            synchronized(pendingQueue) {
+                pendingQueue.addLast(Triple(speechText, gen, useAlarmStream))
+            }
+            return true
+        }
+        return speakInternal(speechText, gen, useAlarmStream)
     }
 
     private fun speakInternal(speechText: String, generation: Long, useAlarmStream: Boolean): Boolean {

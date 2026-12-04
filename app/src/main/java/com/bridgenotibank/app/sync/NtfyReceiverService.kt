@@ -220,7 +220,15 @@ class NtfyReceiverService : Service() {
             val isAlerted = if (configStore.activeMode == AppMode.POS) {
                 val res = posCoordinator?.processEvent(inboxEvent)
                 Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
-                res is com.bridgenotibank.app.pos.PosEventResult.Alerted
+                val alerted = res is com.bridgenotibank.app.pos.PosEventResult.Alerted
+                if (alerted && configStore.ttsEnabled) {
+                    if (ttsPlayer == null) {
+                        ttsPlayer = ReceiverTtsPlayer(this)
+                    }
+                    val spoken = com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(amountMinor)
+                    ttsPlayer?.speakDirect(bank, spoken, configStore.useAlarmAudio)
+                }
+                alerted
             } else {
                 if (ttsPlayer == null) {
                     ttsPlayer = ReceiverTtsPlayer(this)
