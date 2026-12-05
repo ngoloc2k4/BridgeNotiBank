@@ -44,6 +44,8 @@ class NtfyReceiverService : Service() {
     private var listenerThread: Thread? = null
     private var activeTopic: String = ""
     private var activeKey: String = ""
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private val notifHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val refreshNotifRunnable = object : Runnable {
         override fun run() {
@@ -75,7 +77,8 @@ class NtfyReceiverService : Service() {
             audioPlayer = audioPlayer,
             ttsPlayer = ttsPlayer,
             modeProvider = { configStore.activeMode },
-            notificationPoster = { event -> overlayController?.postFallbackNotification(event) }
+            notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
+            silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) }
         )
 
         posCoordinator = PosCoordinator(
@@ -84,7 +87,8 @@ class NtfyReceiverService : Service() {
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
             overlayController = overlayController,
-            notificationFallback = { event -> overlayController?.postFallbackNotification(event) }
+            notificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = false) },
+            silentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = true) }
         )
 
         createNotificationChannel()
@@ -125,6 +129,7 @@ class NtfyReceiverService : Service() {
 
             activeTopic = channelTopic
             activeKey = aesKeyBase64
+            acquireWakeLockAndNetworkCallback()
             updateRecentSummaryNotification()
             notifHandler.removeCallbacks(refreshNotifRunnable)
             notifHandler.postDelayed(refreshNotifRunnable, 60_000L)
@@ -198,7 +203,10 @@ class NtfyReceiverService : Service() {
             }
             val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
             val txId = obj.optString("txId", "")
-            val timestamp = obj.optLong("timestamp", msg.time * 1000)
+            val rawTimestamp = obj.optLong("timestamp", msg.time * 1000)
+            val serverTimeMs = if (msg.time > 0L) msg.time * 1000L else rawTimestamp
+            // Guard against Sender device clock skew (>2m difference from ntfy server time)
+            val timestamp = if (kotlin.math.abs(rawTimestamp - serverTimeMs) > 120_000L) serverTimeMs else rawTimestamp
             val sourcePkg = obj.optString("sourcePackage", "com.bridgenotibank.app")
 
             val inboxEvent = InboxEvent(
@@ -239,7 +247,8 @@ class NtfyReceiverService : Service() {
                         audioPlayer = audioPlayer,
                         ttsPlayer = ttsPlayer,
                         modeProvider = { configStore.activeMode },
-                        notificationPoster = { event -> overlayController?.postFallbackNotification(event) }
+                        notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
+                        silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) }
                     )
                 }
                 val res = receiverCoordinator?.processEvent(inboxEvent)
@@ -281,9 +290,57 @@ class NtfyReceiverService : Service() {
         }
     }
 
+    private fun acquireWakeLockAndNetworkCallback() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$TAG:StreamWakeLock").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            } else if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && networkCallback == null) {
+            runCatching {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        // Wake stream thread immediately when switching Wi-Fi <-> 4G
+                        if (isRunning.get()) {
+                            runCatching { listenerThread?.interrupt() }
+                        }
+                    }
+                }
+                cm.registerDefaultNetworkCallback(cb)
+                networkCallback = cb
+            }
+        }
+    }
+
+    private fun releaseWakeLockAndNetworkCallback() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        }
+        wakeLock = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            networkCallback?.let { cb ->
+                runCatching {
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                    cm.unregisterNetworkCallback(cb)
+                }
+            }
+        }
+        networkCallback = null
+    }
+
     private fun stopListening() {
         isRunning.set(false)
         notifHandler.removeCallbacks(refreshNotifRunnable)
+        releaseWakeLockAndNetworkCallback()
         try {
             listenerThread?.interrupt()
         } catch (_: Exception) {}

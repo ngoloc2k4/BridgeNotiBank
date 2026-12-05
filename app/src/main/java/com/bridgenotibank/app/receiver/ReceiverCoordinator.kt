@@ -31,7 +31,8 @@ class ReceiverCoordinator(
     private val ttsPlayer: ReceiverTtsPlayer? = null,
     private val modeProvider: () -> AppMode = { AppMode.RECEIVER },
     private val modeGenerationProvider: () -> Long = { 1L },
-    private val notificationPoster: ((InboxEvent) -> Unit)? = null
+    private val notificationPoster: ((InboxEvent) -> Unit)? = null,
+    private val silentNotificationPoster: ((InboxEvent) -> Unit)? = null
 ) {
 
     companion object {
@@ -60,45 +61,51 @@ class ReceiverCoordinator(
         // 3. Evaluate 5-minute late cutoff
         val ageMs = nowMs - event.observedAt
         if (ageMs > LATE_EVENT_CUTOFF_MS) {
+            runCatching { silentNotificationPoster?.invoke(event) }
             return ReceiverEventResult.Silenced(event.eventId, SilenceReason.LATE_EVENT)
         }
 
         // 4. Evaluate Quiet Hours
         if (quietHoursScheduler.isQuietNow(AppMode.RECEIVER, nowMs)) {
+            runCatching { silentNotificationPoster?.invoke(event) }
             return ReceiverEventResult.Silenced(event.eventId, SilenceReason.QUIET_HOURS)
         }
 
-        // 5. Active Alerting (Ting Ting + optional TTS + Notification)
+        // 5. Post notification FIRST so audio/TTS errors never block the alert bar
+        runCatching { notificationPoster?.invoke(event) }
+
         var audioPlayed = false
         if (dbHelper.isTingTingEnabled(AppMode.RECEIVER)) {
-            audioPlayed = audioPlayer.playForMode(
-                mode = AppMode.RECEIVER,
-                enabledForMode = true,
-                useAlarmStream = dbHelper.isUseAlarmAudio()
-            )
+            audioPlayed = runCatching {
+                audioPlayer.playForMode(
+                    mode = AppMode.RECEIVER,
+                    enabledForMode = true,
+                    useAlarmStream = dbHelper.isUseAlarmAudio()
+                )
+            }.getOrDefault(false)
         }
 
         var ttsSpoken = false
         if (dbHelper.isReceiverTtsEnabled() && ttsPlayer != null) {
-            val spokenOrFormatted = if (event.currency.equals("VND", ignoreCase = true) && event.scale == 0) {
-                com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(event.amountMinor)
-            } else {
-                Phase0AmountFormatter.formatCredit(
-                    event.amountMinor.toString(),
-                    event.currency,
-                    event.scale
+            ttsSpoken = runCatching {
+                val spokenOrFormatted = if (event.currency.equals("VND", ignoreCase = true) && event.scale == 0) {
+                    com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(event.amountMinor)
+                } else {
+                    Phase0AmountFormatter.formatCredit(
+                        event.amountMinor.toString(),
+                        event.currency,
+                        event.scale
+                    )
+                }
+                ttsPlayer.speakCredit(
+                    bankLabel = event.bankLabel,
+                    formattedAmount = spokenOrFormatted,
+                    generation = modeGenerationProvider(),
+                    modeProvider = modeProvider,
+                    useAlarmStream = dbHelper.isUseAlarmAudio()
                 )
-            }
-            ttsSpoken = ttsPlayer.speakCredit(
-                bankLabel = event.bankLabel,
-                formattedAmount = spokenOrFormatted,
-                generation = modeGenerationProvider(),
-                modeProvider = modeProvider,
-                useAlarmStream = dbHelper.isUseAlarmAudio()
-            )
+            }.getOrDefault(false)
         }
-
-        notificationPoster?.invoke(event)
 
         return ReceiverEventResult.Alerted(
             eventId = event.eventId,

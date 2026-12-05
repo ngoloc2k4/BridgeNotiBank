@@ -987,6 +987,52 @@
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnDateFilterAll"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_btn_primary"
+                        android:minHeight="0dp"
+                        android:text="Tất cả (2 ngày)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_white"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnDateFilterToday"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginHorizontal="4dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="Hôm nay"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnDateFilterYesterday"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="0dp"
+                        android:text="Hôm qua"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
                 <!-- Empty State POS -->
                 <LinearLayout
                     android:id="@+id/emptyStatePos"

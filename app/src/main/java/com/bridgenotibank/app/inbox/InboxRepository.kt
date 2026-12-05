@@ -231,6 +231,15 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
+    fun pruneOlderThan(cutoffMs: Long): Int {
+        return dbHelper.writableDatabase.delete(
+            "inbox",
+            "observed_at < ?",
+            arrayOf(cutoffMs.toString())
+        )
+    }
+
+    @Synchronized
     fun clearAll(): Int {
         return dbHelper.writableDatabase.delete("inbox", null, null)
     }

@@ -117,6 +117,11 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
         tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
         val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+        runCatching {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            @Suppress("DEPRECATION")
+            am?.requestAudioFocus(null, streamType, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        }
         tts?.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(usage)

@@ -29,7 +29,8 @@ class PosCoordinator(
     private val dbHelper: BridgeDatabaseHelper,
     private val audioPlayer: TingTingAudioPlayer,
     private val overlayController: PosOverlayController? = null,
-    private val notificationFallback: ((InboxEvent) -> Unit)? = null
+    private val notificationFallback: ((InboxEvent) -> Unit)? = null,
+    private val silentNotificationFallback: ((InboxEvent) -> Unit)? = null
 ) {
     companion object {
         const val HISTORY_LIMIT = 50
@@ -61,31 +62,37 @@ class PosCoordinator(
         // 4. Check 5-minute late-event cutoff
         val ageMs = nowMs - event.observedAt
         if (ageMs > LATE_EVENT_CUTOFF_MS) {
+            runCatching { silentNotificationFallback?.invoke(event) }
             return PosEventResult.Silenced(event.eventId, PosSilenceReason.LATE_EVENT)
         }
 
         // 5. Check Quiet Hours
         if (quietHoursScheduler.isQuietNow(AppMode.POS, nowMs)) {
+            runCatching { silentNotificationFallback?.invoke(event) }
             return PosEventResult.Silenced(event.eventId, PosSilenceReason.QUIET_HOURS)
         }
 
-        // 6. Active Alert (Ting Ting + Tier-1 Banner / Fallback notification)
+        // 6. Post notification FIRST so audio/overlay errors never block the alert bar
+        runCatching { notificationFallback?.invoke(event) }
+
         var audioPlayed = false
         if (dbHelper.isTingTingEnabled(AppMode.POS)) {
-            audioPlayed = audioPlayer.playForMode(
-                mode = AppMode.POS,
-                enabledForMode = true,
-                useAlarmStream = dbHelper.isUseAlarmAudio()
-            )
+            audioPlayed = runCatching {
+                audioPlayer.playForMode(
+                    mode = AppMode.POS,
+                    enabledForMode = true,
+                    useAlarmStream = dbHelper.isUseAlarmAudio()
+                )
+            }.getOrDefault(false)
         }
 
         var bannerShown = false
         if (overlayController != null && overlayController.canDrawOverlays()) {
-            overlayController.showOrReplaceBanner(event)
-            bannerShown = true
+            runCatching {
+                overlayController.showOrReplaceBanner(event)
+                bannerShown = true
+            }
         }
-        // Always post to system notification bar so the user sees & hears incoming transactions
-        notificationFallback?.invoke(event)
 
         return PosEventResult.Alerted(
             eventId = event.eventId,

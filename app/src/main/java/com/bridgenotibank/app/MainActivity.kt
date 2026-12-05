@@ -80,7 +80,8 @@ data class UiTransaction(
     val time: String,
     val relative: String,
     val memo: String,
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+    val observedAt: Long = 0L
 )
 
 data class InstalledAppPickerItem(
@@ -380,6 +381,8 @@ class MainActivity : Activity() {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var currentMode = AppMode.POS
     private var overlayEnabled = true
+    private var selectedDateFilter: String = "ALL" // ALL, TODAY, YESTERDAY
+    private var currentSearchQuery: String = ""
     private val realTransactions = mutableListOf<UiTransaction>()
 
     private val transactionReceiver = object : BroadcastReceiver() {
@@ -432,6 +435,7 @@ class MainActivity : Activity() {
         ttsPlayer = AppTtsPlayer(applicationContext)
         overlayController = PosOverlayController(applicationContext, inboxRepository)
         overlayEnabled = configStore.overlayEnabled
+        setupDateFilterButtons()
         modeComponentManager = AndroidModeComponentManager(applicationContext)
         quietHoursScheduler = QuietHoursScheduler(dbHelper)
 
@@ -2791,10 +2795,13 @@ Yêu cầu:
     }
 
     private fun loadRealTransactionsFromDatabase() {
+        val twoDaysCutoffMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L)
+        runCatching { inboxRepository.pruneOlderThan(twoDaysCutoffMs) }
+
         val storedEvents = inboxRepository.getRecentEvents(100)
         realTransactions.clear()
 
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val timeFormat = SimpleDateFormat("HH:mm dd/MM", Locale.getDefault())
         for (event in storedEvents) {
             val timeStr = timeFormat.format(Date(event.observedAt))
             val relativeStr = getRelativeTimeSpan(event.observedAt)
@@ -2807,27 +2814,74 @@ Yêu cầu:
                     time = timeStr,
                     relative = relativeStr,
                     memo = event.memo ?: "Chuyển khoản thanh toán",
-                    isDemo = isDemo
+                    isDemo = isDemo,
+                    observedAt = event.observedAt
                 )
             )
         }
 
-        renderTransactionsList()
+        filterTransactions(currentSearchQuery)
         updatePosShiftTotal()
     }
 
-    private fun filterTransactions(query: String) {
-        val q = query.trim().lowercase()
-        if (q.isBlank()) {
-            renderTransactionsList(realTransactions)
-            return
+    private fun setupDateFilterButtons() {
+        val btnAll = findViewById<Button>(R.id.btnDateFilterAll)
+        val btnToday = findViewById<Button>(R.id.btnDateFilterToday)
+        val btnYesterday = findViewById<Button>(R.id.btnDateFilterYesterday)
+
+        val updateStyles = {
+            val apply: (Button?, Boolean) -> Unit = { btn, active ->
+                btn?.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+                btn?.setTextColor(getColor(if (active) R.color.color_white else R.color.color_text_primary))
+            }
+            apply(btnAll, selectedDateFilter == "ALL")
+            apply(btnToday, selectedDateFilter == "TODAY")
+            apply(btnYesterday, selectedDateFilter == "YESTERDAY")
         }
 
-        val filtered = realTransactions.filter {
-            it.bank.lowercase().contains(q) ||
-            it.memo.lowercase().contains(q) ||
-            it.amount.toString().contains(q) ||
-            formatVnd(it.amount).contains(q)
+        btnAll?.setOnClickListener {
+            selectedDateFilter = "ALL"
+            updateStyles()
+            filterTransactions(currentSearchQuery)
+        }
+        btnToday?.setOnClickListener {
+            selectedDateFilter = "TODAY"
+            updateStyles()
+            filterTransactions(currentSearchQuery)
+        }
+        btnYesterday?.setOnClickListener {
+            selectedDateFilter = "YESTERDAY"
+            updateStyles()
+            filterTransactions(currentSearchQuery)
+        }
+        updateStyles()
+    }
+
+    private fun filterTransactions(query: String) {
+        currentSearchQuery = query
+        val q = query.trim().lowercase()
+
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val startOfTodayMs = cal.timeInMillis
+        val startOfYesterdayMs = startOfTodayMs - (24L * 60L * 60L * 1000L)
+
+        val filtered = realTransactions.filter { tx ->
+            val dateMatches = when (selectedDateFilter) {
+                "TODAY" -> tx.observedAt >= startOfTodayMs
+                "YESTERDAY" -> tx.observedAt in startOfYesterdayMs until startOfTodayMs
+                else -> true
+            }
+            val queryMatches = q.isBlank() ||
+                tx.bank.lowercase().contains(q) ||
+                tx.memo.lowercase().contains(q) ||
+                tx.amount.toString().contains(q) ||
+                formatVnd(tx.amount).contains(q)
+            dateMatches && queryMatches
         }
         renderTransactionsList(filtered)
     }

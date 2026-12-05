@@ -22,7 +22,7 @@ data class NtfyMessage(
 object NtfyClient {
     const val DEFAULT_SERVER_URL = "https://ntfy.sh"
     private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val STREAM_READ_TIMEOUT_MS = 75_000 // ntfy sends keepalive every ~45s
+    private const val STREAM_READ_TIMEOUT_MS = 90_000 // ntfy sends keepalive every ~45s
 
     /**
      * Publishes a message to an ntfy topic.

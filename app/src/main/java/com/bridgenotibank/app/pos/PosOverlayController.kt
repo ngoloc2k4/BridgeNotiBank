@@ -44,8 +44,7 @@ class PosOverlayController(
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
         const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
         private const val CHANNEL_ID = "pos_transaction_alerts_v3"
-        private const val ALERT_GROUP_KEY = "bridgenotibank_tx_alerts"
-        private val nextAlertNotifId = java.util.concurrent.atomic.AtomicInteger(10_000)
+        private const val SILENT_CHANNEL_ID = "pos_transaction_alerts_silent"
 
         // Process-wide shared overlay state so MainActivity & NtfyReceiverService
         // can NEVER stack duplicate bubbles or popups on screen.
@@ -818,7 +817,7 @@ class PosOverlayController(
         }
     }
 
-    fun postFallbackNotification(event: InboxEvent) {
+    fun postFallbackNotification(event: InboxEvent, silent: Boolean = false) {
         val formatted = Phase0AmountFormatter.formatCredit(
             event.amountMinor.toString(),
             event.currency,
@@ -826,7 +825,7 @@ class PosOverlayController(
         )
         val title = "💰 ${event.bankLabel}: $formatted"
         val body = event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
-        val notifId = nextAlertNotifId.getAndIncrement()
+        val notifId = (System.currentTimeMillis() and 0x7FFFFFFFL).toInt().coerceAtLeast(10_000)
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -840,16 +839,21 @@ class PosOverlayController(
             )
         }
 
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+        val targetChannel = if (silent) SILENT_CHANNEL_ID else CHANNEL_ID
+        val notif = NotificationCompat.Builder(context, targetChannel)
             .setSmallIcon(com.bridgenotibank.app.R.drawable.ic_bell)
             .setContentTitle(title)
             .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .apply {
+                if (silent) {
+                    setSilent(true)
+                } else {
+                    setDefaults(NotificationCompat.DEFAULT_ALL)
+                }
+            }
             .setOnlyAlertOnce(false)
-            .setGroup(ALERT_GROUP_KEY)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
             .setAutoCancel(true)
             .apply { if (contentIntent != null) setContentIntent(contentIntent) }
             .build()
@@ -875,7 +879,17 @@ class PosOverlayController(
                 enableVibration(true)
                 setSound(soundUri, audioAttrs)
             }
+            val silentChannel = NotificationChannel(
+                SILENT_CHANNEL_ID,
+                "Thông Báo Tiền Về (Im lặng)",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Thông báo giao dịch đến trễ hoặc trong giờ yên lặng"
+                setSound(null, null)
+                enableVibration(false)
+            }
             notificationManager.createNotificationChannel(channel)
+            notificationManager.createNotificationChannel(silentChannel)
         }
     }
 

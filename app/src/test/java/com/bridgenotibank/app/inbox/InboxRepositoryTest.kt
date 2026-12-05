@@ -154,4 +154,19 @@ class InboxRepositoryTest {
         assertEquals(1, remaining.size)
         assertEquals("real-1", remaining[0].eventId)
     }
+
+    @Test
+    fun `pruneOlderThan deletes events older than cutoff and keeps recent ones`() {
+        val oldEvent = createEvent(1, eventId = "old-1").copy(observedAt = 1_000_000L)
+        val newEvent = createEvent(2, eventId = "new-1").copy(observedAt = 5_000_000L)
+        repo.persistEvent(oldEvent)
+        repo.persistEvent(newEvent)
+
+        val pruned = repo.pruneOlderThan(3_000_000L)
+        assertEquals(1, pruned)
+
+        val remaining = repo.getEvents("device-1", limit = 10)
+        assertEquals(1, remaining.size)
+        assertEquals("new-1", remaining[0].eventId)
+    }
 }
