@@ -87,9 +87,10 @@ class PosCoordinator(
         }
 
         var bannerShown = false
-        if (overlayController != null && overlayController.canDrawOverlays()) {
+        val controller = overlayController
+        if (controller != null && controller.canDrawOverlays()) {
             runCatching {
-                overlayController.showOrReplaceBanner(event)
+                controller.showOrReplaceBanner(event)
                 bannerShown = true
             }
         }

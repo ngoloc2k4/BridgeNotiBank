@@ -86,7 +86,8 @@ class ReceiverCoordinator(
         }
 
         var ttsSpoken = false
-        if (dbHelper.isReceiverTtsEnabled() && ttsPlayer != null) {
+        val player = ttsPlayer
+        if (dbHelper.isReceiverTtsEnabled() && player != null) {
             ttsSpoken = runCatching {
                 val spokenOrFormatted = if (event.currency.equals("VND", ignoreCase = true) && event.scale == 0) {
                     com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(event.amountMinor)
@@ -97,7 +98,7 @@ class ReceiverCoordinator(
                         event.scale
                     )
                 }
-                ttsPlayer.speakCredit(
+                player.speakCredit(
                     bankLabel = event.bankLabel,
                     formattedAmount = spokenOrFormatted,
                     generation = modeGenerationProvider(),
