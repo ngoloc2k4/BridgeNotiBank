@@ -191,4 +191,112 @@ class BankNotificationParserTest {
         assertNotNull(dashInMemo)
         assertEquals(500_000L, dashInMemo?.amountMinor)
     }
+
+    // --- Đợt 1: parser fail-closed ---
+
+    @Test
+    fun testParseBidvAndAgribankCredit() {
+        val bidv = BankNotificationParser.parseNotification(
+            packageName = "com.vnpay.bidv",
+            title = "BIDV SmartBanking",
+            text = "TK 123456 ghi có +300.000 VND. ND: KHACH HANG THANH TOAN. So du: 5.300.000 VND",
+            bigText = ""
+        )
+        assertEquals(300_000L, bidv?.amountMinor)
+
+        val agribank = BankNotificationParser.parseNotification(
+            packageName = "com.vnpay.agribank",
+            title = "Agribank Plus",
+            text = "Agribank: +200,000VND vao TK 1500xxx luc 08:15. So du 1,200,000VND",
+            bigText = ""
+        )
+        assertEquals(200_000L, agribank?.amountMinor)
+        // Không có mã GD thật thì txId rỗng, không sinh mã giả theo thời gian.
+        assertEquals("", agribank?.txId)
+    }
+
+    @Test
+    fun testFallbackAmountSkipsBalance() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "So du: 15.200.000 VND. Tien vao: 150.000 VND. ND: BAN HANG",
+            bigText = ""
+        )
+        assertEquals(150_000L, result?.amountMinor)
+    }
+
+    @Test
+    fun testRejectBalanceOnlyAndNhanDien() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "So du tai khoan: 15.200.000 VND. Nhan dien khuon mat thanh cong",
+            bigText = ""
+        )
+        assertNull(result)
+    }
+
+    @Test
+    fun testRejectNguoiNhanOutgoing() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "Chuyen khoan thanh cong. Nguoi nhan: NGUYEN VAN A. So tien: 150.000 VND. So du: 1.000.000 VND",
+            bigText = ""
+        )
+        assertNull(result)
+    }
+
+    @Test
+    fun testRejectNhanhSubstring() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "Giao dich nhanh 150.000 VND tai quay. Cam on quy khach",
+            bigText = ""
+        )
+        assertNull(result)
+    }
+
+    @Test
+    fun testRejectDebitWithPhone84() {
+        val withDebitPhrase = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "TK bi tru -200.000 VND. LH +84 901 234 567",
+            bigText = ""
+        )
+        assertNull(withDebitPhrase)
+
+        val debitAmountOnly = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "GD -200.000 VND, so du 800.000 VND. LH +84901234567",
+            bigText = ""
+        )
+        assertNull(debitAmountOnly)
+    }
+
+    @Test
+    fun testRejectPaymentSuccessWithTruWord() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "Vietcombank",
+            text = "Thanh toan thanh cong, tru 45.000 VND vao the ghi no",
+            bigText = ""
+        )
+        assertNull(result)
+    }
+
+    @Test
+    fun testTruSubstringDoesNotRejectCredit() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "Nhan 150.000 VND. ND: TRUNG TAM DAO TAO thanh toan thanh cong",
+            bigText = ""
+        )
+        assertEquals(150_000L, result?.amountMinor)
+    }
 }

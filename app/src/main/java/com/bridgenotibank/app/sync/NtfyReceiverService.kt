@@ -42,6 +42,9 @@ class NtfyReceiverService : Service() {
 
     private val isRunning = AtomicBoolean(false)
     private var listenerThread: Thread? = null
+    private val streamHandle = NtfyStreamHandle()
+    @Volatile
+    private var streamGeneration = 0
     private var activeTopic: String = ""
     private var activeKey: String = ""
     private var wakeLock: android.os.PowerManager.WakeLock? = null
@@ -102,6 +105,14 @@ class NtfyReceiverService : Service() {
             return START_NOT_STICKY
         }
 
+        // Mode độc quyền (đợt 1): service nhận chỉ chạy ở RECEIVER/POS.
+        if (configStore.activeMode != AppMode.RECEIVER && configStore.activeMode != AppMode.POS) {
+            Log.i(TAG, "Refusing to start ntfy receiver in mode ${configStore.activeMode}")
+            stopListening()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val currentTopic = configStore.ntfyChannelTopic.trim()
         val currentKey = configStore.ntfyAesKey.trim()
         if (isRunning.get() && (currentTopic != activeTopic || currentKey != activeKey)) {
@@ -134,47 +145,67 @@ class NtfyReceiverService : Service() {
             notifHandler.removeCallbacks(refreshNotifRunnable)
             notifHandler.postDelayed(refreshNotifRunnable, 60_000L)
 
+            val generation = ++streamGeneration
             listenerThread = Thread({
-                var backoffMs = 2000L
-                val keyBytes = try {
-                    Base64Compat.decode(aesKeyBase64)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Invalid AES key in storage", e)
-                    isRunning.set(false)
-                    return@Thread
-                }
-
-                while (isRunning.get()) {
-                    try {
-                        val lastSyncId = configStore.ntfyLastSyncId.takeIf { it.isNotBlank() }
-                        Log.d(TAG, "Subscribing to ntfy stream (hasSince=${lastSyncId != null})...")
-
-                        NtfyClient.subscribeJsonStream(
-                            baseUrl = serverUrl,
-                            topic = channelTopic,
-                            since = lastSyncId,
-                            isCancelled = { !isRunning.get() }
-                        ) { msg ->
-                            if (!isRunning.get()) return@subscribeJsonStream false
-
-                            // Reset backoff on successful receipt
-                            backoffMs = 2000L
-
-                            if (msg.event == "message" && !msg.message.isNullOrBlank()) {
-                                handleEncryptedMessage(msg, keyBytes)
-                            }
-                            true
-                        }
+                try {
+                    var backoffMs = 2000L
+                    val keyBytes = try {
+                        Base64Compat.decode(aesKeyBase64)
                     } catch (e: Exception) {
-                        if (isRunning.get()) {
-                            Log.w(TAG, "ntfy subscription disconnected: ${e.message}. Reconnecting in ${backoffMs}ms...")
-                            try {
-                                Thread.sleep(backoffMs)
+                        Log.e(TAG, "Invalid AES key in storage", e)
+                        return@Thread
+                    }
+
+                    while (isRunning.get() && generation == streamGeneration) {
+                        // Mode đổi giữa chừng sang SENDER/STOPPED thì dừng nhận.
+                        val mode = configStore.activeMode
+                        if (mode != AppMode.RECEIVER && mode != AppMode.POS) {
+                            Log.i(TAG, "Mode changed to $mode, stopping ntfy receiver")
+                            stopListening()
+                            stopSelf()
+                            break
+                        }
+                        try {
+                            val lastSyncId = configStore.ntfyLastSyncId.takeIf { it.isNotBlank() }
+                            Log.d(TAG, "Subscribing to ntfy stream (hasSince=${lastSyncId != null})...")
+
+                            NtfyClient.subscribeJsonStream(
+                                baseUrl = serverUrl,
+                                topic = channelTopic,
+                                since = lastSyncId,
+                                isCancelled = { !isRunning.get() || generation != streamGeneration },
+                                handle = streamHandle
+                            ) { msg ->
+                                if (!isRunning.get()) return@subscribeJsonStream false
+
+                                // Reset backoff on successful receipt
+                                backoffMs = 2000L
+
+                                if (msg.event == "message" && !msg.message.isNullOrBlank()) {
+                                    handleEncryptedMessage(msg, keyBytes)
+                                }
+                                true
+                            }
+                            // Stream kết thúc êm (server đóng/đổi mạng disconnect):
+                            // chờ backoff rồi nối lại, tránh vòng lặp nóng.
+                            if (isRunning.get() && generation == streamGeneration) {
+                                sleepBackoff(backoffMs)
                                 backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
-                            } catch (_: InterruptedException) {
-                                break
+                            }
+                        } catch (e: Exception) {
+                            if (isRunning.get() && generation == streamGeneration) {
+                                Log.w(TAG, "ntfy subscription disconnected: ${e.message}. Reconnecting in ${backoffMs}ms...")
+                                sleepBackoff(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
                             }
                         }
+                    }
+                } finally {
+                    // Thread chết thì cờ phải thật: không báo đang chạy nữa,
+                    // trừ khi đã có generation mới thay thế.
+                    if (generation == streamGeneration && isRunning.compareAndSet(true, false)) {
+                        Log.w(TAG, "ntfy listener thread exited; service no longer listening")
+                        runCatching { updateNotification("Mất kết nối nhận giao dịch") }
                     }
                 }
             }, "NtfyReceiverStreamThread")
@@ -225,8 +256,10 @@ class NtfyReceiverService : Service() {
             )
 
             configStore.syncRuntimeConfigToDb(dbHelper)
+            var isDuplicate = false
             val isAlerted = if (configStore.activeMode == AppMode.POS) {
                 val res = posCoordinator?.processEvent(inboxEvent)
+                isDuplicate = res is com.bridgenotibank.app.pos.PosEventResult.Duplicate
                 Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
                 val alerted = res is com.bridgenotibank.app.pos.PosEventResult.Alerted
                 if (alerted && configStore.ttsEnabled) {
@@ -252,6 +285,7 @@ class NtfyReceiverService : Service() {
                     )
                 }
                 val res = receiverCoordinator?.processEvent(inboxEvent)
+                isDuplicate = res is com.bridgenotibank.app.receiver.ReceiverEventResult.Duplicate
                 Log.i(TAG, "RECEIVER processEvent(eventId=$eventId) -> $res")
                 res is com.bridgenotibank.app.receiver.ReceiverEventResult.Alerted
             }
@@ -267,22 +301,26 @@ class NtfyReceiverService : Service() {
                 }
             }
 
-            // Save last msg id to avoid duplicate catch-up
+            // Chỉ tiến cursor sau khi coordinator đã persist (kể cả trùng đã
+            // persist từ trước). Giải mã lỗi/số tiền không hợp lệ return ở trên
+            // nên không tiến cursor và không mất tin khi nối lại.
             if (msg.id.isNotBlank()) {
                 configStore.ntfyLastSyncId = msg.id
             }
 
             updateRecentSummaryNotification()
 
-            // Broadcast so MainActivity UI reflects transaction instantly
-            val broadcastIntent = Intent(BankNotificationListenerService.ACTION_NEW_TRANSACTION).apply {
-                putExtra(BankNotificationListenerService.EXTRA_AMOUNT, amountMinor)
-                putExtra(BankNotificationListenerService.EXTRA_BANK, bank)
-                putExtra(BankNotificationListenerService.EXTRA_MEMO, memo)
-                putExtra(BankNotificationListenerService.EXTRA_TX_ID, txId)
-                setPackage(packageName)
+            if (!isDuplicate) {
+                // Broadcast so MainActivity UI reflects transaction instantly
+                val broadcastIntent = Intent(BankNotificationListenerService.ACTION_NEW_TRANSACTION).apply {
+                    putExtra(BankNotificationListenerService.EXTRA_AMOUNT, amountMinor)
+                    putExtra(BankNotificationListenerService.EXTRA_BANK, bank)
+                    putExtra(BankNotificationListenerService.EXTRA_MEMO, memo)
+                    putExtra(BankNotificationListenerService.EXTRA_TX_ID, txId)
+                    setPackage(packageName)
+                }
+                sendBroadcast(broadcastIntent)
             }
-            sendBroadcast(broadcastIntent)
 
             Log.d(TAG, "Processed incoming transaction (eventId=$eventId)")
         } catch (e: Exception) {
@@ -307,9 +345,12 @@ class NtfyReceiverService : Service() {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
                 val cb = object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
-                        // Wake stream thread immediately when switching Wi-Fi <-> 4G
+                        // Đổi Wi-Fi <-> 4G: ngắt kết nối cũ để vòng lặp nối lại ngay
+                        // trên mạng mới. Không interrupt(): không ngắt được socket
+                        // read và cờ interrupt giết Thread.sleep ở vòng sau.
                         if (isRunning.get()) {
-                            runCatching { listenerThread?.interrupt() }
+                            Log.i(TAG, "Network available, reconnecting ntfy stream")
+                            streamHandle.disconnect()
                         }
                     }
                 }
@@ -337,10 +378,25 @@ class NtfyReceiverService : Service() {
         networkCallback = null
     }
 
+    /**
+     * Ngủ backoff giữa hai lần nối lại. InterruptedException không giết vòng lặp
+     * khi service vẫn đang chạy (cờ interrupt tự xóa khi exception ném ra).
+     */
+    private fun sleepBackoff(ms: Long) {
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+            Log.d(TAG, "Backoff sleep interrupted; isRunning=${isRunning.get()}")
+        }
+    }
+
     private fun stopListening() {
         isRunning.set(false)
+        streamGeneration++
         notifHandler.removeCallbacks(refreshNotifRunnable)
         releaseWakeLockAndNetworkCallback()
+        // Ngắt socket để read đang block thoát ngay; interrupt chỉ là phụ trợ.
+        streamHandle.disconnect()
         try {
             listenerThread?.interrupt()
         } catch (_: Exception) {}
