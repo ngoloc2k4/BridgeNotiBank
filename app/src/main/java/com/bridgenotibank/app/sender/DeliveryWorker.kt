@@ -143,7 +143,7 @@ class TelegramChannelSender(private val config: AppConfigStore) : ChannelSender 
         val text = config.formatTelegramMessage(
             amount = BankNotificationParser.formatVnd(item.amountMinor),
             bank = item.bankLabel,
-            memo = item.memo,
+            memo = item.memo ?: "",
             txId = item.txId.ifBlank { "—" },
             time = timeStr
         )
