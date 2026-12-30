@@ -30,7 +30,12 @@ object OtpGate {
         Regex("""(?i)\b(?:kh[oó]a|m[ởo]\s*kh[óo]a)\s+(?:th[eẻ]|t[aà]i\s+kho[aả]n)\b"""),
 
         // Contextual numeric OTP without explicit "OTP" keyword (e.g. "Mã của bạn là 482913")
-        Regex("""(?i)\b(?:m[aã]|code)\s+(?:c[uủ]a\s+b[aạ]n\s+)?(?:l[aà]|:)\s*\d{4,8}\b""")
+        Regex("""(?i)\b(?:m[aã]|code)\s+(?:c[uủ]a\s+b[aạ]n\s+)?(?:l[aà]|:)\s*\d{4,8}\b"""),
+        // Mã số trần kèm ngữ cảnh xác thực ở bất kỳ thứ tự nào trong đoạn ngắn:
+        // "482913 la ma xac thuc cua ban", "xac thuc giao dich: 482913",
+        // "482913 dung de xac thuc giao dich", "482913 - ma bao mat"
+        Regex("""(?i)\b\d{4,8}\b[^\n]{0,40}\b(?:otp|x[aá]c\s+th[uự]c|x[aá]c\s+minh|b[aả]o\s+m[aậ]t|verification|security\s+code)\b"""),
+        Regex("""(?i)\b(?:otp|x[aá]c\s+th[uự]c|x[aá]c\s+minh|b[aả]o\s+m[aậ]t|verification|security\s+code)\b[^\n]{0,40}\b\d{4,8}\b""")
     )
 
     private val BARE_DIGITS_OTP_REGEX = Regex("""^\s*\d{4,8}\s*$""")

@@ -56,17 +56,17 @@ class NtfyClientTest {
 
     @Test
     fun testPairingProtocolCryptoRoundtrip() {
-        val otp6 = "482917"
-        val pairTopic = CryptoHelper.derivePairTopic(otp6)
-        assertTrue(pairTopic.startsWith("bnb_p_"))
+        val pairingCode = "A7B9K2M4"
+        val pairTopic = CryptoHelper.derivePairTopic(pairingCode)
+        assertTrue(pairTopic.startsWith("bnb_p3_"))
 
         // Receiver generates nonce
         val nonce = "9a8b7c6d5e4f3a2b"
-        val helloMsg = "HELLO:$nonce"
-        assertTrue(helloMsg.startsWith("HELLO:"))
+        val helloMsg = PairingProtocol.helloMessage(nonce, "pos-1", "POS 1")
+        assertTrue(helloMsg.startsWith("HELLO:v3:"))
 
         // Host receives HELLO, derives pairKey
-        val hostPairKey = CryptoHelper.derivePairKey(otp6, nonce)
+        val hostPairKey = CryptoHelper.derivePairKey(pairingCode, nonce)
 
         // Host prepares credential payload
         val persistentChannel = CryptoHelper.generateRandomChannelTopic()
@@ -79,13 +79,13 @@ class NtfyClientTest {
 
         // Host encrypts payload with pairKey
         val grantCipher = CryptoHelper.encrypt(payloadJson, hostPairKey)
-        val grantMsg = "GRANT:$grantCipher"
+        val grantMsg = PairingProtocol.grantMessage(grantCipher)
 
         // Receiver receives GRANT, derives pairKey and decrypts
-        val receiverPairKey = CryptoHelper.derivePairKey(otp6, nonce)
+        val receiverPairKey = CryptoHelper.derivePairKey(pairingCode, nonce)
         assertEquals(hostPairKey.toList(), receiverPairKey.toList())
 
-        val extractedCipher = grantMsg.removePrefix("GRANT:").trim()
+        val extractedCipher = grantMsg.removePrefix(PairingProtocol.PREFIX_GRANT_V3).trim()
         val decryptedJson = CryptoHelper.decrypt(extractedCipher, receiverPairKey)
         val decryptedObj = JSONObject(decryptedJson)
 
@@ -94,8 +94,8 @@ class NtfyClientTest {
         assertEquals("https://ntfy.sh", decryptedObj.getString("serverUrl"))
 
         // Receiver sends ACK
-        val ackMsg = "ACK:$nonce"
-        assertEquals("ACK:9a8b7c6d5e4f3a2b", ackMsg)
+        val ackMsg = PairingProtocol.ackMessage(nonce)
+        assertEquals("ACK:v3:9a8b7c6d5e4f3a2b", ackMsg)
 
         // Now Sender sends an encrypted transaction over persistentChannel
         val txPayload = JSONObject().apply {

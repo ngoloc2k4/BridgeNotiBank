@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:lineSpacingExtra="2dp"
-            android:text="Mở máy POS hoặc Receiver, vào Cài Đặt ➔ Đồng Bộ &amp; Ghép Nối và nhập mã 6 số dưới đây để nhận khóa AES-256-GCM vĩnh viễn."
+            android:text="Mở máy POS hoặc Receiver, vào Cài Đặt ➔ Đồng Bộ &amp; Ghép Nối và nhập mã 8 ký tự dưới đây, rồi bấm Chấp nhận trên máy này để cấp khóa AES-256-GCM."
             android:textColor="@color/color_text_secondary"
             android:textSize="12sp" />
 

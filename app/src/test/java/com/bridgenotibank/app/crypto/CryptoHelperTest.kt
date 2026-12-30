@@ -66,8 +66,8 @@ class CryptoHelperTest {
         val topic1 = CryptoHelper.derivePairTopic(code1)
         val topic2 = CryptoHelper.derivePairTopic("a7b9-k2m4")
         assertEquals(topic1, topic2)
-        assertTrue(topic1.startsWith("bnb_p_"))
-        assertEquals(26, topic1.length) // "bnb_p_" (6) + 20 hex chars = 26
+        assertTrue(topic1.startsWith("bnb_p3_"))
+        assertEquals(27, topic1.length) // "bnb_p3_" (7) + 20 hex chars = 27
 
         val codeDifferent = "A7B9K2M5"
         val topicDifferent = CryptoHelper.derivePairTopic(codeDifferent)
@@ -88,6 +88,30 @@ class CryptoHelperTest {
     }
 
     @Test
+    fun testPbkdf2V3Vectors() {
+        // Vector đối chiếu độc lập bằng hashlib.pbkdf2_hmac('sha256', ..., 150000).
+        val topicDerived = CryptoHelper.pbkdf2HmacSha256(
+            "A7B9K2M4".toByteArray(Charsets.UTF_8),
+            "BridgeNotiBank:PAIRING_V3:TOPIC".toByteArray(Charsets.UTF_8)
+        )
+        assertEquals(
+            "20ff8c6bf3d85a575b0dd0ad602fabd9b9d1fb3dbb70d61a4756673ca5847fc3",
+            topicDerived.joinToString("") { "%02x".format(it) }
+        )
+        val key = CryptoHelper.derivePairKey("A7B9K2M4", "abcdef1234567890")
+        assertEquals(
+            "64d98502b1763a5d2854049308cb32a5d760e635e5edfe767fd2d02b5fd55839",
+            key.joinToString("") { "%02x".format(it) }
+        )
+        // Topic v3 khác topic legacy: máy bản cũ không vào được kênh v3.
+        assertNotEquals(
+            CryptoHelper.derivePairTopic("A7B9K2M4"),
+            CryptoHelper.deriveLegacyPairTopic("A7B9K2M4")
+        )
+        assertEquals(3, CryptoHelper.PAIRING_PROTOCOL_VERSION)
+    }
+
+    @Test
     fun testPairingCodeGeneration() {
         val code = CryptoHelper.generatePairingCode()
         assertEquals(8, code.length)
@@ -105,7 +129,7 @@ class CryptoHelperTest {
         val channelTopic = CryptoHelper.generateRandomChannelTopic()
         assertTrue(channelTopic.startsWith("bnb_"))
 
-        val otp = CryptoHelper.generateOtp6()
+        val otp = CryptoHelper.generatePairingCode()
         assertEquals(8, otp.length)
         assertTrue(otp.all { it in "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" })
     }

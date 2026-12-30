@@ -48,7 +48,7 @@
     <string name="perm_battery_not_ignored">🟡 CHƯA TẮT TỐI ƯU PIN</string>
     <string name="perm_btn_ignore_battery">Tắt Tối Ưu Pin</string>
 
-    <string name="setup_step3_title">3. Ghép đôi thiết bị (Mã 6 số)</string>
+    <string name="setup_step3_title">3. Ghép đôi thiết bị (Mã 8 ký tự)</string>
     <string name="setup_pair_btn">Xác Nhận Ghép Đôi</string>
 
     <!-- Bank Apps Selection -->

@@ -70,8 +70,9 @@ object Base64Compat {
  * Implements AES-256-GCM authenticated encryption and ephemeral key derivation.
  */
 object CryptoHelper {
-    const val APP_SALT = "BridgeNotiBank_v1_SecretSalt"
-    private const val PAIRING_KDF_ROUNDS = 50_000
+    /** Phiên bản giao thức ghép đôi hiện tại (đợt 3). */
+    const val PAIRING_PROTOCOL_VERSION = 3
+    const val PAIRING_KDF_ITERATIONS = 150_000
     private const val PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_LENGTH_BITS = 128
@@ -79,28 +80,69 @@ object CryptoHelper {
     fun sha256(input: String): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
 
-    private fun stretchSha256(seed: String, rounds: Int = PAIRING_KDF_ROUNDS): ByteArray {
-        val md = MessageDigest.getInstance("SHA-256")
-        var digest = md.digest(seed.toByteArray(Charsets.UTF_8))
-        for (i in 1 until rounds) {
-            md.reset()
-            digest = md.digest(digest)
+    /**
+     * PBKDF2-HMAC-SHA256 cài tay: SecretKeyFactory "PBKDF2WithHmacSHA256"
+     * chỉ có từ API 26, app hỗ trợ minSdk 24. Chỉ cần 1 block (32 byte).
+     */
+    fun pbkdf2HmacSha256(
+        password: ByteArray,
+        salt: ByteArray,
+        iterations: Int = PAIRING_KDF_ITERATIONS,
+        keyLengthBytes: Int = 32
+    ): ByteArray {
+        require(iterations > 0) { "iterations must be positive" }
+        require(keyLengthBytes in 1..32) { "only single-block PBKDF2 output supported" }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(password, "HmacSHA256"))
+        mac.update(salt)
+        var u = mac.doFinal(byteArrayOf(0, 0, 0, 1)) // block index 1, big-endian
+        val result = u.copyOf()
+        for (i in 1 until iterations) {
+            u = mac.doFinal(u)
+            for (j in result.indices) {
+                result[j] = (result[j].toInt() xor u[j].toInt()).toByte()
+            }
         }
-        return digest
+        return result.copyOf(keyLengthBytes)
     }
 
     fun normalizePairingCode(code: String): String =
         code.trim().uppercase().replace("-", "").replace(" ", "")
 
+    /** Topic ghép đôi v3: PBKDF2 từ mã 8 ký tự, tiền tố bnb_p3_. */
     fun derivePairTopic(pairingCode: String): String {
         val normalized = normalizePairingCode(pairingCode)
-        val hex = stretchSha256("$APP_SALT:TOPIC_V2:$normalized").joinToString("") { "%02x".format(it) }
+        val derived = pbkdf2HmacSha256(
+            normalized.toByteArray(Charsets.UTF_8),
+            "BridgeNotiBank:PAIRING_V3:TOPIC".toByteArray(Charsets.UTF_8)
+        )
+        val hex = derived.joinToString("") { "%02x".format(it) }
+        return "bnb_p3_${hex.take(20)}"
+    }
+
+    /**
+     * Topic của giao thức cũ (trước đợt 3), chỉ dùng để máy Sender phát hiện
+     * máy nhận bản cũ đang cố ghép và báo cập nhật, không cấp khóa qua đây.
+     */
+    fun deriveLegacyPairTopic(pairingCode: String): String {
+        val normalized = normalizePairingCode(pairingCode)
+        val md = MessageDigest.getInstance("SHA-256")
+        var digest = md.digest("BridgeNotiBank_v1_SecretSalt:TOPIC_V2:$normalized".toByteArray(Charsets.UTF_8))
+        for (i in 1 until 50_000) {
+            md.reset()
+            digest = md.digest(digest)
+        }
+        val hex = digest.joinToString("") { "%02x".format(it) }
         return "bnb_p_${hex.take(20)}"
     }
 
+    /** Khóa cặp v3: PBKDF2, salt gắn nonce của thiết bị xin ghép. */
     fun derivePairKey(pairingCode: String, nonce: String): ByteArray {
         val normalized = normalizePairingCode(pairingCode)
-        return stretchSha256("$APP_SALT:KEY_V2:$normalized:${nonce.trim()}")
+        return pbkdf2HmacSha256(
+            normalized.toByteArray(Charsets.UTF_8),
+            "BridgeNotiBank:PAIRING_V3:KEY:${nonce.trim()}".toByteArray(Charsets.UTF_8)
+        )
     }
 
     /**
@@ -158,5 +200,4 @@ object CryptoHelper {
             .joinToString("")
     }
 
-    fun generateOtp6(): String = generatePairingCode(8)
 }
