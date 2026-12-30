@@ -119,6 +119,17 @@ object BridgeSchemaMigrations {
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS idx_raw_notif_pkg ON raw_notifications (package_name, post_time DESC)",
+        // Đợt 1: trạng thái chống trùng ở nguồn. CREATE TABLE IF NOT EXISTS chạy
+        // trong onOpen nên bản đã cài tự có bảng mà không cần bump DB version.
+        """
+        CREATE TABLE IF NOT EXISTS sender_dedupe (
+            dedupe_key TEXT PRIMARY KEY,
+            event_id TEXT NOT NULL,
+            first_seen_at INTEGER NOT NULL,
+            last_seen_at INTEGER NOT NULL,
+            occurrence INTEGER NOT NULL DEFAULT 1
+        )
+        """.trimIndent(),
         """
         CREATE TABLE IF NOT EXISTS custom_app_regex (
             package_name TEXT PRIMARY KEY,

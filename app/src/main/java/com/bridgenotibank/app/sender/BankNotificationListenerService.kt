@@ -23,7 +23,6 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
@@ -35,6 +34,7 @@ class BankNotificationListenerService : NotificationListenerService() {
     private lateinit var dbHelper: BridgeDatabaseHelper
     private lateinit var inboxRepository: InboxRepository
     private lateinit var outboxRepository: OutboxRepository
+    private lateinit var dedupeStore: SenderDedupeStore
     private lateinit var configStore: AppConfigStore
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioPlayer: TingTingAudioPlayer? = null
@@ -46,6 +46,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         dbHelper = BridgeDatabaseHelper(applicationContext)
         inboxRepository = InboxRepository(dbHelper)
         outboxRepository = OutboxRepository(dbHelper)
+        dedupeStore = SenderDedupeStore(dbHelper)
         configStore = AppConfigStore(applicationContext)
         audioPlayer = TingTingAudioPlayer()
         ttsPlayer = AppTtsPlayer(applicationContext)
@@ -72,6 +73,10 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (sbn == null) return
 
         try {
+            // Mode độc quyền (đợt 1): chỉ máy SENDER mới đọc thông báo ngân hàng.
+            // POS/Receiver/STOPPED không persist raw, không TTS, không forward.
+            if (configStore.activeMode != AppMode.SENDER) return
+
             val packageName = sbn.packageName ?: return
 
             // 1. Verify if package is in allowed list (strict fail-closed)
@@ -113,7 +118,27 @@ class BankNotificationListenerService : NotificationListenerService() {
             Log.d(TAG, "Matched credit event from ${parsed.bankLabel}")
 
             val now = System.currentTimeMillis()
-            val eventId = "NT-${UUID.randomUUID().toString().take(12)}"
+
+            // Chống trùng 3 lớp ở nguồn, claim trước khi persist/forward.
+            val claim = dedupeStore.claim(
+                sbnKey = sbn.key ?: "$packageName|${sbn.id}|${sbn.postTime}",
+                postTime = sbn.postTime,
+                packageName = packageName,
+                amountMinor = parsed.amountMinor,
+                memo = parsed.memo,
+                txId = parsed.txId,
+                nowMs = now
+            )
+            if (claim is DedupeClaim.Duplicate) {
+                Log.i(TAG, "Duplicate suppressed (${claim.reason}) eventId=${claim.eventId}")
+                return
+            }
+            claim as DedupeClaim.New
+            val eventId = claim.eventId
+            // Outbox dedupe_key phải duy nhất theo occurrence, nếu không giao dịch
+            // giống hệt sau cửa sổ 5 phút sẽ bị UNIQUE chặn ở outbox.
+            val outboxDedupeKey =
+                if (claim.occurrence <= 1) claim.dedupeKey else "${claim.dedupeKey}#${claim.occurrence}"
 
             // 3. Persist to Inbox / Outbox
             val inboxEvent = InboxEvent(
@@ -150,7 +175,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                 observedAt = now,
                 occurredAt = sbn.postTime,
                 ruleVersion = 1,
-                dedupeKey = eventId,
+                dedupeKey = outboxDedupeKey,
                 createdAt = now
             )
             outboxRepository.enqueue(outboxEvent)
@@ -172,7 +197,7 @@ class BankNotificationListenerService : NotificationListenerService() {
             forwardToTelegramIfEnabled(parsed, now)
 
             // 6. Forward to Custom Webhook if configured
-            forwardToWebhookIfEnabled(parsed, now)
+            forwardToWebhookIfEnabled(parsed, now, eventId)
 
             // 7. Forward encrypted transaction to ntfy P2P channel using the same eventId
             forwardToNtfyIfEnabled(parsed, packageName, now, eventId)
@@ -182,7 +207,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                 putExtra(EXTRA_AMOUNT, parsed.amountMinor)
                 putExtra(EXTRA_BANK, parsed.bankLabel)
                 putExtra(EXTRA_MEMO, parsed.memo)
-                putExtra(EXTRA_TX_ID, parsed.txId)
+                putExtra(EXTRA_TX_ID, parsed.txId.ifBlank { "—" })
                 setPackage(applicationContext.packageName)
             }
             sendBroadcast(broadcastIntent)
@@ -230,7 +255,7 @@ class BankNotificationListenerService : NotificationListenerService() {
             amount = formattedAmount,
             bank = parsed.bankLabel,
             memo = parsed.memo,
-            txId = parsed.txId,
+            txId = parsed.txId.ifBlank { "—" },
             time = formattedTime
         )
 
@@ -248,13 +273,13 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun forwardToWebhookIfEnabled(parsed: ParsedNotification, timestampMs: Long) {
+    private fun forwardToWebhookIfEnabled(parsed: ParsedNotification, timestampMs: Long, eventId: String) {
         if (!configStore.webhookEnabled || configStore.webhookUrl.isBlank()) return
         val payload = AppWebhookClient.WebhookPayload(
             bank = parsed.bankLabel,
             amount = parsed.amountMinor,
             memo = parsed.memo,
-            txId = parsed.txId,
+            txId = parsed.txId.ifBlank { eventId },
             timestamp = timestampMs
         )
         AppWebhookClient.sendWebhookAsync(
@@ -291,18 +316,20 @@ class BankNotificationListenerService : NotificationListenerService() {
                     put("bank", parsed.bankLabel)
                     put("amountMinor", parsed.amountMinor)
                     put("memo", parsed.memo ?: "")
-                    put("txId", parsed.txId ?: "")
+                    put("txId", parsed.txId)
                     put("timestamp", timestampMs)
                     put("sourcePackage", packageName)
                 }.toString()
 
                 val cipherText = CryptoHelper.encrypt(payload, keyBytes)
 
+                // Giao dịch thật: bật cache để máy nhận rớt kết nối ngắn vẫn
+                // lấy bù bằng since=lastSyncId (payload đã mã hóa AES-GCM).
                 val result = NtfyClient.publish(
                     baseUrl = serverUrl,
                     topic = channelTopic,
                     message = cipherText,
-                    noCache = true,
+                    noCache = false,
                     firebase = false,
                     title = null,
                     priority = 4
