@@ -151,6 +151,17 @@ object BridgeSchemaMigrations {
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS idx_delivery_queue_due ON delivery_queue (status, next_attempt_at)",
+        // Đợt 3: sổ thiết bị đã ghép đôi trên máy Sender. needs_repair = 1
+        // sau khi xoay khóa/thu hồi, về 0 khi thiết bị ghép lại thành công.
+        """
+        CREATE TABLE IF NOT EXISTS paired_devices (
+            device_id TEXT PRIMARY KEY,
+            device_name TEXT NOT NULL DEFAULT '',
+            paired_at INTEGER NOT NULL,
+            last_nonce TEXT NOT NULL DEFAULT '',
+            needs_repair INTEGER NOT NULL DEFAULT 0
+        )
+        """.trimIndent(),
         """
         CREATE TABLE IF NOT EXISTS custom_app_regex (
             package_name TEXT PRIMARY KEY,

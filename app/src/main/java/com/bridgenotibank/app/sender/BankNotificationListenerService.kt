@@ -55,6 +55,15 @@ class BankNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         Log.i(TAG, "BankNotificationListenerService connected to NotificationManager")
+        // Đợt 3: prune raw thông báo quá 7 ngày ở nền, không chặn luồng chính.
+        Thread {
+            runCatching {
+                val deleted = dbHelper.pruneRawNotificationsOlderThan(
+                    System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+                )
+                if (deleted > 0) Log.i(TAG, "Pruned $deleted raw notifications older than 7 days")
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

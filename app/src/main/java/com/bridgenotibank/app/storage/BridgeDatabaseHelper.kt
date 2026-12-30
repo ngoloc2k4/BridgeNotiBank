@@ -224,6 +224,70 @@ class BridgeDatabaseHelper(context: Context) :
         return out
     }
 
+    /** Đợt 3: xóa raw thông báo cũ hơn [cutoffMs], trả số dòng đã xóa. */
+    @Synchronized
+    fun pruneRawNotificationsOlderThan(cutoffMs: Long): Int {
+        return writableDatabase.delete(
+            "raw_notifications",
+            "post_time < ?",
+            arrayOf(cutoffMs.toString())
+        )
+    }
+
+    @Synchronized
+    fun upsertPairedDevice(deviceId: String, deviceName: String, nonce: String, pairedAtMs: Long) {
+        val cv = ContentValues().apply {
+            put("device_id", deviceId.trim())
+            put("device_name", deviceName.trim())
+            put("paired_at", pairedAtMs)
+            put("last_nonce", nonce.trim())
+            put("needs_repair", 0)
+        }
+        writableDatabase.insertWithOnConflict(
+            "paired_devices", null, cv, SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    @Synchronized
+    fun getPairedDevices(): List<PairedDeviceRecord> {
+        val out = mutableListOf<PairedDeviceRecord>()
+        readableDatabase.rawQuery(
+            "SELECT device_id, device_name, paired_at, last_nonce, needs_repair " +
+                "FROM paired_devices ORDER BY paired_at ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    PairedDeviceRecord(
+                        deviceId = c.getString(0),
+                        deviceName = c.getString(1),
+                        pairedAtMs = c.getLong(2),
+                        lastNonce = c.getString(3),
+                        needsRepair = c.getInt(4) != 0
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    @Synchronized
+    fun deletePairedDevice(deviceId: String) {
+        writableDatabase.delete("paired_devices", "device_id = ?", arrayOf(deviceId.trim()))
+    }
+
+    /** Sau xoay khóa/thu hồi: mọi máy còn lại trong sổ phải ghép lại. */
+    @Synchronized
+    fun markAllPairedDevicesNeedRepair() {
+        val cv = ContentValues().apply { put("needs_repair", 1) }
+        writableDatabase.update("paired_devices", cv, null, null)
+    }
+
+    @Synchronized
+    fun clearPairedDevices() {
+        writableDatabase.delete("paired_devices", null, null)
+    }
+
     @Synchronized
     fun getCustomRegex(packageName: String): CustomAppRegexConfig? {
         readableDatabase.rawQuery(
@@ -291,4 +355,12 @@ data class CustomAppRegexConfig(
     val memoRegex: String,
     val txIdRegex: String,
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class PairedDeviceRecord(
+    val deviceId: String,
+    val deviceName: String,
+    val pairedAtMs: Long,
+    val lastNonce: String,
+    val needsRepair: Boolean
 )

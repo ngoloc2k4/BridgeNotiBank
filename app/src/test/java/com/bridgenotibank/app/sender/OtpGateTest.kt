@@ -64,6 +64,22 @@ class OtpGateTest {
     }
 
     @Test
+    fun `rejects bare numeric code with auth context in either order`() {
+        val samples = listOf(
+            "482913 la ma xac thuc cua ban, khong chia se.",
+            "Xac thuc giao dich: 482913",
+            "482913 dung de xac thuc giao dich chuyen tien",
+            "482913 - ma bao mat cua ban",
+            "Security code 771204 for your account"
+        )
+        for (sample in samples) {
+            assertTrue("Phải chặn mã trần kèm ngữ cảnh OTP: '$sample'", OtpGate.isOtpOrAuth(sample))
+        }
+        // Mã giao dịch thường không bị chặn nhầm.
+        assertFalse(OtpGate.isOtpOrAuth("TK +500.000 VND. Ma GD: 12345678. ND: ban hang"))
+    }
+
+    @Test
     fun `allows legitimate credit transaction notifications`() {
         val validCreditNotifications = listOf(
             "TK 123456789: +1,500,000 VND vao 12:30 26/11/2026. ND: Chuyen tien an trua.",

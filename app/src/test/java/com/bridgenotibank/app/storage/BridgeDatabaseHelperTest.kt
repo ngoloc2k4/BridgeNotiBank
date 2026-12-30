@@ -204,4 +204,38 @@ class BridgeDatabaseHelperTest {
         db.deleteCustomRegex("com.example.bank")
         assertNull(db.getCustomRegex("com.example.bank"))
     }
+
+    @Test
+    fun `prune raw notifications older than 7 days only`() {
+        db.pruneRawNotificationsOlderThan(Long.MAX_VALUE)
+        val now = 10L * 24 * 60 * 60 * 1000
+        val cutoff = now - 7L * 24 * 60 * 60 * 1000
+        db.insertRawNotification("com.bank", "Bank", "cu", "text cu", "", postTime = cutoff - 1)
+        db.insertRawNotification("com.bank", "Bank", "moi", "text moi", "", postTime = cutoff + 1)
+        assertEquals(1, db.pruneRawNotificationsOlderThan(cutoff))
+        val remaining = db.getRawNotifications("com.bank", 10)
+        assertEquals(1, remaining.size)
+        assertEquals("moi", remaining[0].title)
+    }
+
+    @Test
+    fun `paired devices registry upsert revoke and needs repair`() {
+        db.clearPairedDevices()
+        db.upsertPairedDevice("pos-1", "POS 1", "nonce1", 1000L)
+        db.upsertPairedDevice("pos-2", "POS 2", "nonce2", 2000L)
+        assertEquals(2, db.getPairedDevices().size)
+        assertTrue(db.getPairedDevices().none { it.needsRepair })
+
+        // Xoay khóa: tất cả phải ghép lại.
+        db.markAllPairedDevicesNeedRepair()
+        assertTrue(db.getPairedDevices().all { it.needsRepair })
+
+        // Thu hồi pos-1, pos-2 ghép lại xong thì hết cờ needs_repair.
+        db.deletePairedDevice("pos-1")
+        db.upsertPairedDevice("pos-2", "POS 2", "nonce3", 3000L)
+        val remaining = db.getPairedDevices()
+        assertEquals(1, remaining.size)
+        assertEquals("pos-2", remaining[0].deviceId)
+        assertFalse(remaining[0].needsRepair)
+    }
 }

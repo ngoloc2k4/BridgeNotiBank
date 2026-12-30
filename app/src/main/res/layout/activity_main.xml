@@ -1425,7 +1425,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="Tạo mã 6 số (hiệu lực 10 phút) để chia sẻ kênh nhận biến động số dư. Mở máy POS hoặc máy phụ, nhập mã này để kết nối nhận tin tức thì."
+                        android:text="Tạo mã 8 ký tự (hiệu lực 10 phút) để chia sẻ kênh nhận biến động số dư. Mở máy POS hoặc máy phụ, nhập mã này rồi bấm Chấp nhận trên máy chính để cấp khóa."
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp" />
 
@@ -2789,7 +2789,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Ghép đôi 6 số AES-256 P2P, Cloudflare &amp; Máy chủ ERP"
+                            android:text="Ghép đôi mã 8 ký tự AES-256 qua ntfy + Telegram"
                             android:textColor="@color/color_text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -2962,7 +2962,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:lineSpacingExtra="2dp"
-                            android:text="• Bấm nút dưới để tạo mã OTP 6 số (hiệu lực 10 phút).\n• 1 mã có thể kết nối đồng thời NHIỀU máy POS / máy phụ cùng lúc trong quán.\n• Máy phụ nhận khóa AES-256 một lần và lưu vĩnh viễn, không cần nhập lại."
+                            android:text="• Bấm nút dưới để tạo mã ghép nối 8 ký tự (hiệu lực 10 phút).\n• Mỗi máy POS / máy phụ xin ghép đều phải được bạn bấm Chấp nhận mới nhận được khóa.\n• Thu hồi một máy sẽ đổi khóa, các máy còn lại phải ghép lại."
                             android:textColor="@color/color_text_secondary"
                             android:textSize="12sp" />
 
@@ -2981,6 +2981,33 @@
                             android:textAllCaps="false"
                             android:textColor="@color/color_white"
                             android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtPairedDevicesList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="📱 Thiết bị đã ghép: chưa có"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnRevokePairedDevice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="38dp"
+                            android:paddingLeft="10dp"
+                            android:paddingTop="6dp"
+                            android:paddingRight="10dp"
+                            android:paddingBottom="6dp"
+                            android:text="🚫 Thu Hồi Thiết Bị Đã Ghép"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_danger"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -3237,7 +3264,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:lineSpacingExtra="2dp"
-                            android:text="1. Mở app trên Máy Chủ (Sender).\n2. Bấm nút 'Tạo Mã Ghép Nối 10 Phút' để lấy mã OTP 6 số.\n3. Nhập mã 6 số vào ô dưới đây rồi bấm 'Xác Nhận Ghép Đôi'."
+                            android:text="1. Mở app trên Máy Chủ (Sender).\n2. Bấm nút 'Tạo Mã Ghép Nối 10 Phút' để lấy mã 8 ký tự.\n3. Nhập mã vào ô dưới đây, bấm 'Xác Nhận Ghép Đôi' rồi bấm Chấp nhận trên máy chính."
                             android:textColor="@color/color_text_secondary"
                             android:textSize="12sp" />
 
