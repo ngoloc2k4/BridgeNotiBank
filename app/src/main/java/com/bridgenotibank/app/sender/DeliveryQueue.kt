@@ -246,10 +246,9 @@ class DeliveryFlusher(
     data class Summary(val sent: Int, val retried: Int, val failed: Int)
 
     fun flush(nowMs: Long, shouldContinue: () -> Boolean = { true }): Summary {
-        repository.expireOverdue(nowMs)
         var sent = 0
         var retried = 0
-        var failed = 0
+        var failed = repository.expireOverdue(nowMs)
         for (item in repository.dueItems(nowMs)) {
             if (!shouldContinue()) break
             if (DeliveryRetryPolicy.isExpired(item, nowMs)) {

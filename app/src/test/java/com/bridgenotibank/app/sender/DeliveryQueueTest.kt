@@ -103,8 +103,8 @@ class DeliveryQueueTest {
         repo.enqueue(item(createdAt = created))
         val failing = ChannelSender { DeliveryResult.Retryable("mất mạng") }
 
-        // Thử ở phút 29: lần hẹn tiếp theo vượt cửa sổ -> FAILED ngay.
-        val summary = flusher(ntfy = failing).flush(nowMs = created + 29 * 60_000L)
+        // Thử ở 29:50: lần hẹn tiếp theo (+30s) vượt cửa sổ -> FAILED ngay.
+        val summary = flusher(ntfy = failing).flush(nowMs = created + 29 * 60_000L + 50_000L)
 
         assertEquals(1, summary.failed)
         assertEquals(DeliveryStatus.FAILED, repo.find("NT-1", DeliveryChannel.NTFY)?.status)
