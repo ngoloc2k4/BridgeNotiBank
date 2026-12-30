@@ -19,9 +19,9 @@ enum class PosSilenceReason {
 }
 
 /**
- * Hardened Coordinator for POS Mode on low-RAM Android 7+ terminals.
- * Ticket 15: Strictly bounded 50-event Inbox history, zero TTS initialization,
- * Ting Ting chime (USAGE_ALARM option), per-weekday quiet hours and 5-min late cutoff.
+ * Coordinator POS: inbox giới hạn 50 sự kiện, chuông TingTing, quiet hours
+ * theo ngày, cutoff sự kiện muộn 5 phút. TTS số tiền do NtfyReceiverService
+ * đọc sau khi Alerted nếu ttsEnabled (đợt 4: doc khớp hành vi thật).
  */
 class PosCoordinator(
     private val inboxRepo: InboxRepository,
@@ -37,10 +37,7 @@ class PosCoordinator(
         const val LATE_EVENT_CUTOFF_MS = 5 * 60 * 1000L // 5 minutes
     }
 
-    /**
-     * Processes an incoming event in POS mode with strictly bounded memory footprint.
-     * ZERO TTS calls are made here or anywhere in POS lifecycle.
-     */
+    /** Xử lý sự kiện POS; TTS nằm ở service, không nằm trong coordinator này. */
     fun processEvent(
         event: InboxEvent,
         nowMs: Long = System.currentTimeMillis()

@@ -8,20 +8,22 @@ import android.speech.tts.TextToSpeech
 import com.bridgenotibank.app.mode.AppMode
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Text-to-speech player specifically for Receiver Mode.
- * Ticket 14: Optional Vietnamese speech synthesis with immediate generational cutoff on mode change.
- * Note: POS Mode MUST NEVER initialize or invoke this class (Ticket 15).
+ * Text-to-speech cho Receiver và POS (đợt 4: doc khớp hành vi thật — POS
+ * đọc số tiền qua speakDirect khi ttsEnabled, không còn quy định Ticket 15
+ * cấm TTS ở POS). Mode được kiểm tra ở coordinator/service trước khi gọi.
  */
 class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     private val appContext = context.applicationContext
     private val isReady = AtomicBoolean(false)
-    private val currentModeGeneration = AtomicLong(1L)
+    private val audioFocus = com.bridgenotibank.app.audio.AudioFocusController(appContext)
+    private val activeUtterances = AtomicInteger(0)
     private val utteranceCounter = AtomicLong(0L)
-    private val pendingQueue = ArrayDeque<Triple<String, Long, Boolean>>()
+    private val pendingQueue = ArrayDeque<Pair<String, Boolean>>()
     private var tts: TextToSpeech? = null
 
     init {
@@ -50,23 +52,22 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
             tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
             isReady.set(true)
 
-            val toDrain: List<Triple<String, Long, Boolean>>
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) = onUtteranceFinished()
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) = onUtteranceFinished()
+                override fun onError(utteranceId: String?, errorCode: Int) = onUtteranceFinished()
+            })
+            val toDrain: List<Pair<String, Boolean>>
             synchronized(pendingQueue) {
                 toDrain = pendingQueue.toList()
                 pendingQueue.clear()
             }
-            for ((speechText, gen, useAlarm) in toDrain) {
-                if (gen == currentModeGeneration.get()) {
-                    speakInternal(speechText, gen, useAlarm)
-                }
+            for ((speechText, useAlarm) in toDrain) {
+                speakInternal(speechText, useAlarm)
             }
         }
-    }
-
-    fun updateModeGeneration(gen: Long) {
-        currentModeGeneration.set(gen)
-        synchronized(pendingQueue) { pendingQueue.clear() }
-        stop()
     }
 
     /**
@@ -75,53 +76,35 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     fun speakCredit(
         bankLabel: String,
         formattedAmount: String,
-        generation: Long,
         modeProvider: () -> AppMode,
         useAlarmStream: Boolean = false
     ): Boolean {
-        if (modeProvider() != AppMode.RECEIVER || generation != currentModeGeneration.get()) {
-            return false
-        }
-
-        val speechText = "Đã nhận $formattedAmount từ $bankLabel"
-        if (!isReady.get() || tts == null) {
-            synchronized(pendingQueue) {
-                pendingQueue.addLast(Triple(speechText, generation, useAlarmStream))
-            }
-            return true
-        }
-        return speakInternal(speechText, generation, useAlarmStream)
+        if (modeProvider() != AppMode.RECEIVER) return false
+        return speakDirect(bankLabel, formattedAmount, useAlarmStream)
     }
 
-    /**
-     * Direct TTS invocation when an incoming transaction alert is confirmed,
-     * independent of notification bar or mode restrictions.
-     */
+    /** Đọc trực tiếp khi giao dịch đã xác nhận (Receiver/POS, service đã kiểm tra mode). */
     fun speakDirect(
         bankLabel: String,
         formattedAmount: String,
         useAlarmStream: Boolean = false
     ): Boolean {
-        val gen = currentModeGeneration.get()
         val speechText = "Đã nhận $formattedAmount từ $bankLabel"
         if (!isReady.get() || tts == null) {
             synchronized(pendingQueue) {
-                pendingQueue.addLast(Triple(speechText, gen, useAlarmStream))
+                pendingQueue.addLast(speechText to useAlarmStream)
             }
             return true
         }
-        return speakInternal(speechText, gen, useAlarmStream)
+        return speakInternal(speechText, useAlarmStream)
     }
 
-    private fun speakInternal(speechText: String, generation: Long, useAlarmStream: Boolean): Boolean {
+    private fun speakInternal(speechText: String, useAlarmStream: Boolean): Boolean {
         tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
         val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
-        runCatching {
-            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            @Suppress("DEPRECATION")
-            am?.requestAudioFocus(null, streamType, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        }
+        audioFocus.request(useAlarmStream)
+        activeUtterances.incrementAndGet()
         tts?.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(usage)
@@ -132,7 +115,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
         }
-        val utteranceId = "credit-$generation-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
+        val utteranceId = "credit-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
         val code = tts?.speak(
             speechText,
             TextToSpeech.QUEUE_ADD,
@@ -140,8 +123,9 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
             utteranceId
         )
         if (code != TextToSpeech.SUCCESS) {
+            onUtteranceFinished()
             synchronized(pendingQueue) {
-                pendingQueue.addLast(Triple(speechText, generation, useAlarmStream))
+                pendingQueue.addLast(speechText to useAlarmStream)
             }
             isReady.set(false)
             runCatching { tts?.shutdown() }
@@ -151,11 +135,21 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
         return true
     }
 
+    private fun onUtteranceFinished() {
+        if (activeUtterances.decrementAndGet() <= 0) {
+            activeUtterances.set(0)
+            audioFocus.abandon()
+        }
+    }
+
     fun stop() {
         runCatching { tts?.stop() }
+        activeUtterances.set(0)
+        audioFocus.abandon()
     }
 
     fun shutdown() {
+        audioFocus.abandon()
         isReady.set(false)
         runCatching {
             tts?.stop()

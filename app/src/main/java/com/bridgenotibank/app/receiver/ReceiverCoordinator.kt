@@ -30,7 +30,6 @@ class ReceiverCoordinator(
     private val audioPlayer: TingTingAudioPlayer,
     private val ttsPlayer: ReceiverTtsPlayer? = null,
     private val modeProvider: () -> AppMode = { AppMode.RECEIVER },
-    private val modeGenerationProvider: () -> Long = { 1L },
     private val notificationPoster: ((InboxEvent) -> Unit)? = null,
     private val silentNotificationPoster: ((InboxEvent) -> Unit)? = null
 ) {
@@ -40,7 +39,7 @@ class ReceiverCoordinator(
     }
 
     /**
-     * Handles incoming transaction event from FCM or Cursor sync.
+     * Handles incoming transaction event from the ntfy stream.
      * Guaranteed durable commit before alerting and ACK.
      */
     fun processEvent(
@@ -101,7 +100,6 @@ class ReceiverCoordinator(
                 player.speakCredit(
                     bankLabel = event.bankLabel,
                     formattedAmount = spokenOrFormatted,
-                    generation = modeGenerationProvider(),
                     modeProvider = modeProvider,
                     useAlarmStream = dbHelper.isUseAlarmAudio()
                 )
