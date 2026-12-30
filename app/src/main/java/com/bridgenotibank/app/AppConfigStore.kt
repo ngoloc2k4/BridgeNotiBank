@@ -146,6 +146,10 @@ class AppConfigStore(
         get() = prefs.getString(KEY_NTFY_LAST_SYNC_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim()).apply()
 
+    var lastInboxPruneMs: Long
+        get() = prefs.getLong(KEY_LAST_INBOX_PRUNE_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_INBOX_PRUNE_MS, value).apply()
+
     fun syncRuntimeConfigToDb(dbHelper: com.bridgenotibank.app.storage.BridgeDatabaseHelper) {
         dbHelper.saveMode(activeMode)
         dbHelper.setTingTingEnabled(AppMode.SENDER, tingtingEnabled)
@@ -258,7 +262,7 @@ class AppConfigStore(
         private const val KEY_SECRET_ERROR = "secret_error"
         const val DEFAULT_TELEGRAM_TEMPLATE = """🔔 <b>BIẾN ĐỘNG SỐ DƯ (+{amount})</b>
 🏦 <b>Ngân hàng:</b> {bank}
-💰 <b>Số tiền:</b> +{amount}
+<b>Số tiền:</b> +{amount}
 📝 <b>Nội dung:</b> {content}
 🔖 <b>Mã GD:</b> {txId}
 ⏰ <b>Thời gian:</b> {time}"""
@@ -290,6 +294,7 @@ class AppConfigStore(
         private const val KEY_NTFY_AES_KEY = "ntfy_aes_key"
         private const val KEY_NTFY_ENABLED = "ntfy_enabled"
         private const val KEY_NTFY_LAST_SYNC_ID = "ntfy_last_sync_id"
+        private const val KEY_LAST_INBOX_PRUNE_MS = "last_inbox_prune_ms"
     }
 }
 

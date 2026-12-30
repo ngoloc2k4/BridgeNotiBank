@@ -2764,11 +2764,7 @@ Yêu cầu:
             set(java.util.Calendar.MILLISECOND, 0)
         }
         val startOfTodayMs = cal.timeInMillis
-        val todayForwardedCount = inboxRepository.getRecentEvents(200).count { ev ->
-            ev.senderId != "DEMO-STATION" &&
-                ev.sourcePackage != "com.bank.demo" &&
-                ev.observedAt >= startOfTodayMs
-        }
+        val todayForwardedCount = inboxRepository.countForwardedSince(startOfTodayMs)
         deliveryQueue.expireOverdue(System.currentTimeMillis())
         val pendingCount = deliveryQueue.countByStatus(DeliveryStatus.PENDING)
         val failedCount = deliveryQueue.countByStatus(DeliveryStatus.FAILED)
@@ -2784,8 +2780,22 @@ Yêu cầu:
     }
 
     private fun loadRealTransactionsFromDatabase() {
-        val twoDaysCutoffMs = System.currentTimeMillis() - (2L * 24L * 60L * 60L * 1000L)
-        runCatching { inboxRepository.pruneOlderThan(twoDaysCutoffMs) }
+        // Đợt 4: giữ lịch sử 30 ngày, prune tối đa 1 lần/ngày, lỗi có log
+        // thay vì xóa lịch sử thật quá 2 ngày mỗi lần load và nuốt lỗi.
+        val nowMs = System.currentTimeMillis()
+        if (com.bridgenotibank.app.inbox.InboxPrunePolicy.isDue(configStore.lastInboxPruneMs, nowMs)) {
+            runCatching {
+                val deleted = inboxRepository.pruneOlderThan(
+                    com.bridgenotibank.app.inbox.InboxPrunePolicy.cutoffMs(nowMs)
+                )
+                configStore.lastInboxPruneMs = nowMs
+                if (deleted > 0) {
+                    android.util.Log.i("MainActivity", "Pruned $deleted inbox events older than 30 days")
+                }
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Inbox prune failed: ${it.message}")
+            }
+        }
 
         val storedEvents = inboxRepository.getRecentEvents(100)
         realTransactions.clear()
@@ -3258,7 +3268,8 @@ Yêu cầu:
         } else {
             cardSettingsSenderSection.visibility = View.GONE
             cardSettingsReceiverSection.visibility = View.VISIBLE
-            findViewById<View>(R.id.cardReceiverNtfyServer)?.visibility = View.GONE
+            // Đợt 4: hiện card máy chủ ntfy ở RECEIVER/POS để dùng server tự host.
+            findViewById<View>(R.id.cardReceiverNtfyServer)?.visibility = View.VISIBLE
             findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.GONE
             findViewById<View>(R.id.containerCategoryBankApps)?.visibility = View.GONE
             findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.GONE
