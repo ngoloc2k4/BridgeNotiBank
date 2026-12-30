@@ -72,7 +72,7 @@ object NtfyPairingManager {
 
         var countDownTimer: CountDownTimer? = null
         val streamThreads = mutableListOf<Thread>()
-        @Volatile var pairTopic: String = ""
+        val pairTopicRef = java.util.concurrent.atomic.AtomicReference("")
 
         fun publishAsync(topic: String, message: String) {
             publishExecutor.execute {
@@ -112,7 +112,7 @@ object NtfyPairingManager {
                             val cipher = CryptoHelper.encrypt(payloadJson, pairKey)
                             NtfyClient.publish(
                                 baseUrl = baseUrl,
-                                topic = pairTopic,
+                                topic = pairTopicRef.get(),
                                 message = PairingProtocol.grantMessage(cipher),
                                 noCache = true,
                                 firebase = false
@@ -136,7 +136,7 @@ object NtfyPairingManager {
                     false
                 } else {
                     publishAsync(
-                        pairTopic,
+                        pairTopicRef.get(),
                         PairingProtocol.rejectMessage(request.nonce, "REJECTED_BY_SENDER")
                     )
                     true
@@ -147,7 +147,8 @@ object NtfyPairingManager {
         // PBKDF2 suy topic chạy nền để không chặn UI.
         val setupThread = Thread({
             try {
-                pairTopic = CryptoHelper.derivePairTopic(pairingCode)
+                val pairTopic = CryptoHelper.derivePairTopic(pairingCode)
+                pairTopicRef.set(pairTopic)
                 val legacyTopic = CryptoHelper.deriveLegacyPairTopic(pairingCode)
                 if (isCancelled.get()) return@Thread
 
@@ -175,7 +176,7 @@ object NtfyPairingManager {
                         try {
                             NtfyClient.subscribeJsonStream(
                                 baseUrl = baseUrl,
-                                topic = pairTopic,
+                                topic = pairTopicRef.get(),
                                 isCancelled = { isCancelled.get() }
                             ) { msg ->
                                 if (isCancelled.get()) return@subscribeJsonStream false
