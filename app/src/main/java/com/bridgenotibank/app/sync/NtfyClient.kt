@@ -19,6 +19,40 @@ data class NtfyMessage(
     val rawJson: String = ""
 )
 
+/**
+ * Handle tới kết nối stream đang active, để ngắt từ thread khác (đổi mạng/dừng).
+ * interrupt() không ngắt được socket read đang block và còn để lại cờ khiến
+ * Thread.sleep sau đó ném InterruptedException giết vòng lặp nhận.
+ */
+class NtfyStreamHandle {
+    @Volatile
+    private var connection: HttpURLConnection? = null
+
+    @Volatile
+    private var stream: java.io.InputStream? = null
+
+    internal fun attach(conn: HttpURLConnection, input: java.io.InputStream?) {
+        connection = conn
+        stream = input
+    }
+
+    internal fun detach(conn: HttpURLConnection) {
+        if (connection === conn) {
+            connection = null
+            stream = null
+        }
+    }
+
+    fun disconnect() {
+        val input = stream
+        val conn = connection
+        stream = null
+        connection = null
+        runCatching { input?.close() }
+        runCatching { conn?.disconnect() }
+    }
+}
+
 object NtfyClient {
     const val DEFAULT_SERVER_URL = "https://ntfy.sh"
     private const val CONNECT_TIMEOUT_MS = 15_000
@@ -103,6 +137,7 @@ object NtfyClient {
         topic: String,
         since: String? = null,
         isCancelled: () -> Boolean,
+        handle: NtfyStreamHandle? = null,
         onMessage: (message: NtfyMessage) -> Boolean
     ) {
         val encodedTopic = URLEncoder.encode(topic.trim(), "UTF-8").replace("+", "%20")
@@ -126,7 +161,9 @@ object NtfyClient {
                 throw Exception("HTTP $code from ntfy stream: $err")
             }
 
-            val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+            val inputStream = conn.inputStream
+            handle?.attach(conn, inputStream)
+            val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
             while (!isCancelled() && !Thread.currentThread().isInterrupted) {
                 val line = try {
                     reader.readLine()
@@ -141,6 +178,7 @@ object NtfyClient {
                 }
             }
         } finally {
+            conn?.let { handle?.detach(it) }
             try {
                 conn?.disconnect()
             } catch (_: Exception) {}
