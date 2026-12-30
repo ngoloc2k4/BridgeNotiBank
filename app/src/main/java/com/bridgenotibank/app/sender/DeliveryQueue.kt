@@ -1,0 +1,292 @@
+package com.bridgenotibank.app.sender
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+
+/**
+ * Đợt 2: hàng đợi giao hàng ở sender cho 2 kênh ntfy + Telegram.
+ *
+ * Mỗi giao dịch x kênh một dòng trong bảng `delivery_queue`. Listener chỉ
+ * persist + enqueue, không bắn trực tiếp nữa; [DeliveryWorker] flush các
+ * dòng đến hạn. Một lịch retry duy nhất do app tính (xem [DeliveryRetryPolicy]),
+ * WorkManager chỉ đóng vai hẹn giờ — không dùng backoff của WorkManager để
+ * tránh lệch hai lịch như outbox Worker cũ.
+ */
+enum class DeliveryChannel { NTFY, TELEGRAM }
+
+enum class DeliveryStatus { PENDING, SENT, FAILED }
+
+data class DeliveryItem(
+    val eventId: String,
+    val channel: DeliveryChannel,
+    val status: DeliveryStatus = DeliveryStatus.PENDING,
+    val attempts: Int = 0,
+    val nextAttemptAt: Long = 0L,
+    val createdAt: Long,
+    val lastError: String? = null,
+    // Payload đủ để gửi lại mà không cần đọc lại inbox.
+    val bankLabel: String,
+    val amountMinor: Long,
+    val memo: String?,
+    val txId: String,
+    val timestampMs: Long,
+    val sourcePackage: String
+)
+
+sealed class DeliveryResult {
+    object Success : DeliveryResult()
+    /** Lỗi tạm thời (mạng, 5xx, 429): thử lại theo lịch. */
+    data class Retryable(val error: String, val retryAfterMs: Long? = null) : DeliveryResult()
+    /** Lỗi cấu hình vĩnh viễn: FAILED ngay, không retry. */
+    data class Permanent(val error: String) : DeliveryResult()
+}
+
+/** Gửi một dòng hàng đợi qua kênh tương ứng. Fake được trong test. */
+fun interface ChannelSender {
+    fun send(item: DeliveryItem): DeliveryResult
+}
+
+object DeliveryRetryPolicy {
+    /** Cửa sổ retry tối đa tính từ lúc tạo giao dịch (online-first). */
+    const val WINDOW_MS: Long = 30L * 60_000L
+
+    /** Giãn cách sau lần thử thất bại thứ 1, 2, 3... (attempts đã tăng). */
+    private val DELAYS_MS = longArrayOf(
+        30_000L,        // sau lần 1: 30s
+        60_000L,        // sau lần 2: 1m
+        2 * 60_000L,    // sau lần 3: 2m
+        4 * 60_000L,    // sau lần 4: 4m
+        8 * 60_000L,    // sau lần 5: 8m
+        15 * 60_000L    // từ lần 6: 15m (vẫn bị chặn bởi cửa sổ 30m)
+    )
+
+    fun delayAfterAttempt(attempts: Int): Long =
+        DELAYS_MS[(attempts - 1).coerceIn(0, DELAYS_MS.lastIndex)]
+
+    fun deadline(createdAt: Long): Long = createdAt + WINDOW_MS
+
+    /**
+     * Thời điểm thử lại tiếp theo, hoặc null nếu vượt cửa sổ 30 phút
+     * (khi đó dòng chuyển FAILED). [retryAfterMs] (Telegram 429) thắng
+     * lịch mặc định nếu dài hơn.
+     */
+    fun nextAttemptAt(item: DeliveryItem, nowMs: Long, retryAfterMs: Long? = null): Long? {
+        val delay = maxOf(delayAfterAttempt(item.attempts), retryAfterMs ?: 0L)
+        val next = nowMs + delay
+        return if (next <= deadline(item.createdAt)) next else null
+    }
+
+    fun isExpired(item: DeliveryItem, nowMs: Long): Boolean = nowMs > deadline(item.createdAt)
+
+    /** Phân loại mã HTTP thành retry được hay vĩnh viễn, theo kênh. */
+    fun classifyHttp(channel: DeliveryChannel, httpCode: Int, error: String, retryAfterMs: Long? = null): DeliveryResult {
+        if (httpCode in 200..299) return DeliveryResult.Success
+        val permanent = when (channel) {
+            // Telegram: sai token/chat/quyền thì retry không ích gì.
+            DeliveryChannel.TELEGRAM -> httpCode in intArrayOf(400, 401, 403, 404)
+            // ntfy: 4xx (trừ 408/429) là lỗi cấu hình/topic.
+            DeliveryChannel.NTFY -> httpCode in 400..499 && httpCode != 408 && httpCode != 429
+        }
+        return if (permanent) {
+            DeliveryResult.Permanent(error)
+        } else {
+            DeliveryResult.Retryable(error, retryAfterMs)
+        }
+    }
+}
+
+class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
+
+    /** Enqueue một dòng; trùng (event_id, channel) bị bỏ qua. Trả true nếu thêm mới. */
+    @Synchronized
+    fun enqueue(item: DeliveryItem): Boolean {
+        val values = ContentValues().apply {
+            put("event_id", item.eventId)
+            put("channel", item.channel.name)
+            put("status", DeliveryStatus.PENDING.name)
+            put("attempts", 0)
+            put("next_attempt_at", item.createdAt)
+            put("created_at", item.createdAt)
+            put("bank_label", item.bankLabel)
+            put("amount_minor", item.amountMinor)
+            put("memo", item.memo)
+            put("tx_id", item.txId)
+            put("timestamp_ms", item.timestampMs)
+            put("source_package", item.sourcePackage)
+        }
+        val rowId = dbHelper.writableDatabase.insertWithOnConflict(
+            TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE
+        )
+        return rowId != -1L
+    }
+
+    @Synchronized
+    fun dueItems(nowMs: Long, limit: Int = 50): List<DeliveryItem> =
+        query(
+            "status = 'PENDING' AND next_attempt_at <= ?",
+            arrayOf(nowMs.toString()),
+            "next_attempt_at ASC LIMIT $limit"
+        )
+
+    /** Thời điểm hẹn sớm nhất còn lại, null nếu hàng đợi trống. */
+    @Synchronized
+    fun earliestNextAttemptAt(): Long? {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT MIN(next_attempt_at) FROM $TABLE WHERE status = 'PENDING'", null
+        ).use { c ->
+            return if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+    }
+
+    @Synchronized
+    fun markSent(eventId: String, channel: DeliveryChannel, attempts: Int) {
+        update(eventId, channel, ContentValues().apply {
+            put("status", DeliveryStatus.SENT.name)
+            put("attempts", attempts)
+            putNull("last_error")
+        })
+    }
+
+    @Synchronized
+    fun markRetry(eventId: String, channel: DeliveryChannel, attempts: Int, nextAttemptAt: Long, error: String) {
+        update(eventId, channel, ContentValues().apply {
+            put("status", DeliveryStatus.PENDING.name)
+            put("attempts", attempts)
+            put("next_attempt_at", nextAttemptAt)
+            put("last_error", error)
+        })
+    }
+
+    @Synchronized
+    fun markFailed(eventId: String, channel: DeliveryChannel, attempts: Int, error: String) {
+        update(eventId, channel, ContentValues().apply {
+            put("status", DeliveryStatus.FAILED.name)
+            put("attempts", attempts)
+            put("last_error", error)
+        })
+    }
+
+    /** Dòng PENDING quá cửa sổ 30 phút -> FAILED, kể cả khi chưa có mạng để flush. */
+    @Synchronized
+    fun expireOverdue(nowMs: Long): Int {
+        val values = ContentValues().apply {
+            put("status", DeliveryStatus.FAILED.name)
+            put("last_error", "Quá cửa sổ gửi lại 30 phút")
+        }
+        return dbHelper.writableDatabase.update(
+            TABLE, values,
+            "status = 'PENDING' AND created_at < ?",
+            arrayOf((nowMs - DeliveryRetryPolicy.WINDOW_MS).toString())
+        )
+    }
+
+    @Synchronized
+    fun countByStatus(status: DeliveryStatus): Int = count("status = ?", arrayOf(status.name))
+
+    @Synchronized
+    fun countByChannelStatus(channel: DeliveryChannel, status: DeliveryStatus): Int =
+        count("channel = ? AND status = ?", arrayOf(channel.name, status.name))
+
+    @Synchronized
+    fun find(eventId: String, channel: DeliveryChannel): DeliveryItem? =
+        query("event_id = ? AND channel = ?", arrayOf(eventId, channel.name), null).firstOrNull()
+
+    private fun count(where: String, args: Array<String>): Int {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM $TABLE WHERE $where", args
+        ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    private fun update(eventId: String, channel: DeliveryChannel, values: ContentValues) {
+        dbHelper.writableDatabase.update(
+            TABLE, values, "event_id = ? AND channel = ?", arrayOf(eventId, channel.name)
+        )
+    }
+
+    private fun query(where: String, args: Array<String>, orderBy: String?): List<DeliveryItem> {
+        val out = mutableListOf<DeliveryItem>()
+        dbHelper.readableDatabase.query(TABLE, null, where, args, null, null, orderBy).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    DeliveryItem(
+                        eventId = c.getString(c.getColumnIndexOrThrow("event_id")),
+                        channel = DeliveryChannel.valueOf(c.getString(c.getColumnIndexOrThrow("channel"))),
+                        status = DeliveryStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+                        attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
+                        nextAttemptAt = c.getLong(c.getColumnIndexOrThrow("next_attempt_at")),
+                        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+                        lastError = c.getString(c.getColumnIndexOrThrow("last_error")),
+                        bankLabel = c.getString(c.getColumnIndexOrThrow("bank_label")),
+                        amountMinor = c.getLong(c.getColumnIndexOrThrow("amount_minor")),
+                        memo = c.getString(c.getColumnIndexOrThrow("memo")),
+                        txId = c.getString(c.getColumnIndexOrThrow("tx_id")).orEmpty(),
+                        timestampMs = c.getLong(c.getColumnIndexOrThrow("timestamp_ms")),
+                        sourcePackage = c.getString(c.getColumnIndexOrThrow("source_package"))
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    companion object {
+        const val TABLE = "delivery_queue"
+    }
+}
+
+/**
+ * Flush các dòng đến hạn qua sender theo kênh. Tách khỏi WorkManager để
+ * test bằng fake sender + đồng hồ giả.
+ */
+class DeliveryFlusher(
+    private val repository: DeliveryQueueRepository,
+    private val senders: Map<DeliveryChannel, ChannelSender>
+) {
+    data class Summary(val sent: Int, val retried: Int, val failed: Int)
+
+    fun flush(nowMs: Long, shouldContinue: () -> Boolean = { true }): Summary {
+        repository.expireOverdue(nowMs)
+        var sent = 0
+        var retried = 0
+        var failed = 0
+        for (item in repository.dueItems(nowMs)) {
+            if (!shouldContinue()) break
+            if (DeliveryRetryPolicy.isExpired(item, nowMs)) {
+                repository.markFailed(item.eventId, item.channel, item.attempts, "Quá cửa sổ gửi lại 30 phút")
+                failed++
+                continue
+            }
+            val sender = senders[item.channel]
+            val result = if (sender == null) {
+                DeliveryResult.Permanent("Không có sender cho kênh ${item.channel}")
+            } else {
+                runCatching { sender.send(item) }
+                    .getOrElse { DeliveryResult.Retryable("Lỗi gửi: ${it.message}") }
+            }
+            val attempts = item.attempts + 1
+            when (result) {
+                is DeliveryResult.Success -> {
+                    repository.markSent(item.eventId, item.channel, attempts)
+                    sent++
+                }
+                is DeliveryResult.Permanent -> {
+                    repository.markFailed(item.eventId, item.channel, attempts, result.error)
+                    failed++
+                }
+                is DeliveryResult.Retryable -> {
+                    val attempted = item.copy(attempts = attempts)
+                    val next = DeliveryRetryPolicy.nextAttemptAt(attempted, nowMs, result.retryAfterMs)
+                    if (next == null) {
+                        repository.markFailed(item.eventId, item.channel, attempts, result.error)
+                        failed++
+                    } else {
+                        repository.markRetry(item.eventId, item.channel, attempts, next, result.error)
+                        retried++
+                    }
+                }
+            }
+        }
+        return Summary(sent, retried, failed)
+    }
+}

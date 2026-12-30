@@ -8,44 +8,34 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.bridgenotibank.app.AppConfigStore
-import com.bridgenotibank.app.WorkerTelegramClient
 import com.bridgenotibank.app.audio.AppTtsPlayer
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
-import com.bridgenotibank.app.crypto.Base64Compat
-import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.mode.AppMode
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
-import com.bridgenotibank.app.sync.NtfyClient
-import com.bridgenotibank.app.webhook.AppWebhookClient
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.Executors
 
 /**
  * Android NotificationListenerService for intercepting bank notifications,
- * extracting transactions, playing TingTing chime / TTS, and forwarding to Telegram & Cloudflare Worker.
+ * extracting transactions, playing TingTing chime / TTS, and enqueueing
+ * delivery to ntfy + Telegram (đợt 2: không bắn trực tiếp, không Worker).
  */
 class BankNotificationListenerService : NotificationListenerService() {
 
     private lateinit var dbHelper: BridgeDatabaseHelper
     private lateinit var inboxRepository: InboxRepository
-    private lateinit var outboxRepository: OutboxRepository
+    private lateinit var deliveryQueue: DeliveryQueueRepository
     private lateinit var dedupeStore: SenderDedupeStore
     private lateinit var configStore: AppConfigStore
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioPlayer: TingTingAudioPlayer? = null
     private var ttsPlayer: AppTtsPlayer? = null
-    private val ntfyExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate() {
         super.onCreate()
         dbHelper = BridgeDatabaseHelper(applicationContext)
         inboxRepository = InboxRepository(dbHelper)
-        outboxRepository = OutboxRepository(dbHelper)
+        deliveryQueue = DeliveryQueueRepository(dbHelper)
         dedupeStore = SenderDedupeStore(dbHelper)
         configStore = AppConfigStore(applicationContext)
         audioPlayer = TingTingAudioPlayer()
@@ -55,7 +45,6 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        ntfyExecutor.shutdownNow()
         audioPlayer?.shutdown()
         ttsPlayer?.shutdown()
         audioPlayer = null
@@ -135,12 +124,9 @@ class BankNotificationListenerService : NotificationListenerService() {
             }
             claim as DedupeClaim.New
             val eventId = claim.eventId
-            // Outbox dedupe_key phải duy nhất theo occurrence, nếu không giao dịch
-            // giống hệt sau cửa sổ 5 phút sẽ bị UNIQUE chặn ở outbox.
-            val outboxDedupeKey =
-                if (claim.occurrence <= 1) claim.dedupeKey else "${claim.dedupeKey}#${claim.occurrence}"
-
-            // 3. Persist to Inbox / Outbox
+            // 3. Persist inbox, rồi enqueue giao hàng cho kênh đang bật +
+            // đã cấu hình tại thời điểm giao dịch. DeliveryWorker gửi và
+            // retry trong cửa sổ 30 phút; listener không bắn trực tiếp nữa.
             val inboxEvent = InboxEvent(
                 recipientId = configStore.deviceId.ifBlank { "LOCAL-DEVICE" },
                 eventId = eventId,
@@ -160,32 +146,32 @@ class BankNotificationListenerService : NotificationListenerService() {
                 Log.w(TAG, "Failed or duplicate persistEvent for eventId=$eventId")
             }
 
-            val senderId = configStore.deviceId.ifBlank { "SENDER-STATION" }
-            val outboxEvent = OutboxEvent(
+            fun deliveryItem(channel: DeliveryChannel) = DeliveryItem(
                 eventId = eventId,
-                senderId = senderId,
-                sourcePackage = packageName,
+                channel = channel,
+                createdAt = now,
                 bankLabel = parsed.bankLabel,
-                direction = "credit",
                 amountMinor = parsed.amountMinor,
-                currency = "VND",
-                scale = 0,
-                accountMasked = "***",
                 memo = parsed.memo,
-                observedAt = now,
-                occurredAt = sbn.postTime,
-                ruleVersion = 1,
-                dedupeKey = outboxDedupeKey,
-                createdAt = now
+                txId = parsed.txId,
+                timestampMs = now,
+                sourcePackage = packageName
             )
-            outboxRepository.enqueue(outboxEvent)
-            if (configStore.workerUrl.isNotBlank() && configStore.workerToken.isNotBlank()) {
-                OutboxWorker.enqueue(
-                    context = applicationContext,
-                    workerUrl = configStore.workerUrl,
-                    bearerToken = configStore.workerToken,
-                    senderId = senderId
-                )
+            var enqueued = 0
+            if (configStore.ntfyEnabled &&
+                configStore.ntfyChannelTopic.isNotBlank() &&
+                configStore.ntfyAesKey.isNotBlank()
+            ) {
+                if (deliveryQueue.enqueue(deliveryItem(DeliveryChannel.NTFY))) enqueued++
+            }
+            if (configStore.telegramEnabled &&
+                configStore.telegramBotToken.isNotBlank() &&
+                configStore.telegramTargetUserId.isNotBlank()
+            ) {
+                if (deliveryQueue.enqueue(deliveryItem(DeliveryChannel.TELEGRAM))) enqueued++
+            }
+            if (enqueued > 0) {
+                DeliveryWorker.scheduleNext(applicationContext)
             }
 
             // 4. Play TingTing & Vietnamese TTS announcement
@@ -193,16 +179,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                 announceTransaction(parsed.amountMinor, parsed.bankLabel)
             }
 
-            // 5. Send to Telegram with custom formatted template
-            forwardToTelegramIfEnabled(parsed, now)
-
-            // 6. Forward to Custom Webhook if configured
-            forwardToWebhookIfEnabled(parsed, now, eventId)
-
-            // 7. Forward encrypted transaction to ntfy P2P channel using the same eventId
-            forwardToNtfyIfEnabled(parsed, packageName, now, eventId)
-
-            // 8. Broadcast local event so MainActivity UI updates in real time
+            // 5. Broadcast local event so MainActivity UI updates in real time
             val broadcastIntent = Intent(ACTION_NEW_TRANSACTION).apply {
                 putExtra(EXTRA_AMOUNT, parsed.amountMinor)
                 putExtra(EXTRA_BANK, parsed.bankLabel)
@@ -231,116 +208,6 @@ class BankNotificationListenerService : NotificationListenerService() {
                 }, 450L)
             } else {
                 ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
-            }
-        }
-    }
-
-    private fun forwardToTelegramIfEnabled(parsed: ParsedNotification, timestampMs: Long) {
-        if (!configStore.telegramEnabled) return
-
-        val botToken = configStore.telegramBotToken.trim()
-        val chatId = configStore.telegramTargetUserId.trim()
-        val topicId = configStore.telegramTopicId.trim().takeIf { it.isNotBlank() }
-
-        if (botToken.isBlank() || chatId.isBlank()) {
-            Log.d(TAG, "Telegram forwarding skipped: missing bot token or target chat ID")
-            return
-        }
-
-        val timeFormatter = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault())
-        val formattedTime = timeFormatter.format(Date(timestampMs))
-        val formattedAmount = BankNotificationParser.formatVnd(parsed.amountMinor)
-
-        val formattedMessage = configStore.formatTelegramMessage(
-            amount = formattedAmount,
-            bank = parsed.bankLabel,
-            memo = parsed.memo,
-            txId = parsed.txId.ifBlank { "—" },
-            time = formattedTime
-        )
-
-        WorkerTelegramClient.sendDirectTelegramTest(
-            botToken = botToken,
-            targetChatId = chatId,
-            topicId = topicId,
-            text = formattedMessage
-        ) { success, msg ->
-            if (success) {
-                Log.i(TAG, "Telegram notification sent successfully for ${parsed.txId}")
-            } else {
-                Log.w(TAG, "Telegram notification failed: $msg")
-            }
-        }
-    }
-
-    private fun forwardToWebhookIfEnabled(parsed: ParsedNotification, timestampMs: Long, eventId: String) {
-        if (!configStore.webhookEnabled || configStore.webhookUrl.isBlank()) return
-        val payload = AppWebhookClient.WebhookPayload(
-            bank = parsed.bankLabel,
-            amount = parsed.amountMinor,
-            memo = parsed.memo,
-            txId = parsed.txId.ifBlank { eventId },
-            timestamp = timestampMs
-        )
-        AppWebhookClient.sendWebhookAsync(
-            webhookUrl = configStore.webhookUrl,
-            secret = configStore.webhookSecret,
-            payload = payload
-        ) { success, code, msg ->
-            if (success) {
-                Log.i(TAG, "Webhook dispatched successfully (HTTP $code) for ${parsed.txId}")
-            } else {
-                Log.w(TAG, "Webhook dispatch failed: $msg")
-            }
-        }
-    }
-
-    private fun forwardToNtfyIfEnabled(
-        parsed: ParsedNotification,
-        packageName: String,
-        timestampMs: Long,
-        eventId: String
-    ) {
-        if (!configStore.ntfyEnabled) return
-        val channelTopic = configStore.ntfyChannelTopic.trim()
-        val aesKeyBase64 = configStore.ntfyAesKey.trim()
-        val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
-
-        if (channelTopic.isBlank() || aesKeyBase64.isBlank()) return
-
-        ntfyExecutor.submit {
-            try {
-                val keyBytes = Base64Compat.decode(aesKeyBase64)
-                val payload = JSONObject().apply {
-                    put("eventId", eventId)
-                    put("bank", parsed.bankLabel)
-                    put("amountMinor", parsed.amountMinor)
-                    put("memo", parsed.memo ?: "")
-                    put("txId", parsed.txId)
-                    put("timestamp", timestampMs)
-                    put("sourcePackage", packageName)
-                }.toString()
-
-                val cipherText = CryptoHelper.encrypt(payload, keyBytes)
-
-                // Giao dịch thật: bật cache để máy nhận rớt kết nối ngắn vẫn
-                // lấy bù bằng since=lastSyncId (payload đã mã hóa AES-GCM).
-                val result = NtfyClient.publish(
-                    baseUrl = serverUrl,
-                    topic = channelTopic,
-                    message = cipherText,
-                    noCache = false,
-                    firebase = false,
-                    title = null,
-                    priority = 4
-                )
-                if (result.isSuccess) {
-                    Log.d(TAG, "ntfy transaction dispatched successfully (eventId=$eventId)")
-                } else {
-                    Log.w(TAG, "ntfy transaction dispatch failed: ${result.exceptionOrNull()?.message}")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error encrypting or forwarding to ntfy", e)
             }
         }
     }

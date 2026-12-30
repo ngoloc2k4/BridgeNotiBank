@@ -64,6 +64,9 @@ object NtfyClient {
      * in memory and never written to disk or cached on the server.
      * When [firebase] is false, sets "Firebase: no" to avoid Google FCM relay.
      */
+    /** Kết quả publish kèm mã HTTP để hàng đợi phân loại retry/vĩnh viễn. */
+    data class PublishResult(val httpCode: Int?, val body: String, val error: String?)
+
     fun publish(
         baseUrl: String = DEFAULT_SERVER_URL,
         topic: String,
@@ -74,6 +77,24 @@ object NtfyClient {
         tags: List<String>? = null,
         priority: Int? = null
     ): Result<String> {
+        val result = publishDetailed(baseUrl, topic, message, noCache, firebase, title, tags, priority)
+        return if (result.error == null) {
+            Result.success(result.body)
+        } else {
+            Result.failure(Exception(result.error))
+        }
+    }
+
+    fun publishDetailed(
+        baseUrl: String = DEFAULT_SERVER_URL,
+        topic: String,
+        message: String,
+        noCache: Boolean = false,
+        firebase: Boolean = false,
+        title: String? = null,
+        tags: List<String>? = null,
+        priority: Int? = null
+    ): PublishResult {
         return try {
             val encodedTopic = URLEncoder.encode(topic.trim(), "UTF-8").replace("+", "%20")
             val endpoint = "${baseUrl.trim().trimEnd('/')}/$encodedTopic"
@@ -115,12 +136,12 @@ object NtfyClient {
             } else {
                 val err = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 conn.disconnect()
-                return Result.failure(Exception("HTTP $code from ntfy publish: $err"))
+                return PublishResult(code, err, "HTTP $code from ntfy publish: $err")
             }
             conn.disconnect()
-            Result.success(responseText)
+            PublishResult(code, responseText, null)
         } catch (e: Exception) {
-            Result.failure(e)
+            PublishResult(null, "", "Lỗi kết nối ntfy: ${e.message}")
         }
     }
 
