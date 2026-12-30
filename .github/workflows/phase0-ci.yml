@@ -1,4 +1,4 @@
-name: Phase 0 CI & Release (Worker + Android Prototype APK)
+name: CI & Release (Android APK)
 
 on:
   push:
@@ -13,30 +13,6 @@ permissions:
   contents: write
 
 jobs:
-  worker-tests:
-    name: Cloudflare Worker Tests (Phase 0 & Production)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - name: Run Phase 0 Worker tests
-        working-directory: backend/phase0-worker
-        run: |
-          npm run check
-          npm test
-
-      - name: Run Production Worker tests (Phase 3)
-        working-directory: backend/worker
-        run: |
-          npm run check
-          npm test
-
   android-phase0:
     name: Build, Test & Sign Phase 0 Android APK
     runs-on: ubuntu-latest
@@ -71,18 +47,13 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Prepare Optional Firebase Config & Release Keystore
+      - name: Prepare Release Keystore
         env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
-          fi
-
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/bridgenotibank-release.jks"
             STORE_PATH="$RUNNER_TEMP/bridgenotibank-release.jks"
@@ -145,7 +116,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [worker-tests, android-phase0]
+    needs: [android-phase0]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -178,7 +149,7 @@ jobs:
           make_latest: ${{ startsWith(github.ref, 'refs/tags/') && 'true' || 'false' }}
           files: release-artifacts/*
           body: |
-            Automated CI output from commit `${{ github.sha }}` (all Worker & Android checks passed).
+            Automated CI output from commit `${{ github.sha }}` (Android checks passed).
 
             ### Artifacts
             - `bridgenotibank-phase0-release.apk` (+ `.sha256`)

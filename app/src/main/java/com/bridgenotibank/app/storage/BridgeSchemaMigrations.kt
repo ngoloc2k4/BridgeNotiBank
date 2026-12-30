@@ -130,6 +130,27 @@ object BridgeSchemaMigrations {
             occurrence INTEGER NOT NULL DEFAULT 1
         )
         """.trimIndent(),
+        // Đợt 2: hàng đợi giao hàng ntfy + Telegram ở sender. CREATE TABLE
+        // IF NOT EXISTS chạy trong onOpen nên bản đã cài tự có bảng.
+        """
+        CREATE TABLE IF NOT EXISTS delivery_queue (
+            event_id TEXT NOT NULL,
+            channel TEXT NOT NULL CHECK (channel IN ('NTFY', 'TELEGRAM')),
+            status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SENT', 'FAILED')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            last_error TEXT,
+            bank_label TEXT NOT NULL,
+            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+            memo TEXT,
+            tx_id TEXT NOT NULL DEFAULT '',
+            timestamp_ms INTEGER NOT NULL,
+            source_package TEXT NOT NULL,
+            PRIMARY KEY (event_id, channel)
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS idx_delivery_queue_due ON delivery_queue (status, next_attempt_at)",
         """
         CREATE TABLE IF NOT EXISTS custom_app_regex (
             package_name TEXT PRIMARY KEY,

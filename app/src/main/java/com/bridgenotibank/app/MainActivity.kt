@@ -51,9 +51,10 @@ import com.bridgenotibank.app.pos.PosOverlayController
 import com.bridgenotibank.app.sender.BankAppItem
 import com.bridgenotibank.app.sender.BankNotificationListenerService
 import com.bridgenotibank.app.sender.BankNotificationParser
-import com.bridgenotibank.app.sender.OutboxRepository
-import com.bridgenotibank.app.sender.OutboxStatus
-import com.bridgenotibank.app.webhook.AppWebhookClient
+import com.bridgenotibank.app.sender.DeliveryChannel
+import com.bridgenotibank.app.sender.DeliveryQueueRepository
+import com.bridgenotibank.app.sender.DeliveryStatus
+import com.bridgenotibank.app.sender.DeliveryWorker
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import com.bridgenotibank.app.storage.CustomAppRegexConfig
 import com.bridgenotibank.app.util.CurrencyUtils
@@ -67,6 +68,7 @@ import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.sync.NtfyClient
 import com.bridgenotibank.app.sync.NtfyPairingManager
 import com.bridgenotibank.app.sync.NtfyReceiverService
+import com.bridgenotibank.app.sync.TelegramClient
 import com.bridgenotibank.app.sync.PairingSessionHandle
 import java.util.Calendar
 import java.util.Date
@@ -95,7 +97,7 @@ class MainActivity : Activity() {
 
     private lateinit var dbHelper: BridgeDatabaseHelper
     private lateinit var inboxRepository: InboxRepository
-    private lateinit var outboxRepository: OutboxRepository
+    private lateinit var deliveryQueue: DeliveryQueueRepository
     private lateinit var configStore: AppConfigStore
     private lateinit var audioPlayer: TingTingAudioPlayer
     private lateinit var ttsPlayer: AppTtsPlayer
@@ -429,7 +431,7 @@ class MainActivity : Activity() {
         dbHelper = BridgeDatabaseHelper(applicationContext)
         dbHelper.seedDefaultBankAppsIfEmpty()
         inboxRepository = InboxRepository(dbHelper)
-        outboxRepository = OutboxRepository(dbHelper)
+        deliveryQueue = DeliveryQueueRepository(dbHelper)
         configStore = AppConfigStore(applicationContext)
         audioPlayer = TingTingAudioPlayer()
         ttsPlayer = AppTtsPlayer(applicationContext)
@@ -460,6 +462,10 @@ class MainActivity : Activity() {
         }
 
         loadRealTransactionsFromDatabase()
+        // Đợt 2: mở app thì flush hàng đợi giao hàng còn tồn (mode SENDER).
+        if (configStore.activeMode == AppMode.SENDER) {
+            DeliveryWorker.scheduleNext(applicationContext)
+        }
         requestNotificationPermissionIfNeeded()
     }
 
@@ -763,6 +769,10 @@ class MainActivity : Activity() {
         edtWebhookSecret = findViewById(R.id.edtWebhookSecret)
         btnSaveWebhook = findViewById(R.id.btnSaveWebhook)
         btnTestWebhook = findViewById(R.id.btnTestWebhook)
+        // Đợt 2: Worker/webhook đã gỡ khỏi luồng chính, ẩn card cấu hình
+        // (config cũ trong prefs để dormant, không dùng nữa).
+        findViewById<View>(R.id.cardWorkerSettings)?.visibility = View.GONE
+        findViewById<View>(R.id.cardWebhook)?.visibility = View.GONE
 
         // Keep-Alive / Battery Optimization
         txtBatteryOptimizationBadge = findViewById(R.id.txtBatteryOptimizationBadge)
@@ -929,31 +939,9 @@ class MainActivity : Activity() {
             updateSoundButtonsState()
         }
 
-        // Worker
+        // Worker đã gỡ khỏi luồng chính (đợt 2): nút còn trong layout ẩn.
         btnSaveAndTestWorker.setOnClickListener {
-            val url = edtWorkerUrl.text.toString().trim()
-            val token = edtWorkerToken.text.toString().trim()
-            val device = edtDeviceId.text.toString().trim()
-
-            configStore.workerUrl = url
-            configStore.workerToken = token
-            if (device.isNotBlank()) configStore.deviceId = device
-
-            txtWorkerResult.visibility = View.VISIBLE
-            txtWorkerResult.text = "Đang kiểm tra kết nối tới Worker..."
-            txtWorkerResult.setTextColor(getColor(R.color.color_brand_blue))
-
-            WorkerTelegramClient.testWorkerConnection(url, token) { success, message ->
-                runOnUiThread {
-                    txtWorkerResult.text = message
-                    if (success) {
-                        txtWorkerResult.setTextColor(getColor(R.color.color_inflow_green))
-                        Toast.makeText(this, "Kết nối Cloudflare Worker OK!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        txtWorkerResult.setTextColor(getColor(R.color.color_danger))
-                    }
-                }
-            }
+            Toast.makeText(this, "Cloudflare Worker đã gỡ, app dùng ntfy + Telegram", Toast.LENGTH_SHORT).show()
         }
 
         // Sender Pairing Controls
@@ -1139,19 +1127,12 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Đã xóa sạch lịch sử giao dịch", Toast.LENGTH_SHORT).show()
         }
 
-        // Webhook settings
-        swWebhookEnabled.setOnCheckedChangeListener { _, isChecked ->
-            configStore.webhookEnabled = isChecked
-            Toast.makeText(this, if (isChecked) "Đã bật Webhook" else "Đã tắt Webhook", Toast.LENGTH_SHORT).show()
-        }
+        // Webhook đã gỡ khỏi luồng forward (đợt 2), card ẩn, config dormant.
         btnSaveWebhook.setOnClickListener {
-            configStore.webhookUrl = edtWebhookUrl.text.toString().trim()
-            configStore.webhookSecret = edtWebhookSecret.text.toString().trim()
-            configStore.webhookEnabled = swWebhookEnabled.isChecked
-            Toast.makeText(this, "Đã lưu cấu hình Webhook!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Webhook đã gỡ, app dùng ntfy + Telegram", Toast.LENGTH_SHORT).show()
         }
         btnTestWebhook.setOnClickListener {
-            testWebhookIntegration()
+            Toast.makeText(this, "Webhook đã gỡ, app dùng ntfy + Telegram", Toast.LENGTH_SHORT).show()
         }
 
         // Battery Optimization & Keep-Alive
@@ -1678,8 +1659,14 @@ class MainActivity : Activity() {
             btnInfoGrantBattery.setBackgroundResource(R.drawable.bg_btn_primary)
         }
 
-        val workerUrl = configStore.workerUrl
-        txtInfoWorkerStatus.text = if (workerUrl.isNotBlank()) "Cloudflare Worker D1: Đã cấu hình ($workerUrl)" else "Cloudflare Worker D1: Chưa cấu hình URL"
+        deliveryQueue.expireOverdue(System.currentTimeMillis())
+        val failedNtfy = deliveryQueue.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.FAILED)
+        val failedTelegram = deliveryQueue.countByChannelStatus(DeliveryChannel.TELEGRAM, DeliveryStatus.FAILED)
+        val pendingDelivery = deliveryQueue.countByStatus(DeliveryStatus.PENDING)
+        txtInfoWorkerStatus.text = "Hàng đợi gửi: $pendingDelivery chờ • Lỗi ntfy: $failedNtfy • Lỗi Telegram: $failedTelegram"
+        txtInfoWorkerStatus.setTextColor(
+            getColor(if (failedNtfy + failedTelegram > 0) R.color.color_danger else R.color.color_text_secondary)
+        )
         val tgTarget = configStore.telegramGroupId.ifBlank { configStore.telegramTargetUserId }
         txtInfoTelegramStatus.text = if (tgTarget.isNotBlank()) "Telegram Bot: Đã cấu hình (Target: $tgTarget)" else "Telegram Bot: Chưa cấu hình ID nhận tin"
     }
@@ -2570,35 +2557,11 @@ Yêu cầu:
             configStore.telegramGroupId = groupId ?: ""
             configStore.telegramTopicId = topicId ?: ""
             configStore.telegramEnabled = enabled
-
-            val workerUrl = configStore.workerUrl
-            if (workerUrl.isBlank()) {
-                Toast.makeText(this, "Đã lưu cài đặt Telegram cục bộ (Worker URL chưa cấu hình)", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
+            // Đợt 2: cấu hình Telegram chỉ lưu cục bộ, không đồng bộ Worker.
             txtTelegramResult.visibility = View.VISIBLE
-            txtTelegramResult.text = "Đang đồng bộ cấu hình Telegram lên Worker..."
-            txtTelegramResult.setTextColor(getColor(R.color.color_brand_blue))
-
-            val payload = WorkerTelegramClient.TelegramConfigPayload(
-                botToken = botToken,
-                targetUserId = targetUserId,
-                groupId = groupId,
-                topicId = topicId,
-                enabled = enabled
-            )
-
-            WorkerTelegramClient.saveTelegramConfigToWorker(
-                workerUrl = workerUrl,
-                token = configStore.workerToken,
-                payload = payload
-            ) { success, message ->
-                runOnUiThread {
-                    txtTelegramResult.text = message
-                    txtTelegramResult.setTextColor(getColor(if (success) R.color.color_inflow_green else R.color.color_danger))
-                }
-            }
+            txtTelegramResult.text = "Đã lưu cài đặt Telegram trên máy này"
+            txtTelegramResult.setTextColor(getColor(R.color.color_inflow_green))
+            Toast.makeText(this, "Đã lưu cài đặt Telegram", Toast.LENGTH_SHORT).show()
         }
 
         btnTestTelegram.setOnClickListener {
@@ -2615,7 +2578,7 @@ Yêu cầu:
             txtTelegramResult.text = "Đang gửi tin nhắn kết nối thử nghiệm..."
             txtTelegramResult.setTextColor(getColor(R.color.color_brand_blue))
 
-            WorkerTelegramClient.sendDirectTelegramTest(
+            TelegramClient.sendMessageAsync(
                 botToken = botToken,
                 targetChatId = targetUserId,
                 topicId = topicId,
@@ -2665,7 +2628,7 @@ Yêu cầu:
         txtTelegramResult.text = "Đang gửi tin nhắn mẫu đến Telegram..."
         txtTelegramResult.setTextColor(getColor(R.color.color_brand_blue))
 
-        WorkerTelegramClient.sendDirectTelegramTest(
+        TelegramClient.sendMessageAsync(
             botToken = botToken,
             targetChatId = targetChatId,
             topicId = topicId,
@@ -2788,10 +2751,18 @@ Yêu cầu:
                 ev.sourcePackage != "com.bank.demo" &&
                 ev.observedAt >= startOfTodayMs
         }
-        val pendingCount = outboxRepository.countByStatus(OutboxStatus.PENDING) +
-            outboxRepository.countByStatus(OutboxStatus.FAILED)
+        deliveryQueue.expireOverdue(System.currentTimeMillis())
+        val pendingCount = deliveryQueue.countByStatus(DeliveryStatus.PENDING)
+        val failedCount = deliveryQueue.countByStatus(DeliveryStatus.FAILED)
         txtSenderOutboxCount.text = "$todayForwardedCount GD"
-        txtSenderPendingCount.text = "$pendingCount GD"
+        txtSenderPendingCount.text = if (failedCount > 0) {
+            "$pendingCount chờ • $failedCount lỗi"
+        } else {
+            "$pendingCount GD"
+        }
+        txtSenderPendingCount.setTextColor(
+            getColor(if (failedCount > 0) R.color.color_danger else R.color.color_text_primary)
+        )
     }
 
     private fun loadRealTransactionsFromDatabase() {
@@ -3007,72 +2978,10 @@ Yêu cầu:
             }
         }
 
-        // Forward to Telegram if enabled
-        if (configStore.telegramEnabled && configStore.telegramBotToken.isNotBlank()) {
-            val timeStr = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault()).format(Date(now))
-            val msg = configStore.formatTelegramMessage(
-                amount = formatVnd(amount),
-                bank = bank,
-                memo = memo,
-                txId = eventId,
-                time = timeStr
-            )
-            WorkerTelegramClient.sendDirectTelegramTest(
-                botToken = configStore.telegramBotToken,
-                targetChatId = configStore.telegramTargetUserId,
-                topicId = configStore.telegramTopicId.takeIf { it.isNotBlank() },
-                text = msg
-            ) { _, _ -> }
-        }
-
-        // Forward to Webhook if enabled
-        if (configStore.webhookEnabled && configStore.webhookUrl.isNotBlank()) {
-            val payload = AppWebhookClient.WebhookPayload(
-                bank = bank,
-                amount = amount,
-                memo = memo,
-                txId = eventId,
-                timestamp = now
-            )
-            AppWebhookClient.sendWebhookAsync(
-                webhookUrl = configStore.webhookUrl,
-                secret = configStore.webhookSecret,
-                payload = payload
-            ) { _, _, _ -> }
-        }
+        // Đợt 2: Demo/quick-mock không forward ra kênh thật
+        // (ntfy/Telegram/webhook). Chỉ chuông/TTS/popup local.
 
         Toast.makeText(this, "⚡ Đã nhận: +${formatVnd(amount)} từ $bank", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun testWebhookIntegration() {
-        val url = edtWebhookUrl.text.toString().trim()
-        val secret = edtWebhookSecret.text.toString().trim()
-        if (url.isBlank()) {
-            Toast.makeText(this, "Vui lòng nhập URL Webhook trước khi thử", Toast.LENGTH_SHORT).show()
-            return
-        }
-        Toast.makeText(this, "Đang gửi thử nghiệm Webhook...", Toast.LENGTH_SHORT).show()
-        val testPayload = AppWebhookClient.WebhookPayload(
-            event = "webhook_test",
-            bank = "BridgeNotiBank_Demo",
-            amount = 100_000L,
-            memo = "TEST WEBHOOK CONNECTION",
-            txId = "TEST-${System.currentTimeMillis()}"
-        )
-        AppWebhookClient.sendWebhookAsync(
-            webhookUrl = url,
-            secret = secret,
-            payload = testPayload
-        ) { success, code, msg ->
-            mainHandler.post {
-                val icon = if (success) "✅" else "❌"
-                AlertDialog.Builder(this)
-                    .setTitle("$icon Kết Quả Webhook (HTTP $code)")
-                    .setMessage(msg)
-                    .setPositiveButton("Đóng", null)
-                    .show()
-            }
-        }
     }
 
     private fun checkBatteryOptimizationStatus() {
@@ -3635,59 +3544,24 @@ Yêu cầu:
 
         Thread {
             try {
-                val workerBase = configStore.workerUrl.trim().trimEnd('/')
-                val (remoteCode, remoteName, apkUrl) = if (workerBase.isNotBlank()) {
-                    val conn = (java.net.URL("$workerBase/api/v1/app/update").openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 10_000
-                        readTimeout = 10_000
-                    }
-                    if (conn.responseCode !in 200..299) {
-                        throw IllegalStateException("Worker trả mã ${conn.responseCode}")
-                    }
-                    val json = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
-                    Triple(
-                        json.optInt("versionCode", 0),
-                        json.optString("versionName", "ci-latest"),
-                        json.optString("apkUrl", "$workerBase/api/v1/app/update/download")
-                    )
-                } else {
-                    val conn = (java.net.URL("https://api.github.com/repos/ngoloc2k4/BridgeNotiBank/releases/tags/ci-latest")
-                        .openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 10_000
-                        readTimeout = 10_000
-                        setRequestProperty("Accept", "application/vnd.github+json")
-                    }
-                    if (conn.responseCode !in 200..299) {
-                        throw IllegalStateException("GitHub trả mã ${conn.responseCode} (Repo private cần cấu hình Worker URL + GITHUB_TOKEN)")
-                    }
-                    val release = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
-                    val assets = release.optJSONArray("assets")
-                    var verUrl: String? = null
-                    var downloadUrl: String? = null
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val a = assets.getJSONObject(i)
-                            when (a.optString("name")) {
-                                "version.json" -> verUrl = a.optString("browser_download_url")
-                                "bridgenotibank-phase0-release.apk" -> downloadUrl = a.optString("browser_download_url")
-                            }
-                        }
-                    }
-                    var code = 0
-                    var name = release.optString("name", "ci-latest")
-                    if (!verUrl.isNullOrBlank()) {
-                        val vConn = (java.net.URL(verUrl).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 10_000
-                            readTimeout = 10_000
-                        }
-                        if (vConn.responseCode in 200..299) {
-                            val vJson = org.json.JSONObject(vConn.inputStream.bufferedReader().readText())
-                            code = vJson.optInt("versionCode", 0)
-                            name = vJson.optString("versionName", name)
-                        }
-                    }
-                    Triple(code, name, downloadUrl ?: "")
+                // Đợt 2: repo public, check update thẳng GitHub Releases,
+                // không qua Worker nữa.
+                val releaseBase =
+                    "https://github.com/ngoloc2k4/BridgeNotiBank/releases/download/ci-latest"
+                val conn = (java.net.URL("$releaseBase/version.json")
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    instanceFollowRedirects = true
                 }
+                if (conn.responseCode !in 200..299) {
+                    throw IllegalStateException("GitHub trả mã ${conn.responseCode}")
+                }
+                val json = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
+                val remoteCode = json.optInt("versionCode", 0)
+                val remoteName = json.optString("versionName", "ci-latest")
+                val apkName = json.optString("apkName", "bridgenotibank-phase0-release.apk")
+                val apkUrl = "$releaseBase/$apkName"
 
                 runOnUiThread {
                     btn?.isEnabled = true
