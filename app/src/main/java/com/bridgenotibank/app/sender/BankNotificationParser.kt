@@ -1,9 +1,6 @@
 package com.bridgenotibank.app.sender
 
 import com.bridgenotibank.app.util.CurrencyUtils
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Definition of a banking or e-wallet application for notification listening.
@@ -48,21 +45,89 @@ object BankNotificationParser {
         BankAppItem("com.shb.mobilebanking", "SHB Mobile", "SHB", "SHB")
     )
 
-    private val CREDIT_INDICATORS = listOf(
-        "+", "cộng", "cong", "nhận", "nhan", "tăng", "tang",
-        "ghi có", "ghi co", "credit", "received", "vào tk", "vao tk"
+    // Fail-closed (đợt 1): chỉ dấu credit phải khớp theo ranh giới từ, không dùng
+    // substring trần ("nhan" trong "nhanh", "nhận" trong "nhận diện"/"người nhận").
+    private const val AMOUNT_GROUP =
+        """([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,}\s*(?:VND|VNĐ|đ|d)\b)"""
+
+    // Cụm credit mạnh: điều kiện duy nhất để được dùng fallback số tiền trong text.
+    private val STRONG_CREDIT_REGEX = Regex(
+        """(?<![\p{L}])(nhận tiền|nhan tien|tiền vào|tien vao|tiền về|tien ve|ghi có|ghi co|cộng tiền|cong tien|vào tài khoản|vao tai khoan|vào tk|vao tk|số dư tăng|so du tang|credit|received)(?![\p{L}])"""
     )
 
-    private val AMOUNT_PATTERNS = listOf(
-        // Explicit "(+)150.000" or "+ 250,000 VND" (formatted thousands or unformatted with explicit currency unit)
-        Regex("""(?:\(\+\)|\+)\s*(?:([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?|([0-9]{4,})\s*(?:VND|VNĐ|đ|d)\b)""", RegexOption.IGNORE_CASE),
-        // "Nhan 500000 VND"
-        Regex("""(?:nhan|nhận|cộng|cong|vao|vào|credit)\s*(?:\(\+\)|\+)?\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,})\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE),
-        // Fallback: formatted amount anywhere
-        Regex("""([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""", RegexOption.IGNORE_CASE)
+    // Explicit "(+)150.000" or "+ 250,000 VND" (formatted thousands or unformatted with explicit currency unit)
+    private val EXPLICIT_PLUS_REGEX = Regex(
+        """(?:\(\+\)|\+)\s*(?:([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?|([0-9]{4,})\s*(?:VND|VNĐ|đ|d)\b)""",
+        RegexOption.IGNORE_CASE
     )
+
+    // "Nhan 500000 VND", "cong 2.500.000 d", "ghi co 500,000 VND", "nhận được +150.000đ"
+    private val CREDIT_VERB_AMOUNT_REGEX = Regex(
+        """(?<![\p{L}])(?:nhận|nhan|cộng|cong|ghi có|ghi co|credit|received|vào|vao)(?![\p{L}])\s*(?:được|duoc)?\s*(?:\(\+\)|\+)?\s*$AMOUNT_GROUP\s*(?:VND|VNĐ|đ|d)?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Fallback: formatted amount anywhere — chỉ dùng khi có cụm credit mạnh
+    // và số đó không phải số dư (xem isBalanceLabelled).
+    private val FALLBACK_AMOUNT_REGEX = Regex(
+        """([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val BALANCE_LABEL_REGEX = Regex(
+        """(?<![\p{L}])(số dư|so du|dư cuối|du cuoi|balance|sd)(?![\p{L}])\s*:?\s*$"""
+    )
+
+    private val DEBIT_PHRASE_REGEX = Regex(
+        """(?<![\p{L}])(chuyển đi|chuyen di|bị trừ|bi tru|trừ tiền|tru tien|ghi nợ|ghi no|số dư giảm|so du giam|rút tiền|rut tien|debit)(?![\p{L}])"""
+    )
+
+    private val PAYMENT_SUCCESS_REGEX = Regex(
+        """(?<![\p{L}])(thanh toán thành công|thanh toan thanh cong)(?![\p{L}])"""
+    )
+
+    // "trừ"/"tru" phải là từ riêng, không dính "trung", "trước", "truyền"...
+    private val TRU_WORD_REGEX = Regex("""(?<![\p{L}])(trừ|tru)(?![\p{L}])""")
 
     private val DEBIT_AMOUNT_REGEX = Regex("""(?:^|\s)-\s*[0-9]{1,3}(?:[.,][0-9]{3})+""")
+
+    /** Cụm dễ gây báo giả: bỏ khỏi text dùng để xét chỉ dấu credit/debit. */
+    private fun stripFalseCreditPhrases(lowerContent: String): String =
+        lowerContent
+            .replace("người nhận", " ")
+            .replace("nguoi nhan", " ")
+            .replace("nhận diện", " ")
+            .replace("nhan dien", " ")
+
+    /** Số tiền nằm ngay sau nhãn số dư thì là số dư, không phải tiền vào. */
+    private fun isBalanceLabelled(lowerContent: String, matchStart: Int): Boolean {
+        val prefix = lowerContent.substring(maxOf(0, matchStart - 24), matchStart)
+        return BALANCE_LABEL_REGEX.containsMatchIn(prefix)
+    }
+
+    private fun amountFromMatch(match: MatchResult): Long? {
+        val rawGroup = (1 until match.groupValues.size)
+            .map { match.groupValues[it] }
+            .firstOrNull { it.isNotBlank() }
+            ?: return null
+        val rawDigits = rawGroup.replace(".", "").replace(",", "")
+            .filter { it.isDigit() }
+        return rawDigits.toLongOrNull()?.takeIf { it >= 1_000L }
+    }
+
+    /**
+     * Số tiền credit ghi rõ dấu +; số điện thoại +84... không tính là credit
+     * nên không vô hiệu được debit guard.
+     */
+    private fun explicitCreditAmount(fullContent: String, lowerContent: String): Long? {
+        for (match in EXPLICIT_PLUS_REGEX.findAll(fullContent)) {
+            val digits = match.value.filter { it.isDigit() }
+            if (digits.startsWith("84") && digits.length >= 11) continue
+            if (isBalanceLabelled(lowerContent, match.range.first)) continue
+            amountFromMatch(match)?.let { return it }
+        }
+        return null
+    }
 
     private val MEMO_PATTERNS = listOf(
         Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)""", RegexOption.IGNORE_CASE),
@@ -115,16 +180,26 @@ object BankNotificationParser {
     ): ParsedNotification? {
         val fullContent = "$title\n$text\n$bigText".trim()
         val lowerContent = fullContent.lowercase()
+        val signalContent = stripFalseCreditPhrases(lowerContent)
 
-        // 1. Must have at least one credit indicator or positive sign
-        val isCredit = CREDIT_INDICATORS.any { lowerContent.contains(it) }
-        if (!isCredit) return null
+        val explicitAmount = explicitCreditAmount(fullContent, lowerContent)
+        val verbAmount = CREDIT_VERB_AMOUNT_REGEX.findAll(fullContent)
+            .firstNotNullOfOrNull { match ->
+                if (isBalanceLabelled(lowerContent, match.range.first)) null
+                else amountFromMatch(match)
+            }
+        val hasStrongCredit = STRONG_CREDIT_REGEX.containsMatchIn(signalContent)
 
-        // Avoid false positives from debit / transfer out notifications
-        if (lowerContent.contains("chuyển đi") || lowerContent.contains("chuyen di") ||
-            lowerContent.contains("thanh toan thanh cong") && lowerContent.contains("tru") ||
-            lowerContent.contains("so du giam") || lowerContent.contains("số dư giảm") ||
-            (DEBIT_AMOUNT_REGEX.containsMatchIn(lowerContent) && !lowerContent.contains("+"))
+        // 1. Fail-closed: phải có số tiền credit rõ ràng hoặc cụm credit mạnh.
+        //    Dấu "+" trần (vd số điện thoại +84) không còn là chỉ dấu credit.
+        if (explicitAmount == null && verbAmount == null && !hasStrongCredit) return null
+
+        // 2. Tránh báo giả từ thông báo tiền ra. Số điện thoại +84 không cứu được
+        //    debit guard vì explicitAmount đã loại số điện thoại.
+        if (DEBIT_PHRASE_REGEX.containsMatchIn(signalContent) ||
+            (PAYMENT_SUCCESS_REGEX.containsMatchIn(signalContent) &&
+                TRU_WORD_REGEX.containsMatchIn(signalContent)) ||
+            (DEBIT_AMOUNT_REGEX.containsMatchIn(lowerContent) && explicitAmount == null)
         ) {
             return null
         }
@@ -160,8 +235,9 @@ object BankNotificationParser {
                     } else if (txMatch != null) {
                         txMatch.value.trim()
                     } else {
-                        val sdf = SimpleDateFormat("yyMMddHHmmssSSS", Locale.getDefault())
-                        "TX${sdf.format(Date())}"
+                        // Không có mã GD thật thì để rỗng: dedupe lớp (c) xử lý,
+                        // không sinh mã giả theo thời gian.
+                        ""
                     }
 
                     ParsedNotification(
@@ -180,30 +256,24 @@ object BankNotificationParser {
             }
         }
 
-        // 2. Extract amount using default patterns
-        var detectedAmount: Long? = null
-        for (pattern in AMOUNT_PATTERNS) {
-            val match = pattern.find(fullContent)
-            if (match != null) {
-                val rawGroup = (1 until match.groupValues.size)
-                    .map { match.groupValues[it] }
-                    .firstOrNull { it.isNotBlank() }
-                    ?: continue
-                val rawDigits = rawGroup.replace(".", "").replace(",", "").trim()
-                val parsed = rawDigits.toLongOrNull()
-                if (parsed != null && parsed >= 1_000L) {
-                    detectedAmount = parsed
-                    break
+        // 3. Extract amount: dấu + rõ ràng, rồi động từ credit + số tiền,
+        //    cuối cùng mới fallback số tiền trong text khi có cụm credit mạnh
+        //    và số đó không mang nhãn số dư.
+        val fallbackAmount = if (hasStrongCredit) {
+            FALLBACK_AMOUNT_REGEX.findAll(fullContent)
+                .firstNotNullOfOrNull { match ->
+                    if (isBalanceLabelled(lowerContent, match.range.first)) null
+                    else amountFromMatch(match)
                 }
-            }
+        } else {
+            null
         }
+        val amount = explicitAmount ?: verbAmount ?: fallbackAmount ?: return null
 
-        val amount = detectedAmount ?: return null
-
-        // 3. Extract bank label
+        // 4. Extract bank label
         val bankLabel = resolveBankLabel(packageName, title)
 
-        // 4. Extract memo
+        // 5. Extract memo
         var memo = ""
         for (pattern in MEMO_PATTERNS) {
             val match = pattern.find(fullContent)
@@ -216,7 +286,7 @@ object BankNotificationParser {
             memo = "Chuyển khoản thanh toán"
         }
 
-        // 5. Extract transaction ID
+        // 6. Extract transaction ID
         var txId = ""
         for (pattern in TX_ID_PATTERNS) {
             val match = pattern.find(fullContent)
@@ -225,10 +295,7 @@ object BankNotificationParser {
                 break
             }
         }
-        if (txId.isBlank()) {
-            val sdf = SimpleDateFormat("yyMMddHHmmssSSS", Locale.getDefault())
-            txId = "TX${sdf.format(Date())}"
-        }
+        // txId rỗng nghĩa là thông báo không có mã GD thật (dedupe lớp c).
 
         return ParsedNotification(
             amountMinor = amount,
