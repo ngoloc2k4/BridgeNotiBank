@@ -6,10 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
@@ -103,7 +99,6 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.robolectric)

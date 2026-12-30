@@ -14,7 +14,6 @@ enum class AppMode {
 
 enum class ManagedComponent {
     SENDER_NOTIFICATION_LISTENER,
-    PUSH_MESSAGING_SERVICE,
     BOOT_RECOVERY_RECEIVER
 }
 
