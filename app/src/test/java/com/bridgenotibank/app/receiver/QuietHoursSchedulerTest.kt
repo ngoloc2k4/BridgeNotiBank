@@ -239,4 +239,21 @@ class QuietHoursSchedulerTest {
         assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 9, 0), tz))
         assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.SUNDAY, 11, 15), tz))
     }
+
+    @Test
+    fun `sender quiet hours interval can be stored and evaluated`() {
+        val rowId = scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.SENDER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 22 * 60,
+                endMinute = 7 * 60,
+                enabled = true
+            )
+        )
+        assertTrue(rowId > 0)
+        assertTrue(scheduler.isQuietNow(AppMode.SENDER, makeTimestamp(Calendar.MONDAY, 23, 0), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.SENDER, makeTimestamp(Calendar.MONDAY, 12, 0), tz))
+        assertEquals(1, scheduler.getIntervals(AppMode.SENDER).size)
+    }
 }

@@ -8,8 +8,8 @@ import java.util.Calendar
 import java.util.TimeZone
 
 /**
- * Evaluates and manages per-weekday Quiet Hours schedules for Receiver and POS modes.
- * Ticket 14 & Ticket 15: Mon-Sun schedule with multiple intervals and overnight spillover support.
+ * Lịch im lặng theo ngày cho SENDER/RECEIVER/POS. Ở Sender chỉ tắt
+ * chuông/TTS tại máy, vẫn forward ntfy/Telegram như thường.
  */
 class QuietHoursScheduler(private val dbHelper: BridgeDatabaseHelper) {
 

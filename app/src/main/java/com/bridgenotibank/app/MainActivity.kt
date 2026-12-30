@@ -1582,7 +1582,9 @@ class MainActivity : Activity() {
 
     private fun saveQuietHoursToDb() {
         val masterEnabled = swQuietHoursSetting.isChecked
-        val targetModes = listOf(AppMode.POS, AppMode.RECEIVER)
+        // Đợt 4: SENDER cũng có lịch im lặng (chỉ tắt chuông/TTS tại máy).
+        val targetModes = listOf(AppMode.SENDER, AppMode.POS, AppMode.RECEIVER)
+        var saveFailed = false
         for (mode in targetModes) {
             quietHoursScheduler.clearSchedule(mode)
         }
@@ -1590,7 +1592,7 @@ class MainActivity : Activity() {
         for ((_, sched) in perDayQuietSchedules) {
             val dayEnabled = masterEnabled && sched.enabled
             for (mode in targetModes) {
-                quietHoursScheduler.addInterval(
+                val rowId = quietHoursScheduler.addInterval(
                     QuietHoursInterval(
                         mode = mode,
                         dayOfWeek = sched.dayOfWeek,
@@ -1599,11 +1601,17 @@ class MainActivity : Activity() {
                         enabled = dayEnabled
                     )
                 )
+                if (rowId < 0) saveFailed = true
             }
         }
         updateQuietHoursActiveDayUI()
         updateQuietHoursSummaryText()
-        Toast.makeText(this, "Đã lưu lịch thời gian im lặng thành công!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (saveFailed) "Lưu lịch im lặng thất bại, vui lòng thử lại"
+            else "Đã lưu lịch im lặng (Sender chỉ tắt chuông/TTS tại máy, vẫn gửi ntfy/Telegram)",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun setupInfoScreenControls() {

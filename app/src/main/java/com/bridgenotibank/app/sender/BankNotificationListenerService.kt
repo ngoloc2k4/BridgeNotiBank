@@ -203,6 +203,16 @@ class BankNotificationListenerService : NotificationListenerService() {
     }
 
     private fun announceTransaction(amount: Long, bankLabel: String) {
+        // Đợt 4: giờ im lặng Sender chỉ tắt chuông/TTS tại máy này;
+        // enqueue ntfy/Telegram ở trên vẫn chạy như thường.
+        val quiet = runCatching {
+            com.bridgenotibank.app.receiver.QuietHoursScheduler(dbHelper)
+                .isQuietNow(AppMode.SENDER, System.currentTimeMillis())
+        }.getOrDefault(false)
+        if (quiet) {
+            Log.i(TAG, "Quiet hours (SENDER): bỏ chuông/TTS tại máy, vẫn forward")
+            return
+        }
         val playChime = configStore.tingtingEnabled
         val playTts = configStore.ttsEnabled
 
