@@ -28,7 +28,7 @@ object BridgeSchemaMigrations {
         """
         CREATE TABLE IF NOT EXISTS quiet_hours_schedule (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mode TEXT NOT NULL CHECK (mode IN ('RECEIVER', 'POS')),
+            mode TEXT NOT NULL CHECK (mode IN ('SENDER', 'RECEIVER', 'POS')),
             day_of_week INTEGER NOT NULL CHECK (day_of_week BETWEEN 1 AND 7),
             start_minute INTEGER NOT NULL CHECK (start_minute BETWEEN 0 AND 1439),
             end_minute INTEGER NOT NULL CHECK (end_minute BETWEEN 1 AND 1440),

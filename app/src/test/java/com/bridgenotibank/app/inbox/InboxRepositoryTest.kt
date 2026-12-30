@@ -169,4 +169,28 @@ class InboxRepositoryTest {
         assertEquals(1, remaining.size)
         assertEquals("new-1", remaining[0].eventId)
     }
+
+    @Test
+    fun `countForwardedSince counts beyond UI cap and excludes demo`() {
+        val start = 1700000000000L
+        for (i in 1..250) {
+            repo.persistEvent(createEvent(i.toLong(), observedAt = start + i), start + i)
+        }
+        repo.persistEvent(
+            createEvent(999, eventId = "demo-1", observedAt = start + 999)
+                .copy(senderId = "DEMO-STATION", sourcePackage = "com.bank.demo"),
+            start + 999
+        )
+        repo.persistEvent(createEvent(1000, eventId = "old-1", observedAt = start - 1), start)
+        assertEquals(250, repo.countForwardedSince(start))
+    }
+
+    @Test
+    fun `inbox prune policy keeps 30 days and runs at most daily`() {
+        val now = 1700000000000L
+        assertEquals(now - 30L * 24 * 60 * 60 * 1000, InboxPrunePolicy.cutoffMs(now))
+        assertTrue(InboxPrunePolicy.isDue(0L, now))
+        assertFalse(InboxPrunePolicy.isDue(now, now + 60_000L))
+        assertTrue(InboxPrunePolicy.isDue(now, now + InboxPrunePolicy.INTERVAL_MS))
+    }
 }

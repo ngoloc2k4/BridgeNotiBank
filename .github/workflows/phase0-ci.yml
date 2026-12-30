@@ -59,12 +59,12 @@ jobs:
             STORE_PATH="$RUNNER_TEMP/bridgenotibank-release.jks"
             STORE_PASS="$KEYSTORE_PASSWORD"
             ALIAS_NAME="$KEY_ALIAS"
-            KEY_PASS="$KEY_PASSWORD"
+            KEY_PASS="$STORE_PASS"
           else
             STORE_PATH="$RUNNER_TEMP/bridgenotibank-dev.jks"
-            STORE_PASS="bridgenotibank_dev_123"
+            STORE_PASS="$(openssl rand -hex 16)"
             ALIAS_NAME="bridgenotibank_key"
-            KEY_PASS="bridgenotibank_dev_123"
+            KEY_PASS="$STORE_PASS"
             keytool -genkeypair -v -keystore "$STORE_PATH" \
               -alias "$ALIAS_NAME" \
               -keyalg RSA -keysize 2048 -validity 10000 \

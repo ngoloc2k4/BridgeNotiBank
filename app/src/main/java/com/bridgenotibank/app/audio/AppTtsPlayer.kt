@@ -26,6 +26,8 @@ class AppTtsPlayer(
     private val utteranceCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private var speechRate = 1.0f
     private var statusDescription = "Đang khởi tạo TTS..."
+    private val audioFocus = AudioFocusController(appContext)
+    private val activeUtterances = java.util.concurrent.atomic.AtomicInteger(0)
 
     init {
         initEngine()
@@ -83,10 +85,15 @@ class AppTtsPlayer(
             tts?.setPitch(1.0f)
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) = onUtteranceFinished()
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
                     Log.w(TAG, "TTS utterance error: $utteranceId")
+                    onUtteranceFinished()
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    Log.w(TAG, "TTS utterance error: $utteranceId code=$errorCode")
+                    onUtteranceFinished()
                 }
             })
             isReady.set(true)
@@ -152,6 +159,8 @@ class AppTtsPlayer(
                 .build()
         )
 
+        audioFocus.request(useAlarmStream)
+        activeUtterances.incrementAndGet()
         val utteranceId = "tts-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
@@ -165,6 +174,7 @@ class AppTtsPlayer(
             utteranceId
         )
         if (code != TextToSpeech.SUCCESS) {
+            onUtteranceFinished()
             Log.w(TAG, "TTS speak failed with code=$code, re-initializing engine")
             synchronized(pendingQueue) {
                 pendingQueue.addLast(text to useAlarmStream)
@@ -177,11 +187,21 @@ class AppTtsPlayer(
         return true
     }
 
+    private fun onUtteranceFinished() {
+        if (activeUtterances.decrementAndGet() <= 0) {
+            activeUtterances.set(0)
+            audioFocus.abandon()
+        }
+    }
+
     fun stop() {
         runCatching { tts?.stop() }
+        activeUtterances.set(0)
+        audioFocus.abandon()
     }
 
     fun shutdown() {
+        audioFocus.abandon()
         isReady.set(false)
         runCatching {
             tts?.stop()

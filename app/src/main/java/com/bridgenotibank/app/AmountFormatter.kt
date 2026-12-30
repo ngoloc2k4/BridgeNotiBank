@@ -1,6 +1,6 @@
 package com.bridgenotibank.app
 
-object Phase0AmountFormatter {
+object AmountFormatter {
     fun formatCredit(amountMinor: String, currency: String, scale: Int): String {
         val digits = amountMinor.trim()
         if (!digits.all { it.isDigit() } || digits.isEmpty()) {

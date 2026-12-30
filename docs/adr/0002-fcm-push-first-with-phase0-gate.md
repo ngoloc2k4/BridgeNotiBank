@@ -1,6 +1,6 @@
 # 0002 — Chọn FCM làm Transport Push ưu tiên có cổng kiểm chứng Phase 0
 
-- **Status**: proposed (requires Phase 0 Go/No-Go on Android 7 POS)
+- **Status**: superseded (30/12/2026, kiến trúc ntfy + Telegram, không Firebase/Worker) — formerly proposed (requires Phase 0 Go/No-Go on Android 7 POS)
 
 BridgeNotiBank chọn **Firebase Cloud Messaging (FCM)** làm tín hiệu đẩy ưu tiên (Wake-up / Minimal Payload) từ Cloudflare Worker xuống Receiver/POS, kết hợp cơ chế **Cursor / Replay** qua HTTPS trên database bền vững để bù đắp trường hợp push mất hoặc đảo thứ tự.
 

@@ -1,6 +1,6 @@
 # 0003 — Cloudflare D1, Single-Owner Bootstrap và Dọn Archive sau 24 giờ
 
-- **Status**: proposed (DB benchmark scheduled in Phase 3)
+- **Status**: superseded (30/12/2026, kiến trúc ntfy + Telegram, không Firebase/Worker) — formerly proposed (DB benchmark scheduled in Phase 3)
 
 Backend dùng mô hình **Single-owner tự host** trên một Cloudflare Worker + **Cloudflare D1** (ứng viên số 1 cho cả dữ liệu vận hành và metadata Archive), khởi tạo chủ sở hữu bằng `OWNER_ADMIN_SECRET` một lần (không dùng Trust-On-First-Use), và xóa dữ liệu tháng trên Cloud DB sau khi Archive đạt `VERIFIED` cộng **Grace Period 24 giờ**.
 

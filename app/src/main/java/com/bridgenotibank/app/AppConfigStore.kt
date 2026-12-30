@@ -9,7 +9,7 @@ import com.bridgenotibank.app.mode.AppMode
 import java.util.UUID
 
 /**
- * Unified SharedPreferences store for Worker, Telegram, Audio & App Configuration.
+ * Unified SharedPreferences store for ntfy, Telegram, Audio & App Configuration.
  */
 /**
  * Seam mã hóa secret để test fail-closed không cần AndroidKeyStore thật.
@@ -48,14 +48,6 @@ class AppConfigStore(
     var activeMode: AppMode
         get() = AppMode.fromString(prefs.getString(KEY_ACTIVE_MODE, AppMode.POS.name))
         set(value) = prefs.edit().putString(KEY_ACTIVE_MODE, value.name).apply()
-
-    var workerUrl: String
-        get() = prefs.getString(KEY_WORKER_URL, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_WORKER_URL, value.trim().trimEnd('/')).apply()
-
-    var workerToken: String
-        get() = getSecret(KEY_WORKER_TOKEN)
-        set(value) { putSecret(KEY_WORKER_TOKEN, value.trim()) }
 
     var deviceId: String
         get() {
@@ -114,18 +106,6 @@ class AppConfigStore(
         get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
 
-    var webhookUrl: String
-        get() = prefs.getString(KEY_WEBHOOK_URL, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_WEBHOOK_URL, value.trim()).apply()
-
-    var webhookSecret: String
-        get() = getSecret(KEY_WEBHOOK_SECRET)
-        set(value) { putSecret(KEY_WEBHOOK_SECRET, value.trim()) }
-
-    var webhookEnabled: Boolean
-        get() = prefs.getBoolean(KEY_WEBHOOK_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_WEBHOOK_ENABLED, value).apply()
-
     var ntfyServerUrl: String
         get() = prefs.getString(KEY_NTFY_SERVER_URL, "https://ntfy.sh") ?: "https://ntfy.sh"
         set(value) = prefs.edit().putString(KEY_NTFY_SERVER_URL, value.trim().trimEnd('/')).apply()
@@ -145,6 +125,10 @@ class AppConfigStore(
     var ntfyLastSyncId: String
         get() = prefs.getString(KEY_NTFY_LAST_SYNC_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim()).apply()
+
+    var lastInboxPruneMs: Long
+        get() = prefs.getLong(KEY_LAST_INBOX_PRUNE_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_INBOX_PRUNE_MS, value).apply()
 
     fun syncRuntimeConfigToDb(dbHelper: com.bridgenotibank.app.storage.BridgeDatabaseHelper) {
         dbHelper.saveMode(activeMode)
@@ -178,8 +162,6 @@ class AppConfigStore(
     /** Lưu secret, trả false nếu Keystore lỗi và không ghi gì cả. */
     fun saveTelegramBotToken(value: String): Boolean = putSecret(KEY_TELEGRAM_BOT_TOKEN, value.trim())
     fun saveNtfyAesKey(value: String): Boolean = putSecret(KEY_NTFY_AES_KEY, value.trim())
-    fun saveWorkerToken(value: String): Boolean = putSecret(KEY_WORKER_TOKEN, value.trim())
-    fun saveWebhookSecret(value: String): Boolean = putSecret(KEY_WEBHOOK_SECRET, value.trim())
 
     fun formatTelegramMessage(
         amount: String,
@@ -258,15 +240,13 @@ class AppConfigStore(
         private const val KEY_SECRET_ERROR = "secret_error"
         const val DEFAULT_TELEGRAM_TEMPLATE = """🔔 <b>BIẾN ĐỘNG SỐ DƯ (+{amount})</b>
 🏦 <b>Ngân hàng:</b> {bank}
-💰 <b>Số tiền:</b> +{amount}
+<b>Số tiền:</b> +{amount}
 📝 <b>Nội dung:</b> {content}
 🔖 <b>Mã GD:</b> {txId}
 ⏰ <b>Thời gian:</b> {time}"""
 
         private const val KEY_HAS_SELECTED_MODE = "has_selected_mode"
         private const val KEY_ACTIVE_MODE = "active_mode"
-        private const val KEY_WORKER_URL = "worker_url"
-        private const val KEY_WORKER_TOKEN = "worker_token"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_TELEGRAM_BOT_TOKEN = "telegram_bot_token"
         private const val KEY_TELEGRAM_TARGET_USER_ID = "telegram_target_user_id"
@@ -282,14 +262,12 @@ class AppConfigStore(
 
         @Volatile
         var isAppInForeground: Boolean = false
-        private const val KEY_WEBHOOK_URL = "webhook_url"
-        private const val KEY_WEBHOOK_SECRET = "webhook_secret"
-        private const val KEY_WEBHOOK_ENABLED = "webhook_enabled"
         private const val KEY_NTFY_SERVER_URL = "ntfy_server_url"
         private const val KEY_NTFY_CHANNEL_TOPIC = "ntfy_channel_topic"
         private const val KEY_NTFY_AES_KEY = "ntfy_aes_key"
         private const val KEY_NTFY_ENABLED = "ntfy_enabled"
         private const val KEY_NTFY_LAST_SYNC_ID = "ntfy_last_sync_id"
+        private const val KEY_LAST_INBOX_PRUNE_MS = "last_inbox_prune_ms"
     }
 }
 

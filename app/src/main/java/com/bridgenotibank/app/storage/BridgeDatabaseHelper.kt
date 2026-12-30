@@ -36,6 +36,48 @@ class BridgeDatabaseHelper(context: Context) :
         for (sql in BridgeSchemaMigrations.V1_STATEMENTS) {
             runCatching { db.execSQL(sql) }
         }
+        migrateQuietHoursAllowSender(db)
+    }
+
+    /**
+     * Đợt 4: bản đã cài có CHECK chỉ RECEIVER/POS nên không lưu được lịch
+     * im lặng SENDER. Dựng lại bảng giữ nguyên dòng cũ, một lần duy nhất
+     * (kiểm tra sql trong sqlite_master).
+     */
+    private fun migrateQuietHoursAllowSender(db: SQLiteDatabase) {
+        runCatching {
+            val sql = db.rawQuery(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='quiet_hours_schedule'",
+                null
+            ).use { c -> if (c.moveToFirst()) c.getString(0) ?: "" else "" }
+            if (sql.isEmpty() || sql.contains("'SENDER'")) return
+            db.beginTransaction()
+            try {
+                db.execSQL(
+                    """
+                    CREATE TABLE quiet_hours_schedule_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        mode TEXT NOT NULL CHECK (mode IN ('SENDER', 'RECEIVER', 'POS')),
+                        day_of_week INTEGER NOT NULL CHECK (day_of_week BETWEEN 1 AND 7),
+                        start_minute INTEGER NOT NULL CHECK (start_minute BETWEEN 0 AND 1439),
+                        end_minute INTEGER NOT NULL CHECK (end_minute BETWEEN 1 AND 1440),
+                        enabled INTEGER NOT NULL DEFAULT 1
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "INSERT INTO quiet_hours_schedule_new (id, mode, day_of_week, start_minute, end_minute, enabled) " +
+                        "SELECT id, mode, day_of_week, start_minute, end_minute, enabled FROM quiet_hours_schedule"
+                )
+                db.execSQL("DROP TABLE quiet_hours_schedule")
+                db.execSQL("ALTER TABLE quiet_hours_schedule_new RENAME TO quiet_hours_schedule")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }.onFailure {
+            android.util.Log.w("BridgeDatabaseHelper", "Quiet hours migration failed: ${it.message}")
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit

@@ -22,7 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
-import com.bridgenotibank.app.Phase0AmountFormatter
+import com.bridgenotibank.app.AmountFormatter
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import java.text.SimpleDateFormat
@@ -43,6 +43,10 @@ class PosOverlayController(
     companion object {
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
         const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
+
+        /** notifId ổn định theo eventId: cùng giao dịch không nhân bản thông báo. */
+        fun notificationIdForEvent(eventId: String): Int =
+            10_000 + (eventId.hashCode() and 0x3FFFFFFF)
         private const val CHANNEL_ID = "pos_transaction_alerts_v3"
         private const val SILENT_CHANNEL_ID = "pos_transaction_alerts_silent"
 
@@ -126,7 +130,7 @@ class PosOverlayController(
                 return@post
             }
             activeEvent = event
-            val formatted = Phase0AmountFormatter.formatCredit(
+            val formatted = AmountFormatter.formatCredit(
                 event.amountMinor.toString(),
                 event.currency,
                 event.scale
@@ -218,7 +222,9 @@ class PosOverlayController(
         }
 
         mainHandler.post {
-            removeTier2DetailCard()
+            // Gỡ đồng bộ ngay trong runnable này: removeTier2DetailCard() post
+            // thêm runnable sẽ chạy SAU khi card mới được add và tự đóng nó.
+            removeTier2DetailCardInternal()
 
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -228,7 +234,7 @@ class PosOverlayController(
                 elevation = dp(12).toFloat()
             }
 
-            val formatted = Phase0AmountFormatter.formatCredit(
+            val formatted = AmountFormatter.formatCredit(
                 event.amountMinor.toString(),
                 event.currency,
                 event.scale
@@ -326,12 +332,15 @@ class PosOverlayController(
     }
 
     fun removeTier2DetailCard() {
-        mainHandler.post {
-            tier2View?.let { view ->
-                runCatching { windowManager.removeView(view) }
-            }
-            tier2View = null
+        mainHandler.post { removeTier2DetailCardInternal() }
+    }
+
+    /** Chỉ gọi trên main thread. */
+    private fun removeTier2DetailCardInternal() {
+        tier2View?.let { view ->
+            runCatching { windowManager.removeView(view) }
         }
+        tier2View = null
     }
 
     /**
@@ -722,7 +731,7 @@ class PosOverlayController(
     private fun showHistoryList(recipientId: String) {
         if (inboxRepo == null) return
         mainHandler.post {
-            removeTier2DetailCard()
+            removeTier2DetailCardInternal()
 
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -765,7 +774,7 @@ class PosOverlayController(
                         setPadding(0, dp(4), 0, dp(4))
                     }
                     val tvLeft = TextView(context).apply {
-                        val amount = Phase0AmountFormatter.formatCredit(
+                        val amount = AmountFormatter.formatCredit(
                             ev.amountMinor.toString(),
                             ev.currency,
                             ev.scale
@@ -818,14 +827,14 @@ class PosOverlayController(
     }
 
     fun postFallbackNotification(event: InboxEvent, silent: Boolean = false) {
-        val formatted = Phase0AmountFormatter.formatCredit(
+        val formatted = AmountFormatter.formatCredit(
             event.amountMinor.toString(),
             event.currency,
             event.scale
         )
-        val title = "💰 ${event.bankLabel}: $formatted"
+        val title = "${event.bankLabel}: $formatted"
         val body = event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
-        val notifId = (System.currentTimeMillis() and 0x7FFFFFFFL).toInt().coerceAtLeast(10_000)
+        val notifId = notificationIdForEvent(event.eventId)
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

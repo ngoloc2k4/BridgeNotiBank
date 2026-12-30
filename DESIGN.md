@@ -57,7 +57,7 @@ Thay vì dùng tông màu neon "cyberpunk AI" (slate/emerald/indigo), ứng dụ
 
 | # | Heuristic | Vấn đề trong bản cũ | Giải pháp thiết kế mới |
 |---|---|---|---|
-| 1 | **Visibility of status** | Không thấy rõ trạng thái chạy ngầm, pin, và kết nối Cloudflare | Thêm thanh giám sát hệ thống thời gian thực (Trạng thái dịch vụ, Ping worker ms, Pin & sạc, Mạng Wi-Fi) |
+| 1 | **Visibility of status** | Không thấy rõ trạng thái chạy ngầm, pin, và kết nối ntfy | Thêm thanh giám sát hệ thống thời gian thực (Trạng thái dịch vụ, trạng thái stream ntfy, Pin & sạc, Mạng Wi-Fi) |
 | 2 | **Match real world** | Dùng thuật ngữ máy móc (Outbox, SQLite buffer, Sequence) | Sử dụng ngôn ngữ bán hàng thực tế: "Biến động số dư", "Hôm nay nhận", "Khách vừa chuyển", "Nội dung CK" |
 | 3 | **User control & freedom** | Khó đóng modal, không thể nghe lại chuông nếu quán ồn | Thêm nút "🔊 Nghe lại chuông" tức thì tại màn hình POS; drawer chi tiết vuốt đóng nhẹ nhàng |
 | 4 | **Consistency & standards** | Dính 24 lỗi cơ học (thẻ lồng thẻ, quầng sáng tối, tương phản yếu, chữ 11px) | Làm phẳng toàn bộ bố cục, tăng cỡ chữ tối thiểu lên 13px, loại bỏ quầng sáng, 100% SVG icons |

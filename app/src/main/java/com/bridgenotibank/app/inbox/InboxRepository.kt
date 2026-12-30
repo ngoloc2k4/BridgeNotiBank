@@ -230,6 +230,20 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
         )
     }
 
+    /** Đếm giao dịch hôm nay bằng COUNT, không cap theo số dòng nạp lên UI. */
+    @Synchronized
+    fun countForwardedSince(startMs: Long): Int {
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT COUNT(*) FROM inbox
+            WHERE observed_at >= ?
+              AND sender_id != 'DEMO-STATION'
+              AND source_package != 'com.bank.demo'
+            """.trimIndent(),
+            arrayOf(startMs.toString())
+        ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
     @Synchronized
     fun pruneOlderThan(cutoffMs: Long): Int {
         return dbHelper.writableDatabase.delete(
