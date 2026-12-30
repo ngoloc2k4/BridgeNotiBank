@@ -119,11 +119,12 @@ object BankNotificationParser {
      * Số tiền credit ghi rõ dấu +; số điện thoại +84... không tính là credit
      * nên không vô hiệu được debit guard.
      */
-    private fun explicitCreditAmount(fullContent: String, lowerContent: String): Long? {
+    private fun explicitCreditAmount(fullContent: String): Long? {
         for (match in EXPLICIT_PLUS_REGEX.findAll(fullContent)) {
             val digits = match.value.filter { it.isDigit() }
             if (digits.startsWith("84") && digits.length >= 11) continue
-            if (isBalanceLabelled(lowerContent, match.range.first)) continue
+            // Không loại theo nhãn số dư: "Bien dong so du: +500,000 VND" là
+            // tiền vào ghi rõ dấu +, nhãn số dư chỉ áp dụng cho fallback.
             amountFromMatch(match)?.let { return it }
         }
         return null
@@ -182,7 +183,7 @@ object BankNotificationParser {
         val lowerContent = fullContent.lowercase()
         val signalContent = stripFalseCreditPhrases(lowerContent)
 
-        val explicitAmount = explicitCreditAmount(fullContent, lowerContent)
+        val explicitAmount = explicitCreditAmount(fullContent)
         val verbAmount = CREDIT_VERB_AMOUNT_REGEX.findAll(fullContent)
             .firstNotNullOfOrNull { match ->
                 if (isBalanceLabelled(lowerContent, match.range.first)) null
