@@ -1,6 +1,6 @@
 package com.bridgenotibank.app.receiver
 
-import com.bridgenotibank.app.Phase0AmountFormatter
+import com.bridgenotibank.app.AmountFormatter
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
@@ -91,7 +91,7 @@ class ReceiverCoordinator(
                 val spokenOrFormatted = if (event.currency.equals("VND", ignoreCase = true) && event.scale == 0) {
                     com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(event.amountMinor)
                 } else {
-                    Phase0AmountFormatter.formatCredit(
+                    AmountFormatter.formatCredit(
                         event.amountMinor.toString(),
                         event.currency,
                         event.scale

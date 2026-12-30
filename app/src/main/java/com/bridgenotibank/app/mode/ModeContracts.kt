@@ -12,24 +12,6 @@ enum class AppMode {
     }
 }
 
-enum class ManagedComponent {
-    SENDER_NOTIFICATION_LISTENER,
-    BOOT_RECOVERY_RECEIVER
-}
-
-interface ModeComponentManager {
-    fun setEnabled(component: ManagedComponent, enabled: Boolean)
-}
-
-interface ModeSession {
-    fun start(generation: Long)
-    fun stop()
-}
-
-interface ModeRuntimeFactory {
-    fun createSession(mode: AppMode): ModeSession?
-}
-
 interface ModeStateStore {
     fun loadMode(): AppMode
     fun saveMode(mode: AppMode)

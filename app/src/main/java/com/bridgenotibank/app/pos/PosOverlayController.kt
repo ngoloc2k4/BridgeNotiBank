@@ -22,7 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
-import com.bridgenotibank.app.Phase0AmountFormatter
+import com.bridgenotibank.app.AmountFormatter
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import java.text.SimpleDateFormat
@@ -130,7 +130,7 @@ class PosOverlayController(
                 return@post
             }
             activeEvent = event
-            val formatted = Phase0AmountFormatter.formatCredit(
+            val formatted = AmountFormatter.formatCredit(
                 event.amountMinor.toString(),
                 event.currency,
                 event.scale
@@ -234,7 +234,7 @@ class PosOverlayController(
                 elevation = dp(12).toFloat()
             }
 
-            val formatted = Phase0AmountFormatter.formatCredit(
+            val formatted = AmountFormatter.formatCredit(
                 event.amountMinor.toString(),
                 event.currency,
                 event.scale
@@ -774,7 +774,7 @@ class PosOverlayController(
                         setPadding(0, dp(4), 0, dp(4))
                     }
                     val tvLeft = TextView(context).apply {
-                        val amount = Phase0AmountFormatter.formatCredit(
+                        val amount = AmountFormatter.formatCredit(
                             ev.amountMinor.toString(),
                             ev.currency,
                             ev.scale
@@ -827,7 +827,7 @@ class PosOverlayController(
     }
 
     fun postFallbackNotification(event: InboxEvent, silent: Boolean = false) {
-        val formatted = Phase0AmountFormatter.formatCredit(
+        val formatted = AmountFormatter.formatCredit(
             event.amountMinor.toString(),
             event.currency,
             event.scale

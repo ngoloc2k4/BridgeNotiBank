@@ -45,7 +45,6 @@ import com.bridgenotibank.app.audio.TingTingAudioPlayer
 import com.bridgenotibank.app.audio.VietnameseCurrencySpeller
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
-import com.bridgenotibank.app.mode.AndroidModeComponentManager
 import com.bridgenotibank.app.mode.AppMode
 import com.bridgenotibank.app.pos.PosOverlayController
 import com.bridgenotibank.app.sender.BankAppItem
@@ -103,7 +102,6 @@ class MainActivity : Activity() {
     private lateinit var audioPlayer: TingTingAudioPlayer
     private lateinit var ttsPlayer: AppTtsPlayer
     private lateinit var overlayController: PosOverlayController
-    private lateinit var modeComponentManager: AndroidModeComponentManager
 
     // Header & Navigation
     private lateinit var txtAppTitle: TextView
@@ -311,12 +309,6 @@ class MainActivity : Activity() {
     private lateinit var btnTtsRateFast: Button
     private lateinit var btnTestAudioAndTts: Button
 
-    // Worker Views
-    private lateinit var edtWorkerUrl: EditText
-    private lateinit var edtWorkerToken: EditText
-    private lateinit var edtDeviceId: EditText
-    private lateinit var btnSaveAndTestWorker: Button
-    private lateinit var txtWorkerResult: TextView
 
     // Telegram Views
     private lateinit var swTelegramEnabled: Switch
@@ -364,12 +356,6 @@ class MainActivity : Activity() {
     private lateinit var btnExportHistoryCsv: Button
     private lateinit var btnClearHistoryReceiver: Button
 
-    // Webhook Settings Views
-    private lateinit var swWebhookEnabled: Switch
-    private lateinit var edtWebhookUrl: EditText
-    private lateinit var edtWebhookSecret: EditText
-    private lateinit var btnSaveWebhook: Button
-    private lateinit var btnTestWebhook: Button
 
     // Keep-Alive / Battery Optimization Views
     private lateinit var txtBatteryOptimizationBadge: TextView
@@ -441,7 +427,6 @@ class MainActivity : Activity() {
         overlayController = PosOverlayController(applicationContext, inboxRepository)
         overlayEnabled = configStore.overlayEnabled
         setupDateFilterButtons()
-        modeComponentManager = AndroidModeComponentManager(applicationContext)
         quietHoursScheduler = QuietHoursScheduler(dbHelper)
 
         currentMode = configStore.activeMode
@@ -719,12 +704,6 @@ class MainActivity : Activity() {
         btnTtsRateFast = findViewById(R.id.btnTtsRateFast)
         btnTestAudioAndTts = findViewById(R.id.btnTestAudioAndTts)
 
-        // Worker
-        edtWorkerUrl = findViewById(R.id.edtWorkerUrl)
-        edtWorkerToken = findViewById(R.id.edtWorkerToken)
-        edtDeviceId = findViewById(R.id.edtDeviceId)
-        btnSaveAndTestWorker = findViewById(R.id.btnSaveAndTestWorker)
-        txtWorkerResult = findViewById(R.id.txtWorkerResult)
 
         // Telegram
         swTelegramEnabled = findViewById(R.id.swTelegramEnabled)
@@ -776,16 +755,6 @@ class MainActivity : Activity() {
         btnExportHistoryCsv = findViewById(R.id.btnExportHistoryCsv)
         btnClearHistoryReceiver = findViewById(R.id.btnClearHistoryReceiver)
 
-        // Webhook
-        swWebhookEnabled = findViewById(R.id.swWebhookEnabled)
-        edtWebhookUrl = findViewById(R.id.edtWebhookUrl)
-        edtWebhookSecret = findViewById(R.id.edtWebhookSecret)
-        btnSaveWebhook = findViewById(R.id.btnSaveWebhook)
-        btnTestWebhook = findViewById(R.id.btnTestWebhook)
-        // Đợt 2: Worker/webhook đã gỡ khỏi luồng chính, ẩn card cấu hình
-        // (config cũ trong prefs để dormant, không dùng nữa).
-        findViewById<View>(R.id.cardWorkerSettings)?.visibility = View.GONE
-        findViewById<View>(R.id.cardWebhook)?.visibility = View.GONE
 
         // Keep-Alive / Battery Optimization
         txtBatteryOptimizationBadge = findViewById(R.id.txtBatteryOptimizationBadge)
@@ -950,11 +919,6 @@ class MainActivity : Activity() {
             configStore.syncRuntimeConfigToDb(dbHelper)
             swTtsVoice.isChecked = configStore.ttsEnabled
             updateSoundButtonsState()
-        }
-
-        // Worker đã gỡ khỏi luồng chính (đợt 2): nút còn trong layout ẩn.
-        btnSaveAndTestWorker.setOnClickListener {
-            Toast.makeText(this, "Cloudflare Worker đã gỡ, app dùng ntfy + Telegram", Toast.LENGTH_SHORT).show()
         }
 
         // Sender Pairing Controls
@@ -1139,13 +1103,6 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Đã xóa sạch lịch sử giao dịch", Toast.LENGTH_SHORT).show()
         }
 
-        // Webhook đã gỡ khỏi luồng forward (đợt 2), card ẩn, config dormant.
-        btnSaveWebhook.setOnClickListener {
-            Toast.makeText(this, "Webhook đã gỡ, app dùng ntfy + Telegram", Toast.LENGTH_SHORT).show()
-        }
-        btnTestWebhook.setOnClickListener {
-            Toast.makeText(this, "Webhook đã gỡ, app dùng ntfy + Telegram", Toast.LENGTH_SHORT).show()
-        }
 
         // Battery Optimization & Keep-Alive
         btnIgnoreBatteryOptimization.setOnClickListener {
@@ -2677,9 +2634,6 @@ Yêu cầu:
         updateSoundButtonsState()
         updateTtsRateButtonsState()
 
-        edtWorkerUrl.setText(configStore.workerUrl)
-        edtWorkerToken.setText(configStore.workerToken)
-        edtDeviceId.setText(configStore.deviceId)
 
         swTelegramEnabled.isChecked = configStore.telegramEnabled
         edtTelegramBotToken.setText(configStore.telegramBotToken)
@@ -2687,9 +2641,6 @@ Yêu cầu:
         edtTelegramGroupId.setText(configStore.telegramGroupId)
         edtTelegramTopicId.setText(configStore.telegramTopicId)
 
-        swWebhookEnabled.isChecked = configStore.webhookEnabled
-        edtWebhookUrl.setText(configStore.webhookUrl)
-        edtWebhookSecret.setText(configStore.webhookSecret)
 
         checkBatteryOptimizationStatus()
     }
@@ -3271,8 +3222,6 @@ Yêu cầu:
             cardSettingsReceiverSection.visibility = View.GONE
             findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.VISIBLE
             findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.VISIBLE
-            findViewById<View>(R.id.cardWorkerSettings)?.visibility = View.VISIBLE
-            findViewById<View>(R.id.cardWebhook)?.visibility = View.VISIBLE
         } else {
             cardSettingsSenderSection.visibility = View.GONE
             cardSettingsReceiverSection.visibility = View.VISIBLE
@@ -3282,8 +3231,6 @@ Yêu cầu:
             findViewById<View>(R.id.containerCategoryBankApps)?.visibility = View.GONE
             findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.GONE
             findViewById<View>(R.id.containerCategoryTelegram)?.visibility = View.GONE
-            findViewById<View>(R.id.cardWorkerSettings)?.visibility = View.GONE
-            findViewById<View>(R.id.cardWebhook)?.visibility = View.GONE
         }
 
         // 2. Populate Sender Machine Information & Channel Status
