@@ -4405,31 +4405,31 @@ Yêu cầu:
         // Đợt 25: khôi phục lượt cài đã tải. Đã cài xong/file mất/
         // quá hạn/hỏng thì dọn trạng thái (+ file); còn dùng được
         // thì hiện nút Cài Bản Đã Tải, không tự cài.
-        val pending = configStore.pendingInstall
+        val pendingInstallState = configStore.pendingInstall
         val pendingDecision = PendingInstallPolicy.decide(
-            pending = pending,
+            pendingInstallState = pendingInstallState,
             installedVersionCode = BuildConfig.VERSION_CODE,
-            fileExists = pending?.let { java.io.File(it.apkPath).exists() } ?: false,
+            fileExists = pendingInstallState?.let { java.io.File(it.apkPath).exists() } ?: false,
             nowMs = System.currentTimeMillis()
         )
         val pendingBtn = findViewById<Button>(R.id.btnInstallPendingUpdate)
-        if (pending != null && pendingDecision == PendingInstallPolicy.Decision.RESTORE) {
+        if (pendingInstallState != null && pendingDecision == PendingInstallPolicy.Decision.RESTORE) {
             pendingBtn?.visibility = View.VISIBLE
             pendingBtn?.text =
-                "📦 Cài Bản Đã Tải ${pending.versionName} (Code ${pending.versionCode})"
+                "📦 Cài Bản Đã Tải ${pendingInstallState.versionName} (Code ${pendingInstallState.versionCode})"
             if (statusView != null && !configStore.isUpdateDownloadBusy) {
                 statusView.text =
-                    "📦 Đã tải sẵn ${pending.versionName} (Code ${pending.versionCode}) " +
+                    "📦 Đã tải sẵn ${pendingInstallState.versionName} (Code ${pendingInstallState.versionCode}) " +
                         "và kiểm SHA-256 xong. Bấm Cài Bản Đã Tải khi sẵn sàng — app không tự cài."
             }
         } else {
             pendingBtn?.visibility = View.GONE
-            if (pending != null &&
+            if (pendingInstallState != null &&
                 pendingDecision != PendingInstallPolicy.Decision.NONE
             ) {
                 configStore.clearPendingInstall()
                 if (pendingDecision != PendingInstallPolicy.Decision.CLEAR_FILE_MISSING) {
-                    runCatching { java.io.File(pending.apkPath).delete() }
+                    runCatching { java.io.File(pendingInstallState.apkPath).delete() }
                 }
             }
         }
