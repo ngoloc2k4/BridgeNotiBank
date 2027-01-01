@@ -1095,6 +1095,11 @@ class MainActivity : Activity() {
             }
             configStore.ntfyServerUrl = serverUrl
             val displayUrl = if (serverUrl.isBlank()) NtfyClient.DEFAULT_SERVER_URL else serverUrl
+            // Đợt 14: áp dụng ngay — service so activeServerUrl và tự
+            // restart stream sang server mới, không chờ mở lại app.
+            if (configStore.activeMode == AppMode.RECEIVER || configStore.activeMode == AppMode.POS) {
+                NtfyReceiverService.startService(this)
+            }
             updateNtfyStatusUi()
             Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
         }
@@ -1512,7 +1517,8 @@ class MainActivity : Activity() {
 
         btnSelectEndTime.setOnClickListener {
             val sched = perDayQuietSchedules[currentQuietEditingDay] ?: return@setOnClickListener
-            val h = sched.endMinute / 60
+            // Đợt 14: end 1440 (00:00 hết ngày) mở picker ở 00:00.
+            val h = (sched.endMinute % 1440) / 60
             val m = sched.endMinute % 60
             TimePickerDialog(this, { _, hourOfDay, minute ->
                 sched.endMinute = hourOfDay * 60 + minute
@@ -1529,7 +1535,7 @@ class MainActivity : Activity() {
             }
             updateQuietHoursActiveDayUI()
             updateQuietHoursSummaryText()
-            Toast.makeText(this, "Đã sao chép khung giờ (${String.format(Locale.getDefault(), "%02d:%02d - %02d:%02d", currentSched.startMinute / 60, currentSched.startMinute % 60, currentSched.endMinute / 60, currentSched.endMinute % 60)}) cho tất cả các ngày!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã sao chép khung giờ (${formatQuietMinute(currentSched.startMinute)} - ${formatQuietMinute(currentSched.endMinute)}) cho tất cả các ngày!", Toast.LENGTH_SHORT).show()
         }
 
         btnSaveQuietHours.setOnClickListener {
@@ -1545,22 +1551,27 @@ class MainActivity : Activity() {
         txtSelectedDayTitle.text = "🗓️ Cấu Hình ${sched.dayName} (${sched.dayShort})"
         swSelectedDayEnabled.isChecked = sched.enabled
 
-        val startH = sched.startMinute / 60
-        val startM = sched.startMinute % 60
-        val endH = sched.endMinute / 60
-        val endM = sched.endMinute % 60
+        btnSelectStartTime.text = "🕒 Bắt đầu: ${formatQuietMinute(sched.startMinute)}"
 
-        btnSelectStartTime.text = String.format(Locale.getDefault(), "🕒 Bắt đầu: %02d:%02d", startH, startM)
-
-        val isOvernight = sched.startMinute > sched.endMinute
+        // Đợt 14: end 00:00/1440 là hết ngày, không phải qua đêm; start ==
+        // end là khung rỗng (coi như tắt) — nói rõ trên giao diện.
+        val normalizedEnd = com.bridgenotibank.app.receiver.QuietHoursRules
+            .normalizeEndMinute(sched.endMinute)
+        val isOvernight = sched.startMinute > normalizedEnd
+        val isEmptyWindow = sched.startMinute == normalizedEnd
         if (isOvernight) {
             val nextDay = getNextDayName(sched.dayOfWeek)
-            btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d (hôm sau)", endH, endM)
+            btnSelectEndTime.text = "🕒 Kết thúc: ${formatQuietMinute(sched.endMinute)} (hôm sau)"
             txtOvernightBadge.visibility = View.VISIBLE
-            txtOvernightBadge.text = String.format(Locale.getDefault(), "🌙 Kéo dài qua đêm: từ %02d:%02d đến %02d:%02d hôm sau (%s)", startH, startM, endH, endM, nextDay)
+            txtOvernightBadge.text = "🌙 Kéo dài qua đêm: từ ${formatQuietMinute(sched.startMinute)} đến ${formatQuietMinute(sched.endMinute)} hôm sau ($nextDay)"
         } else {
-            btnSelectEndTime.text = String.format(Locale.getDefault(), "🕒 Kết thúc: %02d:%02d", endH, endM)
-            txtOvernightBadge.visibility = View.GONE
+            btnSelectEndTime.text = "🕒 Kết thúc: ${formatQuietMinute(sched.endMinute)}"
+            if (isEmptyWindow) {
+                txtOvernightBadge.visibility = View.VISIBLE
+                txtOvernightBadge.text = "⚪ Bắt đầu = kết thúc: khung này coi như tắt (không im lặng). Muốn im lặng cả ngày đặt 00:00 → 00:00."
+            } else {
+                txtOvernightBadge.visibility = View.GONE
+            }
         }
 
         val daysMap = listOf(
@@ -1607,9 +1618,10 @@ class MainActivity : Activity() {
 
         for (day in orderedDays) {
             val s = perDayQuietSchedules[day] ?: continue
-            val startStr = String.format(Locale.getDefault(), "%02d:%02d", s.startMinute / 60, s.startMinute % 60)
-            val endStr = String.format(Locale.getDefault(), "%02d:%02d", s.endMinute / 60, s.endMinute % 60)
-            val isOvernight = s.startMinute > s.endMinute
+            val startStr = formatQuietMinute(s.startMinute)
+            val endStr = formatQuietMinute(s.endMinute)
+            val isOvernight = s.startMinute > com.bridgenotibank.app.receiver.QuietHoursRules
+                .normalizeEndMinute(s.endMinute)
             val nextDaySuffix = if (isOvernight) " (hôm sau)" else ""
             val statusIcon = if (s.enabled) "🟢" else "⚪ (Tắt)"
             sb.append("• ${s.dayShort}: $startStr ➔ $endStr$nextDaySuffix $statusIcon\n")
@@ -1647,28 +1659,36 @@ class MainActivity : Activity() {
         updateQuietHoursSummaryText()
     }
 
+    /** Hiển thị phút trong ngày; 1440 (hết ngày) hiện 00:00 như time picker. */
+    private fun formatQuietMinute(minute: Int): String {
+        val normalized = minute % 1440
+        return String.format(Locale.getDefault(), "%02d:%02d", normalized / 60, normalized % 60)
+    }
+
     private fun saveQuietHoursToDb() {
         val masterEnabled = swQuietHoursSetting.isChecked
         // Đợt 4: SENDER cũng có lịch im lặng (chỉ tắt chuông/TTS tại máy).
+        // Đợt 14: lưu nguyên tử cả 3 mode — validate/chuẩn hóa (end 00:00
+        // -> 1440) trước, một transaction; lỗi thì lịch cũ giữ nguyên,
+        // không còn xóa lịch rồi crash/ghi dở dang.
         val targetModes = listOf(AppMode.SENDER, AppMode.POS, AppMode.RECEIVER)
-        var saveFailed = false
-        for (mode in targetModes) {
-            quietHoursScheduler.clearSchedule(mode)
-        }
-
-        for ((_, sched) in perDayQuietSchedules) {
-            val dayEnabled = masterEnabled && sched.enabled
-            for (mode in targetModes) {
-                val rowId = quietHoursScheduler.addInterval(
-                    QuietHoursInterval(
-                        mode = mode,
-                        dayOfWeek = sched.dayOfWeek,
-                        startMinute = sched.startMinute,
-                        endMinute = sched.endMinute,
-                        enabled = dayEnabled
-                    )
+        val schedules = targetModes.associateWith { mode ->
+            perDayQuietSchedules.values.map { sched ->
+                QuietHoursInterval(
+                    mode = mode,
+                    dayOfWeek = sched.dayOfWeek,
+                    startMinute = sched.startMinute,
+                    endMinute = sched.endMinute,
+                    enabled = masterEnabled && sched.enabled
                 )
-                if (rowId < 0) saveFailed = true
+            }
+        }
+        val saveFailed = !quietHoursScheduler.replaceSchedules(schedules)
+        if (!saveFailed) {
+            // Đồng bộ trạng thái UI với giá trị đã chuẩn hóa trong DB.
+            for ((_, sched) in perDayQuietSchedules) {
+                sched.endMinute = com.bridgenotibank.app.receiver.QuietHoursRules
+                    .normalizeEndMinute(sched.endMinute)
             }
         }
         updateQuietHoursActiveDayUI()

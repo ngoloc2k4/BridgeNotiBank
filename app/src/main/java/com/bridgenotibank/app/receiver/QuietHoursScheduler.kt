@@ -15,18 +15,54 @@ class QuietHoursScheduler(private val dbHelper: BridgeDatabaseHelper) {
 
     @Synchronized
     fun addInterval(interval: QuietHoursInterval): Long {
-        require(interval.dayOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) { "Invalid dayOfWeek: ${interval.dayOfWeek}" }
-        require(interval.startMinute in 0..1439) { "Invalid startMinute: ${interval.startMinute}" }
-        require(interval.endMinute in 1..1440) { "Invalid endMinute: ${interval.endMinute}" }
+        // Đợt 14: end 00:00 (0) chuẩn hóa thành 1440, không crash nữa.
+        val normalized = QuietHoursRules.normalized(interval)
+        return dbHelper.writableDatabase.insert(
+            "quiet_hours_schedule", null, contentValues(normalized)
+        )
+    }
 
-        val values = ContentValues().apply {
+    private fun contentValues(interval: QuietHoursInterval): ContentValues =
+        ContentValues().apply {
             put("mode", interval.mode.name)
             put("day_of_week", interval.dayOfWeek)
             put("start_minute", interval.startMinute)
             put("end_minute", interval.endMinute)
             put("enabled", if (interval.enabled) 1 else 0)
         }
-        return dbHelper.writableDatabase.insert("quiet_hours_schedule", null, values)
+
+    /**
+     * Đợt 14: thay toàn bộ lịch của các mode trong [schedules] nguyên tử.
+     * Validate + chuẩn hóa TẤT CẢ trước khi chạm DB, rồi xóa/ghi trong một
+     * transaction: một interval hỏng không còn để lại lịch dở dang (trước
+     * đây clearSchedule chạy trước, addInterval ném lỗi giữa chừng là mất
+     * lịch cũ mà lịch mới ghi dở). Trả false nếu validate/ghi thất bại,
+     * lịch cũ giữ nguyên.
+     */
+    @Synchronized
+    fun replaceSchedules(schedules: Map<AppMode, List<QuietHoursInterval>>): Boolean {
+        val normalized = try {
+            schedules.mapValues { (_, intervals) -> intervals.map { QuietHoursRules.normalized(it) } }
+        } catch (e: IllegalArgumentException) {
+            return false
+        }
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            for ((mode, intervals) in normalized) {
+                db.delete("quiet_hours_schedule", "mode = ?", arrayOf(mode.name))
+                for (interval in intervals) {
+                    val rowId = db.insert("quiet_hours_schedule", null, contentValues(interval))
+                    if (rowId < 0) return false
+                }
+            }
+            db.setTransactionSuccessful()
+            return true
+        } catch (e: Exception) {
+            return false
+        } finally {
+            db.endTransaction()
+        }
     }
 
     @Synchronized
@@ -114,6 +150,10 @@ class QuietHoursScheduler(private val dbHelper: BridgeDatabaseHelper) {
         }
 
         for (iv in intervals) {
+            // Đợt 14: start == end là khung rỗng (coi như tắt), không im
+            // lặng cả ngày. 00:00 -> 00:00 đã chuẩn hóa end=1440 nên vẫn
+            // phủ trọn ngày như người dùng chủ ý đặt.
+            if (QuietHoursRules.isEmptyWindow(iv.startMinute, iv.endMinute)) continue
             if (iv.dayOfWeek == today) {
                 if (iv.startMinute < iv.endMinute) {
                     // Standard same-day window (e.g. 13:00 to 14:00)
@@ -144,7 +184,8 @@ class QuietHoursScheduler(private val dbHelper: BridgeDatabaseHelper) {
             mode = AppMode.fromString(c.getString(1)),
             dayOfWeek = c.getInt(2),
             startMinute = c.getInt(3),
-            endMinute = c.getInt(4),
+            // Dòng cũ lỡ lưu end=0 thì đọc lên thành hết ngày (1440).
+            endMinute = QuietHoursRules.normalizeEndMinute(c.getInt(4)),
             enabled = c.getInt(5) == 1
         )
     }

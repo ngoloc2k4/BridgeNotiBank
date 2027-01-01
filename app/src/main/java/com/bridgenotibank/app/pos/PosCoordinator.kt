@@ -48,12 +48,15 @@ class PosCoordinator(
             return PosEventResult.Duplicate(event.eventId)
         }
 
-        // 2. Strict 50-event bounded history pruning
-        inboxRepo.pruneToHistoryLimit(event.recipientId, HISTORY_LIMIT)
+        // 2. Strict 50-event bounded history pruning (đợt 14: lỗi bước phụ
+        // sau persist không ném ra ngoài, tránh replay Duplicate mất chuông)
+        runCatching { inboxRepo.pruneToHistoryLimit(event.recipientId, HISTORY_LIMIT) }
 
         // 3. Advance sequence cursor
-        if (event.serverSequence > inboxRepo.getCursor(event.recipientId)) {
-            inboxRepo.advanceCursor(event.recipientId, event.serverSequence, nowMs)
+        runCatching {
+            if (event.serverSequence > inboxRepo.getCursor(event.recipientId)) {
+                inboxRepo.advanceCursor(event.recipientId, event.serverSequence, nowMs)
+            }
         }
 
         // 4. Check 5-minute late-event cutoff
@@ -63,8 +66,8 @@ class PosCoordinator(
             return PosEventResult.Silenced(event.eventId, PosSilenceReason.LATE_EVENT)
         }
 
-        // 5. Check Quiet Hours
-        if (quietHoursScheduler.isQuietNow(AppMode.POS, nowMs)) {
+        // 5. Check Quiet Hours (đợt 14: fail-open — lỗi đọc lịch thì vẫn chuông)
+        if (runCatching { quietHoursScheduler.isQuietNow(AppMode.POS, nowMs) }.getOrDefault(false)) {
             runCatching { silentNotificationFallback?.invoke(event) }
             return PosEventResult.Silenced(event.eventId, PosSilenceReason.QUIET_HOURS)
         }
@@ -73,12 +76,12 @@ class PosCoordinator(
         runCatching { notificationFallback?.invoke(event) }
 
         var audioPlayed = false
-        if (dbHelper.isTingTingEnabled(AppMode.POS)) {
+        if (runCatching { dbHelper.isTingTingEnabled(AppMode.POS) }.getOrDefault(true)) {
             audioPlayed = runCatching {
                 audioPlayer.playForMode(
                     mode = AppMode.POS,
                     enabledForMode = true,
-                    useAlarmStream = dbHelper.isUseAlarmAudio()
+                    useAlarmStream = runCatching { dbHelper.isUseAlarmAudio() }.getOrDefault(false)
                 )
             }.getOrDefault(false)
         }
