@@ -21,8 +21,9 @@ enum class PosSilenceReason {
 
 /**
  * Coordinator POS: inbox giới hạn 50 sự kiện, chuông TingTing, quiet hours
- * theo ngày, cutoff sự kiện muộn 5 phút. TTS số tiền do NtfyReceiverService
- * đọc sau khi Alerted nếu ttsEnabled (đợt 4: doc khớp hành vi thật).
+ * theo ngày, cutoff sự kiện muộn 5 phút. Đợt 26: TTS số tiền đọc ngay
+ * trong coordinator từ dòng đã lưu và tính vào alerted_at (trước đây
+ * service đọc từ payload replay sau Alerted, ngoài dấu alerted).
  */
 class PosCoordinator(
     private val inboxRepo: InboxRepository,
@@ -30,11 +31,15 @@ class PosCoordinator(
     private val dbHelper: BridgeDatabaseHelper,
     private val audioPlayer: TingTingAudioPlayer,
     private val overlayController: PosOverlayController? = null,
-    private val notificationFallback: ((InboxEvent) -> Unit)? = null,
-    private val silentNotificationFallback: ((InboxEvent) -> Unit)? = null,
+    // Đợt 26: poster trả Boolean thật — thông báo bị Android bỏ lặng
+    // (thiếu POST_NOTIFICATIONS/kênh tắt) không được tính là đã alert.
+    private val notificationFallback: ((InboxEvent) -> Boolean)? = null,
+    private val silentNotificationFallback: ((InboxEvent) -> Boolean)? = null,
     // Đợt 18: bản heads-up im lặng khi TingTing/TTS đã là nguồn tiếng,
     // tránh chuông hệ thống + TingTing kêu đôi mỗi giao dịch.
-    private val headsUpSilentNotificationFallback: ((InboxEvent) -> Unit)? = null,
+    private val headsUpSilentNotificationFallback: ((InboxEvent) -> Boolean)? = null,
+    // Đợt 26: đọc TTS từ dòng đã lưu, kết quả tính vào markAlerted.
+    private val ttsSpeaker: ((InboxEvent) -> Boolean)? = null,
     // Đợt 24: tắt "Cửa Sổ Nổi" thì banner Tier-1 POS cũng phải tắt.
     // Trước đây coordinator không biết overlayEnabled nên banner vẫn
     // hiện mỗi giao dịch dù người dùng đã tắt cửa sổ nổi.
@@ -62,16 +67,18 @@ class PosCoordinator(
         val isNew = inboxRepo.persistEvent(event, nowMs)
         // Đợt 25: dòng cũ chưa alerted phải alert lại; đã alerted
         // hoặc còn tombstone (dòng đã prune khỏi 50) mới Duplicate.
-        val existing = if (isNew) null else runCatching {
+        // Đợt 26: lỗi đọc DB thoáng qua không được nuốt thành
+        // DUPLICATE_UNKNOWN rồi tiến cursor mất chuông — ném ra để
+        // service không tiến cursor, replay thử lại (dead-letter
+        // sau số lần thử tối đa nếu lỗi vĩnh viễn).
+        val existing = if (isNew) null else
             inboxRepo.getEventById(event.recipientId, event.eventId)
-        }.getOrNull()
         val decision = InboxAlertPolicy.decide(
             isNew = isNew,
             existingRowPresent = existing != null,
             existingAlertedAt = existing?.alertedAt,
-            tombstoned = !isNew && existing == null && runCatching {
+            tombstoned = !isNew && existing == null &&
                 inboxRepo.isTombstoned(event.recipientId, event.eventId)
-            }.getOrDefault(false)
         )
         if (InboxAlertPolicy.isDuplicate(decision)) {
             return PosEventResult.Duplicate(event.eventId)
@@ -95,9 +102,15 @@ class PosCoordinator(
             }
         }
 
-        // 4. Check 5-minute late-event cutoff
+        // 4. Check 5-minute late-event cutoff. Đợt 26: dòng chưa
+        // alerted mà tới kịp lúc đầu (crash/kênh lỗi) được miễn
+        // cutoff trong trần 30 phút — replay/sweep sau 10 phút vẫn
+        // chuông; tin tới muộn thật vẫn im lặng.
+        val timelyReAlert = InboxAlertPolicy.isTimelyReAlert(
+            decision, alertEvent.observedAt, alertEvent.persistedAt, lateCheckNowMs
+        )
         val ageMs = lateCheckNowMs - alertEvent.observedAt
-        if (ageMs > LATE_EVENT_CUTOFF_MS) {
+        if (ageMs > LATE_EVENT_CUTOFF_MS && !timelyReAlert) {
             runCatching { silentNotificationFallback?.invoke(alertEvent) }
             // Đợt 25: đã quyết định im lặng = đã xử lý, đánh dấu alerted.
             runCatching {
@@ -109,8 +122,14 @@ class PosCoordinator(
         // 5. Check Quiet Hours (đợt 14: fail-open — lỗi đọc lịch thì vẫn chuông)
         if (runCatching { quietHoursScheduler.isQuietNow(AppMode.POS, nowMs) }.getOrDefault(false)) {
             runCatching { silentNotificationFallback?.invoke(alertEvent) }
-            runCatching {
-                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            // Đợt 26: alert lại tin tới kịp mà đang giờ yên thì giữ
+            // chưa alerted để sweep sau giờ yên chuông (trong trần
+            // 30 phút), không đánh dấu im lặng vĩnh viễn. Tin mới
+            // trong giờ yên vẫn đánh dấu như cũ.
+            if (!timelyReAlert) {
+                runCatching {
+                    inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+                }
             }
             return PosEventResult.Silenced(alertEvent.eventId, PosSilenceReason.QUIET_HOURS)
         }
@@ -122,12 +141,14 @@ class PosCoordinator(
         val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false)
         var notificationOk = false
         runCatching {
-            if ((tingEnabled || ttsEnabled) && headsUpSilentNotificationFallback != null) {
+            notificationOk = if ((tingEnabled || ttsEnabled) &&
+                headsUpSilentNotificationFallback != null
+            ) {
                 headsUpSilentNotificationFallback.invoke(alertEvent)
-                notificationOk = true
             } else if (notificationFallback != null) {
                 notificationFallback.invoke(alertEvent)
-                notificationOk = true
+            } else {
+                false
             }
         }
 
@@ -152,13 +173,22 @@ class PosCoordinator(
             }
         }
 
-        // Đợt 25: đánh dấu alerted sau khi alert phát; TTS ở service
-        // đọc sau Alerted, crash ở đoạn đó chỉ mất đọc, chuông/banner
-        // đã phát nên không alert lại.
+        // Đợt 26: TTS đọc từ dòng đã lưu ngay trong coordinator.
+        var ttsSpoken = false
+        if (ttsEnabled && ttsSpeaker != null) {
+            ttsSpoken = runCatching { ttsSpeaker.invoke(alertEvent) }
+                .getOrDefault(false)
+        }
+
+        // Đợt 25/26: đánh dấu alerted sau khi alert phát; mọi kênh
+        // (kể cả TTS) đều lỗi/bị bỏ lặng thì để chưa alerted cho
+        // sweep/replay thử lại.
         val anyConfigured = notificationFallback != null ||
-            headsUpSilentNotificationFallback != null || tingEnabled || bannerShown
+            headsUpSilentNotificationFallback != null || tingEnabled ||
+            bannerShown || (ttsEnabled && ttsSpeaker != null)
         if (InboxAlertPolicy.shouldMarkAlerted(
-                anyChannelSucceeded = notificationOk || audioPlayed || bannerShown,
+                anyChannelSucceeded = notificationOk || audioPlayed ||
+                    bannerShown || ttsSpoken,
                 anyChannelConfigured = anyConfigured
             )
         ) {

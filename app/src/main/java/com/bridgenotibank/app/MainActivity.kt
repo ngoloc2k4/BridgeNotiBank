@@ -1211,7 +1211,7 @@ class MainActivity : Activity() {
 
         // Clear Data
         btnClearAllData.setOnClickListener {
-            inboxRepository.clearAll()
+            inboxRepository.clearAll(configStore.trustedNowMs())
             realTransactions.clear()
             renderTransactionsList()
             updatePosShiftTotal()
@@ -1271,7 +1271,7 @@ class MainActivity : Activity() {
             exportHistoryToCsv()
         }
         btnClearHistoryReceiver.setOnClickListener {
-            inboxRepository.clearAll()
+            inboxRepository.clearAll(configStore.trustedNowMs())
             realTransactions.clear()
             renderTransactionsList()
             updatePosShiftTotal()
@@ -2992,7 +2992,9 @@ Yêu cầu:
                 val deleted = inboxRepository.pruneOlderThan(
                     com.bridgenotibank.app.inbox.InboxPrunePolicy.cutoffMs(
                         configStore.lastInboxPruneMs, nowMs
-                    )
+                    ),
+                    // Đợt 26: mốc tombstone theo giờ tin được.
+                    nowMs = nowMs
                 )
                 // Đợt 18: lưu mốc đã chặn nhảy giờ, không lưu nowMs thô —
                 // đồng hồ nhảy +1 năm rồi đúng lại không làm prune
@@ -3160,10 +3162,25 @@ Yêu cầu:
     }
 
     private fun updatePosShiftTotal() {
-        val realOnly = realTransactions.filterNot { it.isDemo }
-        val totalAmount = realOnly.sumOf { it.amount }
-        val count = realOnly.size
-        val summaryStr = "${formatVnd(totalAmount)} ($count GD)"
+        // Đợt 26: tổng hôm nay tính bằng SQL SUM/COUNT từ đầu ngày,
+        // loại demo. Trước đây cộng danh sách nạp tối đa 100 dòng
+        // không lọc ngày nên lẫn hôm qua và thiếu khi quá 100 GD.
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val totals = runCatching {
+            inboxRepository.sumForwardedSince(cal.timeInMillis)
+        }.getOrNull()
+        val summaryStr = if (totals != null) {
+            "${formatVnd(totals.totalMinor)} (${totals.count} GD)"
+        } else {
+            val realOnly = realTransactions.filterNot { it.isDemo }
+                .filter { it.observedAt >= cal.timeInMillis }
+            "${formatVnd(realOnly.sumOf { it.amount })} (${realOnly.size} GD)"
+        }
         txtPosShiftTotal.text = summaryStr
         txtReceiverSummary.text = "Tổng nhận hôm nay: $summaryStr"
     }
@@ -4671,12 +4688,17 @@ Yêu cầu:
                 // đặt. Recreate/process death/hủy cài đặt thì mở lại
                 // app còn nút Cài Bản Đã Tải, không phải tải lại.
                 val previousPending = configStore.pendingInstall
-                configStore.pendingInstall = PendingInstall(
-                    apkPath = apkFile.absolutePath,
-                    versionCode = remoteCode,
-                    versionName = versionName,
-                    sha256 = expectedHash,
-                    savedAtMs = System.currentTimeMillis()
+                // Đợt 26: kiểm kết quả commit() — lưu bền lỗi thì
+                // vẫn mở installer ngay nhưng báo rõ là hủy cài sẽ
+                // phải tải lại, không tưởng đã có nút Cài Bản Đã Tải.
+                val pendingSaved = configStore.savePendingInstall(
+                    PendingInstall(
+                        apkPath = apkFile.absolutePath,
+                        versionCode = remoteCode,
+                        versionName = versionName,
+                        sha256 = expectedHash,
+                        savedAtMs = System.currentTimeMillis()
+                    )
                 )
                 if (previousPending != null &&
                     previousPending.apkPath != apkFile.absolutePath
@@ -4689,13 +4711,26 @@ Yêu cầu:
                     btn?.isEnabled = true
                     downloadBtn?.isEnabled = true
                     btn?.text = "🔄 Kiểm Tra Cập Nhật"
-                    statusView?.text =
+                    statusView?.text = if (pendingSaved) {
                         "✅ Đã tải và kiểm SHA-256 xong, đang mở trình cài đặt $versionName."
+                    } else {
+                        "⚠️ Đã tải xong nhưng không lưu được trạng thái chờ cài " +
+                            "(lỗi ghi bộ nhớ). Đang mở trình cài đặt; nếu hủy cài " +
+                            "thì cần tải lại."
+                    }
                     // Đợt 25: activity đã bị tạo lại thì không mở
                     // installer từ activity cũ; lượt cài chờ đã lưu
                     // bền, activity mới hiện nút Cài Bản Đã Tải.
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    openApkInstaller(apkFile)
+                    if (!openApkInstaller(apkFile)) {
+                        statusView?.text =
+                            "⚠️ Không mở được trình cài đặt. " +
+                                if (pendingSaved) {
+                                    "Bản đã tải còn giữ — bấm Cài Bản Đã Tải để thử lại."
+                                } else {
+                                    "Hãy bấm Tải & Cài để thử lại."
+                                }
+                    }
                 }
             } catch (e: Exception) {
                 // Fail-closed: không để lại file tải dở/sai checksum cho
@@ -4753,17 +4788,34 @@ Yêu cầu:
         }
     }
 
-    private fun openApkInstaller(apkFile: java.io.File) {
-        val apkUri = androidx.core.content.FileProvider.getUriForFile(
-            this,
-            "${BuildConfig.APPLICATION_ID}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Đợt 26: mở trình cài đặt có bọc lỗi — thiếu app cài đặt/FileProvider
+     * lỗi không được crash app; trả false + toast để caller báo rõ,
+     * bản đã tải vẫn còn cho nút Cài Bản Đã Tải.
+     */
+    private fun openApkInstaller(apkFile: java.io.File): Boolean {
+        val opened = runCatching {
+            val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                this,
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            Toast.makeText(
+                this,
+                "Không mở được trình cài đặt trên máy này. " +
+                    "Bản đã tải còn giữ, thử lại bằng nút Cài Bản Đã Tải.",
+                Toast.LENGTH_LONG
+            ).show()
         }
-        startActivity(installIntent)
+        return opened
     }
 
     /**
@@ -4815,8 +4867,10 @@ Yêu cầu:
                 runOnUiThread {
                     statusView?.text =
                         "✅ Bản đã tải ${pending.versionName} kiểm xong, đang mở trình cài đặt."
-                    if (!isFinishing && !isDestroyed) {
-                        openApkInstaller(apkFile)
+                    if (!isFinishing && !isDestroyed && !openApkInstaller(apkFile)) {
+                        statusView?.text =
+                            "⚠️ Không mở được trình cài đặt. Bản đã tải còn giữ — " +
+                                "bấm Cài Bản Đã Tải để thử lại."
                     }
                 }
             } catch (e: Exception) {

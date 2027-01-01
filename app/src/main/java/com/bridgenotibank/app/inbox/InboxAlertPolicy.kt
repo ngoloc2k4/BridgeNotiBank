@@ -59,6 +59,80 @@ object InboxAlertPolicy {
      */
     fun shouldMarkAlerted(anyChannelSucceeded: Boolean, anyChannelConfigured: Boolean): Boolean =
         anyChannelSucceeded || !anyChannelConfigured
+
+    /** Tin tới kịp nếu lần persist đầu không muộn quá cutoff tin muộn. */
+    const val TIMELY_ARRIVAL_MAX_MS: Long = 5 * 60 * 1000L
+
+    /**
+     * Đợt 26: trần tuổi cho alert lại dòng chưa alerted. Tin tới kịp
+     * nhưng crash/mọi kênh alert lỗi thì replay/sweep trong 30 phút
+     * vẫn chuông; quá trần thì im lặng như tin muộn thật, tránh
+     * chuông giao dịch cũ bất ngờ.
+     */
+    const val RE_ALERT_MAX_AGE_MS: Long = 30 * 60 * 1000L
+
+    /**
+     * Đợt 26: dòng chưa alerted này có đáng alert lại không — nó đã
+     * tới kịp lúc đầu ([persistedAtMs] - [observedAtMs] nhỏ, kể cả
+     * âm do lệch đồng hồ máy gửi) và chưa quá già tính tới
+     * [lateCheckNowMs]. Tin tới muộn thật (persisted cách observed
+     * xa) không được miễn cutoff tin muộn.
+     */
+    fun isTimelyReAlert(
+        decision: ReplayDecision,
+        observedAtMs: Long,
+        persistedAtMs: Long,
+        lateCheckNowMs: Long
+    ): Boolean {
+        if (decision != ReplayDecision.RE_ALERT_UNALERTED) return false
+        if (persistedAtMs - observedAtMs > TIMELY_ARRIVAL_MAX_MS) return false
+        return lateCheckNowMs - observedAtMs <= RE_ALERT_MAX_AGE_MS
+    }
+}
+
+/**
+ * Đợt 26: sweep dòng alerted_at IS NULL. Trước đây mọi kênh alert
+ * lỗi (hoặc crash) thì cursor vẫn tiến và không ai thử lại — tiền
+ * về mất chuông vĩnh viễn dù dòng còn đó. Nay service quét định kỳ
+ * (start/reconnect/throttle) các dòng chưa alerted gần đây và cho
+ * coordinator xử lý lại đúng một lần thành công (markAlerted chặn
+ * chuông đôi). Trần số lượng + cửa sổ tuổi tránh chuông lũ; dòng
+ * quá già vẫn được đưa qua coordinator để quyết định im lặng +
+ * đánh dấu, không nằm unalerted mãi.
+ */
+object UnalertedSweepPolicy {
+    /** Chỉ quét dòng persist trong 24 giờ gần nhất. */
+    const val WINDOW_MS: Long = 24L * 60L * 60L * 1000L
+
+    /** Tối đa số dòng mỗi lượt quét, mới nhất trước. */
+    const val MAX_PER_SWEEP: Int = 10
+
+    /** Giãn cách tối thiểu giữa hai lượt quét trong một process. */
+    const val MIN_INTERVAL_MS: Long = 60 * 1000L
+
+    fun shouldSweep(lastSweepMs: Long, nowMs: Long): Boolean =
+        lastSweepMs <= 0L || nowMs - lastSweepMs >= MIN_INTERVAL_MS
+
+    /**
+     * Quét và xử lý lại các dòng chưa alerted qua [process] (thường
+     * là coordinator.processEvent với dòng đã lưu). Lỗi một dòng
+     * không chặn các dòng sau. Trả số dòng đã đưa qua xử lý.
+     */
+    fun sweep(
+        repo: InboxRepository,
+        nowMs: Long,
+        process: (InboxEvent) -> Unit
+    ): Int {
+        val rows = runCatching {
+            repo.getUnalertedEvents(nowMs - WINDOW_MS, MAX_PER_SWEEP)
+        }.getOrDefault(emptyList())
+        var processed = 0
+        for (row in rows) {
+            runCatching { process(row) }
+                .onSuccess { processed++ }
+        }
+        return processed
+    }
 }
 
 /** Đợt 25: trần tombstone để dấu vết eventId không phình vô hạn. */

@@ -319,17 +319,24 @@ class AppConfigStore(
             if (value == null) {
                 clearPendingInstall()
             } else {
-                prefs.edit()
-                    .putString(KEY_PENDING_INSTALL_PATH, value.apkPath)
-                    .putInt(KEY_PENDING_INSTALL_CODE, value.versionCode)
-                    .putString(KEY_PENDING_INSTALL_NAME, value.versionName)
-                    .putString(KEY_PENDING_INSTALL_SHA256, value.sha256)
-                    .putLong(KEY_PENDING_INSTALL_SAVED_MS, value.savedAtMs)
-                    .commit()
+                savePendingInstall(value)
             }
         }
 
-    fun clearPendingInstall() {
+    /**
+     * Đợt 26: lưu lượt cài chờ và trả kết quả commit() thật — ghi
+     * đĩa lỗi thì caller phải báo rõ thay vì tưởng đã lưu bền.
+     */
+    fun savePendingInstall(value: PendingInstall): Boolean =
+        prefs.edit()
+            .putString(KEY_PENDING_INSTALL_PATH, value.apkPath)
+            .putInt(KEY_PENDING_INSTALL_CODE, value.versionCode)
+            .putString(KEY_PENDING_INSTALL_NAME, value.versionName)
+            .putString(KEY_PENDING_INSTALL_SHA256, value.sha256)
+            .putLong(KEY_PENDING_INSTALL_SAVED_MS, value.savedAtMs)
+            .commit()
+
+    fun clearPendingInstall(): Boolean =
         prefs.edit()
             .remove(KEY_PENDING_INSTALL_PATH)
             .remove(KEY_PENDING_INSTALL_CODE)
@@ -337,7 +344,6 @@ class AppConfigStore(
             .remove(KEY_PENDING_INSTALL_SHA256)
             .remove(KEY_PENDING_INSTALL_SAVED_MS)
             .commit()
-    }
 
     val isUpdateDownloadBusy: Boolean
         get() {

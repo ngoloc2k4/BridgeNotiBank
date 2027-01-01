@@ -34,10 +34,12 @@ class ReceiverCoordinator(
     // service restart. Provider lấy player hiện tại mỗi giao dịch.
     private val ttsPlayerProvider: () -> ReceiverTtsPlayer? = { null },
     private val modeProvider: () -> AppMode = { AppMode.RECEIVER },
-    private val notificationPoster: ((InboxEvent) -> Unit)? = null,
-    private val silentNotificationPoster: ((InboxEvent) -> Unit)? = null,
+    // Đợt 26: poster trả Boolean thật — thông báo bị Android bỏ lặng
+    // (thiếu POST_NOTIFICATIONS/kênh tắt) không tính là đã alert.
+    private val notificationPoster: ((InboxEvent) -> Boolean)? = null,
+    private val silentNotificationPoster: ((InboxEvent) -> Boolean)? = null,
     // Đợt 18: heads-up im lặng khi TingTing/TTS đã là nguồn tiếng.
-    private val headsUpSilentNotificationPoster: ((InboxEvent) -> Unit)? = null
+    private val headsUpSilentNotificationPoster: ((InboxEvent) -> Boolean)? = null
 ) {
 
     companion object {
@@ -66,16 +68,18 @@ class ReceiverCoordinator(
         // Đợt 25: không insert được chưa chắc là Duplicate — dòng cũ
         // chưa alerted (crash giữa persist và alert) phải alert lại
         // bằng dữ liệu đã lưu; đã alerted/tombstone mới Duplicate.
-        val existing = if (isNew) null else runCatching {
+        // Đợt 26: lỗi đọc DB thoáng qua không được nuốt thành
+        // DUPLICATE_UNKNOWN rồi tiến cursor mất chuông — ném ra để
+        // service không tiến cursor, replay thử lại (dead-letter
+        // sau số lần thử tối đa nếu lỗi vĩnh viễn).
+        val existing = if (isNew) null else
             inboxRepo.getEventById(event.recipientId, event.eventId)
-        }.getOrNull()
         val decision = InboxAlertPolicy.decide(
             isNew = isNew,
             existingRowPresent = existing != null,
             existingAlertedAt = existing?.alertedAt,
-            tombstoned = !isNew && existing == null && runCatching {
+            tombstoned = !isNew && existing == null &&
                 inboxRepo.isTombstoned(event.recipientId, event.eventId)
-            }.getOrDefault(false)
         )
         if (InboxAlertPolicy.isDuplicate(decision)) {
             return ReceiverEventResult.Duplicate(event.eventId)
@@ -91,9 +95,14 @@ class ReceiverCoordinator(
             }
         }
 
-        // 3. Evaluate 5-minute late cutoff
+        // 3. Evaluate 5-minute late cutoff. Đợt 26: dòng chưa
+        // alerted mà tới kịp lúc đầu được miễn cutoff trong trần
+        // 30 phút; tin tới muộn thật vẫn im lặng.
+        val timelyReAlert = InboxAlertPolicy.isTimelyReAlert(
+            decision, alertEvent.observedAt, alertEvent.persistedAt, lateCheckNowMs
+        )
         val ageMs = lateCheckNowMs - alertEvent.observedAt
-        if (ageMs > LATE_EVENT_CUTOFF_MS) {
+        if (ageMs > LATE_EVENT_CUTOFF_MS && !timelyReAlert) {
             runCatching { silentNotificationPoster?.invoke(alertEvent) }
             // Đợt 25: đã quyết định im lặng = đã xử lý alert, đánh dấu
             // để replay sau không thông báo im lặng lặp lại.
@@ -107,8 +116,13 @@ class ReceiverCoordinator(
         // lặng thì vẫn chuông, không câm lặng/mất chuông vì lỗi phụ)
         if (runCatching { quietHoursScheduler.isQuietNow(AppMode.RECEIVER, nowMs) }.getOrDefault(false)) {
             runCatching { silentNotificationPoster?.invoke(alertEvent) }
-            runCatching {
-                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            // Đợt 26: alert lại tin tới kịp mà đang giờ yên thì giữ
+            // chưa alerted để sweep sau giờ yên chuông (trong trần
+            // 30 phút), không đánh dấu im lặng vĩnh viễn.
+            if (!timelyReAlert) {
+                runCatching {
+                    inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+                }
             }
             return ReceiverEventResult.Silenced(alertEvent.eventId, SilenceReason.QUIET_HOURS)
         }
@@ -119,12 +133,14 @@ class ReceiverCoordinator(
         val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false)
         var notificationOk = false
         runCatching {
-            if ((tingEnabled || ttsEnabled) && headsUpSilentNotificationPoster != null) {
+            notificationOk = if ((tingEnabled || ttsEnabled) &&
+                headsUpSilentNotificationPoster != null
+            ) {
                 headsUpSilentNotificationPoster.invoke(alertEvent)
-                notificationOk = true
             } else if (notificationPoster != null) {
                 notificationPoster.invoke(alertEvent)
-                notificationOk = true
+            } else {
+                false
             }
         }
 
