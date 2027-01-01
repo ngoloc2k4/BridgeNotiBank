@@ -93,9 +93,12 @@ class NtfyClientTest {
         assertEquals(persistentKey, decryptedObj.getString("aesKey"))
         assertEquals("https://ntfy.sh", decryptedObj.getString("serverUrl"))
 
-        // Receiver sends ACK
-        val ackMsg = PairingProtocol.ackMessage(nonce)
-        assertEquals("ACK:v4:9a8b7c6d5e4f3a2b", ackMsg)
+        // Receiver sends ACK ký HMAC bằng khóa riêng vừa nhận (đợt 21)
+        val ackHmac = PairingAuth.ackHmacHex(
+            Base64Compat.decode(persistentKey), nonce, "device-1"
+        )
+        val ackMsg = PairingProtocol.ackMessage(nonce, ackHmac)
+        assertEquals("ACK:v4:9a8b7c6d5e4f3a2b:$ackHmac", ackMsg)
 
         // Now Sender sends an encrypted transaction over persistentChannel
         val txPayload = JSONObject().apply {

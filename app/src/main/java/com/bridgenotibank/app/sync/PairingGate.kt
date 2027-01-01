@@ -159,6 +159,15 @@ class PairingGate(
         return if (acked.add(cleanNonce)) request else null
     }
 
+    /**
+     * Đợt 21: xem request đã cấp khóa theo nonce mà KHÔNG tiêu hao lượt
+     * ACK, để máy chính kiểm HMAC của ACK (PairingAuth) trước khi gọi
+     * [onAck]. ACK giả/sai HMAC bị bỏ qua ở bước kiểm, ACK thật sau đó
+     * vẫn được nhận.
+     */
+    @Synchronized
+    fun grantedRequest(nonce: String): PairingRequest? = granted[nonce.trim()]
+
     @Synchronized
     fun grantedCount(): Int = granted.size
 
@@ -176,11 +185,14 @@ class PairingGate(
 }
 
 /**
- * Định dạng dây giao thức ghép đôi v4 (đợt 5):
+ * Định dạng dây giao thức ghép đôi v4 (đợt 5, ACK/REJECT thêm HMAC đợt 21):
  * - Mã 8 ký tự: HELLO:v4:<json {nonce,deviceId,deviceName}>,
- *   GRANT:v4:<cipher PBKDF2>, ACK:v4:<nonce>, REJECT:v4:<nonce>:<reason>.
+ *   GRANT:v4:<cipher PBKDF2>, ACK:v4:<nonce>:<hmac khóa riêng thiết bị>,
+ *   REJECT:v4:<nonce>:<reason>:<hmac khóa phiên ghép>.
  * - QR: HELLO:v4q:<nonce>:<cipher HKDF từ bí mật QR, json như trên>,
  *   GRANT:v4:<cipher HKDF>, ACK/REJECT như trên.
+ * ACK/REJECT thiếu hoặc sai HMAC bị bỏ qua (xem PairingAuth); ghép đôi
+ * mới cần cả hai máy cùng bản đợt 21 trở lên, máy đã ghép không ảnh hưởng.
  * HELLO/GRANT v3 hoặc không phiên bản là máy bản cũ: chỉ báo cập nhật,
  * không bao giờ cấp khóa.
  */
@@ -250,9 +262,39 @@ object PairingProtocol {
         content.startsWith("GRANT:") && !content.startsWith(PREFIX_GRANT_V4)
 
     fun grantMessage(cipher: String): String = PREFIX_GRANT_V4 + cipher
-    fun ackMessage(nonce: String): String = PREFIX_ACK_V4 + nonce
-    fun rejectMessage(nonce: String, reason: String): String =
-        "$PREFIX_REJECT_V4$nonce:$reason"
+
+    /** ACK đợt 21: kèm HMAC bằng khóa riêng thiết bị (PairingAuth). */
+    fun ackMessage(nonce: String, hmacHex: String): String =
+        "$PREFIX_ACK_V4$nonce:$hmacHex"
+
+    /** Trả (nonce, hmacHex) nếu đúng dạng ACK đợt 21; ACK cũ thiếu HMAC -> null. */
+    fun parseAck(content: String): Pair<String, String>? {
+        if (!content.startsWith(PREFIX_ACK_V4)) return null
+        val rest = content.removePrefix(PREFIX_ACK_V4)
+        val nonce = rest.substringBefore(":").trim()
+        val hmacHex = rest.substringAfter(":", "").trim()
+        if (nonce.isBlank() || hmacHex.isBlank()) return null
+        return nonce to hmacHex
+    }
+
+    /** REJECT đợt 21: kèm HMAC bằng khóa phiên ghép (PairingAuth). */
+    fun rejectMessage(nonce: String, reason: String, hmacHex: String): String =
+        "$PREFIX_REJECT_V4$nonce:$reason:$hmacHex"
+
+    /**
+     * Trả (nonce, reason, hmacHex) nếu đúng dạng REJECT đợt 21; REJECT
+     * cũ thiếu HMAC -> null (máy phụ bỏ qua, chờ tiếp thay vì chết phiên).
+     */
+    fun parseReject(content: String): Triple<String, String, String>? {
+        if (!content.startsWith(PREFIX_REJECT_V4)) return null
+        val parts = content.removePrefix(PREFIX_REJECT_V4).split(":")
+        if (parts.size != 3) return null
+        val nonce = parts[0].trim()
+        val reason = parts[1].trim()
+        val hmacHex = parts[2].trim()
+        if (nonce.isBlank() || reason.isBlank() || hmacHex.isBlank()) return null
+        return Triple(nonce, reason, hmacHex)
+    }
 }
 
 /**
