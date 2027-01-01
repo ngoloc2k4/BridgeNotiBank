@@ -251,6 +251,11 @@ data class QrPairingPayload(
 
     fun isExpired(nowMs: Long): Boolean = nowMs >= expiresAtMs
 
+    sealed class ParseResult {
+        data class Ok(val payload: QrPairingPayload) : ParseResult()
+        data class Error(val message: String) : ParseResult()
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is QrPairingPayload) return false
@@ -272,11 +277,6 @@ data class QrPairingPayload(
         const val PREFIX = "BNBP4:"
         private val TOPIC_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
         const val MIN_SECRET_BYTES = 16
-
-        sealed class ParseResult {
-            data class Ok(val payload: QrPairingPayload) : ParseResult()
-            data class Error(val message: String) : ParseResult()
-        }
 
         /** Parse + kiểm tra hạn dùng. Không gọi mạng, test được thuần. */
         fun parse(raw: String, nowMs: Long): ParseResult {
