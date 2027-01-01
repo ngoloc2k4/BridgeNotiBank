@@ -4,6 +4,7 @@ import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.bridgenotibank.app.crypto.Base64Compat
 import com.bridgenotibank.app.crypto.CryptoHelper
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -102,6 +103,11 @@ object NtfyPairingManager {
         }
         val storedGrants = ConcurrentHashMap<String, StoredReply>()
         val storedRejects = ConcurrentHashMap<String, StoredReply>()
+        // Đợt 21: khóa riêng đã cấp theo nonce (chỉ trong phiên, bộ nhớ)
+        // để kiểm HMAC của ACK — chỉ máy phụ giải mã được GRANT mới ký
+        // được ACK đúng. ACK sai/thiếu HMAC bị bỏ qua, không tiêu hao
+        // lượt ACK của nonce.
+        val grantedDeviceKeys = ConcurrentHashMap<String, ByteArray>()
 
         /** Publish một reply đã lưu; chỉ gọi trên publishExecutor. */
         fun publishStoredReplyNow(
@@ -161,15 +167,48 @@ object NtfyPairingManager {
             }
         }
 
-        /** Lưu REJECT rồi gửi (throttle áp dụng cả lần đầu lẫn gửi lại). */
-        fun sendRejectThrottled(nonce: String, topic: String, reason: String) {
-            if (topic.isBlank()) return
-            storedRejects.putIfAbsent(
-                nonce,
-                StoredReply(topic, PairingProtocol.rejectMessage(nonce, reason))
-            )
-            // REJECT publish lỗi chỉ ghi log; HELLO lặp sẽ gửi lại.
-            publishStoredReplyAsync(storedRejects, nonce, "REJECT", null, false)
+        /**
+         * Lưu REJECT rồi gửi (throttle áp dụng cả lần đầu lẫn gửi lại).
+         * Đợt 21: REJECT ký HMAC bằng khóa phiên ghép (mã 8 ký tự:
+         * PBKDF2; QR: HKDF bí mật QR) để máy phụ phân biệt REJECT thật
+         * với REJECT giả giết phiên. Dựng message trên publishExecutor
+         * vì PBKDF2 nặng, không chặn UI/stream; chỉ dẫn khóa lần đầu,
+         * gửi lại dùng đúng message đã lưu.
+         */
+        fun sendRejectThrottled(
+            nonce: String,
+            topic: String,
+            reason: String,
+            deviceId: String,
+            method: PairingMethod
+        ) {
+            if (topic.isBlank() || isCancelled.get()) return
+            runCatching {
+                publishExecutor.execute {
+                    if (!storedRejects.containsKey(nonce)) {
+                        val sessionGrantKey = when (method) {
+                            PairingMethod.QR ->
+                                CryptoHelper.deriveQrGrantKey(qrSecret, nonce)
+                            PairingMethod.CODE ->
+                                CryptoHelper.derivePairKey(pairingCode, nonce)
+                        }
+                        storedRejects.putIfAbsent(
+                            nonce,
+                            StoredReply(
+                                topic,
+                                PairingProtocol.rejectMessage(
+                                    nonce, reason,
+                                    PairingAuth.rejectHmacHex(
+                                        sessionGrantKey, nonce, deviceId, reason
+                                    )
+                                )
+                            )
+                        )
+                    }
+                    // REJECT publish lỗi chỉ ghi log; HELLO lặp sẽ gửi lại.
+                    publishStoredReplyNow(storedRejects, nonce, "REJECT", null, false)
+                }
+            }
         }
 
         val handle = PairingSessionHandle(
@@ -246,6 +285,10 @@ object NtfyPairingManager {
                             // Lưu cipher trước khi publish: publish lỗi
                             // hay mất mạng thì HELLO lặp gửi lại đúng
                             // cipher này, không cấp khóa mới (đợt 7).
+                            // Đợt 21: giữ khóa riêng đã cấp để kiểm HMAC
+                            // ACK của đúng máy này (chỉ trong phiên).
+                            grantedDeviceKeys[request.nonce] =
+                                Base64Compat.decode(granted.aesKeyBase64)
                             storedGrants[request.nonce] = StoredReply(
                                 request.replyTopic,
                                 PairingProtocol.grantMessage(cipher)
@@ -262,6 +305,7 @@ object NtfyPairingManager {
                                 // Chưa có GRANT nào được lưu: rollback như
                                 // provision lỗi, hiện lại yêu cầu. Đã lưu
                                 // GRANT thì giữ nguyên để HELLO lặp gửi lại.
+                                grantedDeviceKeys.remove(request.nonce)
                                 gate.rollbackGrant(request.nonce)
                             }
                             mainHandler.post {
@@ -294,7 +338,8 @@ object NtfyPairingManager {
                     false
                 } else {
                     sendRejectThrottled(
-                        request.nonce, request.replyTopic, "REJECTED_BY_SENDER"
+                        request.nonce, request.replyTopic, "REJECTED_BY_SENDER",
+                        request.deviceId, request.method
                     )
                     true
                 }
@@ -339,19 +384,39 @@ object NtfyPairingManager {
                     // máy phụ biết ngay thay vì chờ hết timeout.
                     if (request != null) {
                         sendRejectThrottled(
-                            request.nonce, request.replyTopic, "REJECTED_BY_SENDER"
+                            request.nonce, request.replyTopic, "REJECTED_BY_SENDER",
+                            request.deviceId, request.method
                         )
                     }
                 }
                 PairingGate.HelloDecision.SESSION_USED -> {
                     // QR đã cấp cho máy khác: báo rõ cho máy đang xin.
-                    sendRejectThrottled(nonce, replyTopic, "QR_ALREADY_USED")
+                    sendRejectThrottled(
+                        nonce, replyTopic, "QR_ALREADY_USED", deviceId, method
+                    )
                 }
                 else -> Unit
             }
         }
 
-        fun handleAck(gate: PairingGate, nonce: String) {
+        fun handleAck(gate: PairingGate, content: String) {
+            // Đợt 21: chỉ nhận ACK ký HMAC bằng khóa riêng đã cấp cho
+            // đúng nonce/deviceId. ACK giả, thiếu hoặc sai HMAC bị bỏ
+            // qua TRƯỚC khi tiêu hao lượt ACK, nên ACK thật vẫn tới được
+            // và máy chính không báo ghép thành công giả.
+            val (nonce, hmacHex) = PairingProtocol.parseAck(content) ?: run {
+                Log.w(TAG, "ACK without HMAC ignored (old/forged format)")
+                return
+            }
+            val pendingRequest = gate.grantedRequest(nonce) ?: return
+            val deviceKey = grantedDeviceKeys[nonce] ?: run {
+                Log.w(TAG, "ACK for nonce without stored device key, ignored")
+                return
+            }
+            if (!PairingAuth.verifyAck(deviceKey, nonce, pendingRequest.deviceId, hmacHex)) {
+                Log.w(TAG, "ACK HMAC mismatch for ${pendingRequest.deviceId}, ignored")
+                return
+            }
             val request = gate.onAck(nonce) ?: return
             val total = qrGate.grantedCount() + codeGate.grantedCount()
             val qrJustConsumed = request.method == PairingMethod.QR && qrGate.isConsumed()
@@ -456,12 +521,8 @@ object NtfyPairingManager {
                                 Log.w(TAG, "QR HELLO decrypt/parse failed, ignored")
                             }
                         }
-                        content.startsWith(PairingProtocol.PREFIX_ACK_V4) -> {
-                            handleAck(
-                                qrGate,
-                                content.removePrefix(PairingProtocol.PREFIX_ACK_V4).trim()
-                            )
-                        }
+                        content.startsWith(PairingProtocol.PREFIX_ACK_V4) ->
+                            handleAck(qrGate, content)
                     }
                     true
                 }
@@ -475,10 +536,8 @@ object NtfyPairingManager {
                             codeGate, hello.first, hello.second, hello.third,
                             PairingMethod.CODE, codePairTopicRef.get()
                         )
-                        content.startsWith(PairingProtocol.PREFIX_ACK_V4) -> handleAck(
-                            codeGate,
-                            content.removePrefix(PairingProtocol.PREFIX_ACK_V4).trim()
-                        )
+                        content.startsWith(PairingProtocol.PREFIX_ACK_V4) ->
+                            handleAck(codeGate, content)
                         PairingProtocol.isLegacyHello(content) -> {
                             Log.w(TAG, "Legacy pairing HELLO on code topic, not granting")
                             mainHandler.post {
@@ -740,7 +799,15 @@ object NtfyPairingManager {
                                         val ackResult = NtfyClient.publish(
                                             baseUrl = effectiveBaseUrl,
                                             topic = pairTopic,
-                                            message = PairingProtocol.ackMessage(nonce),
+                                            // Đợt 21: ký ACK bằng khóa riêng
+                                            // vừa nhận trong GRANT.
+                                            message = PairingProtocol.ackMessage(
+                                                nonce,
+                                                PairingAuth.ackHmacHex(
+                                                    Base64Compat.decode(aesKeyBase64),
+                                                    nonce, deviceId
+                                                )
+                                            ),
                                             noCache = true,
                                             firebase = false
                                         )
@@ -776,10 +843,25 @@ object NtfyPairingManager {
                             false
                         }
                         content.startsWith(PairingProtocol.PREFIX_REJECT_V4) -> {
-                            val rest = content.removePrefix(PairingProtocol.PREFIX_REJECT_V4)
-                            val rejectNonce = rest.substringBefore(":").trim()
-                            val reason = rest.substringAfter(":", "").trim()
-                            if (rejectNonce == nonce) {
+                            // Đợt 21: chỉ tin REJECT ký HMAC bằng khóa
+                            // phiên ghép (dẫn từ mã 8 ký tự/bí mật QR).
+                            // REJECT giả/thiếu HMAC bị bỏ qua, chờ tiếp
+                            // thay vì chết phiên oan.
+                            val parsedReject = PairingProtocol.parseReject(content)
+                            if (parsedReject == null) {
+                                Log.w(TAG, "REJECT without HMAC ignored")
+                                true
+                            } else if (parsedReject.first != nonce) {
+                                true
+                            } else if (!PairingAuth.verifyReject(
+                                    grantKey, nonce, deviceId,
+                                    parsedReject.second, parsedReject.third
+                                )
+                            ) {
+                                Log.w(TAG, "REJECT HMAC mismatch, ignored")
+                                true
+                            } else {
+                                val reason = parsedReject.second
                                 failOnce(
                                     when (reason) {
                                         "QR_ALREADY_USED" ->
@@ -794,8 +876,6 @@ object NtfyPairingManager {
                                     }
                                 )
                                 false
-                            } else {
-                                true
                             }
                         }
                         PairingProtocol.isLegacyGrant(content) -> {

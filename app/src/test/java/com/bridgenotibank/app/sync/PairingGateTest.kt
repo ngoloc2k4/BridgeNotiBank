@@ -98,7 +98,7 @@ class PairingGateTest {
         assertEquals(true, PairingProtocol.isLegacyHello("HELLO:v3:{\"nonce\":\"abc123\"}"))
         assertEquals(false, PairingProtocol.isLegacyHello(msg))
         assertEquals("GRANT:v4:cipher", PairingProtocol.grantMessage("cipher"))
-        assertEquals("ACK:v4:abc123", PairingProtocol.ackMessage("abc123"))
+        assertEquals("ACK:v4:abc123:deadbeef", PairingProtocol.ackMessage("abc123", "deadbeef"))
         // GRANT bản cũ bị nhận diện để báo cập nhật máy chính.
         assertEquals(true, PairingProtocol.isLegacyGrant("GRANT:v3:cipher"))
         assertEquals(true, PairingProtocol.isLegacyGrant("GRANT:cipher"))

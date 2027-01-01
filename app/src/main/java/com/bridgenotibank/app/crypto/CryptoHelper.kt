@@ -80,6 +80,13 @@ object CryptoHelper {
     fun sha256(input: String): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
 
+    /** HMAC-SHA256 thô, dùng cho xác thực ACK/REJECT ghép đôi (đợt 21). */
+    fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(data)
+    }
+
     /**
      * PBKDF2-HMAC-SHA256 cài tay: SecretKeyFactory "PBKDF2WithHmacSHA256"
      * chỉ có từ API 26, app hỗ trợ minSdk 24. Chỉ cần 1 block (32 byte).
