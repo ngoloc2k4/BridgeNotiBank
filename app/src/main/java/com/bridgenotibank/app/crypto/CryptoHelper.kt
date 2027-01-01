@@ -70,8 +70,8 @@ object Base64Compat {
  * Implements AES-256-GCM authenticated encryption and ephemeral key derivation.
  */
 object CryptoHelper {
-    /** Phiên bản giao thức ghép đôi hiện tại (đợt 3). */
-    const val PAIRING_PROTOCOL_VERSION = 3
+    /** Phiên bản giao thức ghép đôi hiện tại (đợt 5: QR + khóa riêng từng máy). */
+    const val PAIRING_PROTOCOL_VERSION = 4
     const val PAIRING_KDF_ITERATIONS = 150_000
     private const val PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
     private const val GCM_IV_LENGTH = 12
@@ -109,7 +109,11 @@ object CryptoHelper {
     fun normalizePairingCode(code: String): String =
         code.trim().uppercase().replace("-", "").replace(" ", "")
 
-    /** Topic ghép đôi v3: PBKDF2 từ mã 8 ký tự, tiền tố bnb_p3_. */
+    /**
+     * Topic ghép đôi bằng mã 8 ký tự: PBKDF2, tiền tố bnb_p3_ (giữ nguyên
+     * từ đợt 3 để máy bản cũ gửi HELLO vào đây được phát hiện và báo cập
+     * nhật; giao thức trên topic này nay là v4).
+     */
     fun derivePairTopic(pairingCode: String): String {
         val normalized = normalizePairingCode(pairingCode)
         val derived = pbkdf2HmacSha256(
@@ -136,7 +140,7 @@ object CryptoHelper {
         return "bnb_p_${hex.take(20)}"
     }
 
-    /** Khóa cặp v3: PBKDF2, salt gắn nonce của thiết bị xin ghép. */
+    /** Khóa GRANT đường mã 8 ký tự: PBKDF2, salt gắn nonce của thiết bị xin ghép. */
     fun derivePairKey(pairingCode: String, nonce: String): ByteArray {
         val normalized = normalizePairingCode(pairingCode)
         return pbkdf2HmacSha256(
@@ -200,4 +204,77 @@ object CryptoHelper {
             .joinToString("")
     }
 
+
+    // ------------------------------------------------------------------
+    // Đợt 5: QR ghép đôi v4. Bí mật ngẫu nhiên 256-bit trong QR, khóa
+    // HELLO/GRANT dẫn bằng HKDF-HMAC-SHA256 (RFC 5869) gắn nonce.
+    // ------------------------------------------------------------------
+
+    /** HKDF-HMAC-SHA256 cài tay (không phụ thuộc API level). */
+    fun hkdfSha256(
+        ikm: ByteArray,
+        salt: ByteArray,
+        info: ByteArray,
+        keyLengthBytes: Int = 32
+    ): ByteArray {
+        require(keyLengthBytes in 1..255 * 32) { "HKDF output length out of range" }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        // Extract: PRK = HMAC(salt, IKM); salt rỗng -> 32 byte 0 theo RFC.
+        val effectiveSalt = if (salt.isEmpty()) ByteArray(32) else salt
+        mac.init(SecretKeySpec(effectiveSalt, "HmacSHA256"))
+        val prk = mac.doFinal(ikm)
+        // Expand: T(i) = HMAC(PRK, T(i-1) | info | byte(i))
+        val out = ByteArray(keyLengthBytes)
+        var t = ByteArray(0)
+        var offset = 0
+        var counter = 1
+        while (offset < keyLengthBytes) {
+            mac.init(SecretKeySpec(prk, "HmacSHA256"))
+            mac.update(t)
+            mac.update(info)
+            mac.update(counter.toByte())
+            t = mac.doFinal()
+            val take = minOf(t.size, keyLengthBytes - offset)
+            System.arraycopy(t, 0, out, offset, take)
+            offset += take
+            counter++
+        }
+        return out
+    }
+
+    /** Bí mật QR 256-bit (yêu cầu tối thiểu 128-bit). */
+    fun generateQrSecret(): ByteArray {
+        val secret = ByteArray(32)
+        SecureRandom().nextBytes(secret)
+        return secret
+    }
+
+    /** Topic ghép riêng cho một phiên QR, không suy được từ bí mật. */
+    fun generateQrPairTopic(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return "bnb_q4_" + bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun deriveQrHelloKey(qrSecret: ByteArray, nonce: String): ByteArray =
+        hkdfSha256(
+            ikm = qrSecret,
+            salt = nonce.trim().toByteArray(Charsets.UTF_8),
+            info = "BridgeNotiBank:PAIRING_V4:QR_HELLO".toByteArray(Charsets.UTF_8)
+        )
+
+    fun deriveQrGrantKey(qrSecret: ByteArray, nonce: String): ByteArray =
+        hkdfSha256(
+            ikm = qrSecret,
+            salt = nonce.trim().toByteArray(Charsets.UTF_8),
+            info = "BridgeNotiBank:PAIRING_V4:QR_GRANT".toByteArray(Charsets.UTF_8)
+        )
+
+    /** Base64url không padding, an toàn để nhúng vào QR/JSON. */
+    fun base64UrlEncode(bytes: ByteArray): String =
+        Base64Compat.encodeToString(bytes)
+            .replace('+', '-').replace('/', '_').trimEnd('=')
+
+    fun base64UrlDecode(text: String): ByteArray =
+        Base64Compat.decode(text.trim().replace('-', '+').replace('_', '/'))
 }

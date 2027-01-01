@@ -8,6 +8,7 @@ import com.bridgenotibank.app.crypto.CryptoHelper
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class PairingSessionHandle(
     private val onCancel: () -> Unit,
@@ -25,7 +26,7 @@ class PairingSessionHandle(
         }
     }
 
-    /** Lộc bấm Chấp nhận trên máy Sender: cấp khóa cho đúng nonce này. */
+    /** Lộc bấm Chấp nhận trên máy Sender: cấp khóa riêng cho đúng nonce này. */
     fun approvePairing(nonce: String): Boolean =
         !cancelled.get() && onApprove(nonce)
 
@@ -35,13 +36,19 @@ class PairingSessionHandle(
 }
 
 /**
- * Ghép đôi ntfy giao thức v3 (đợt 3).
+ * Ghép đôi ntfy giao thức v4 (đợt 5): QR + khóa riêng từng thiết bị,
+ * mã 8 ký tự giữ làm đường dự phòng.
  *
- * Máy Sender mở phiên 10 phút với mã 8 ký tự. Máy phụ gửi
- * HELLO:v3:{nonce,deviceId,deviceName}; HELLO chỉ tạo yêu cầu chờ,
- * khóa chỉ được cấp (GRANT:v3) sau khi Lộc bấm Chấp nhận trên máy Sender.
- * KDF là PBKDF2-HMAC-SHA256. Máy bản cũ (HELLO không v3, topic cũ) được
- * phát hiện qua kênh legacy để báo cập nhật, không bao giờ được cấp khóa.
+ * Máy Sender mở một phiên 10 phút gồm cả hai đường:
+ * - QR chứa bí mật ngẫu nhiên 256-bit + topic ghép riêng + hạn dùng;
+ *   HELLO/GRANT mã hóa bằng khóa HKDF từ bí mật QR. Mỗi phiên QR chỉ
+ *   cấp cho một máy, đã dùng thì không dùng lại được.
+ * - Mã 8 ký tự như đợt 3/4 (PBKDF2), ghép được nhiều máy trong phiên.
+ *
+ * Cả hai đường đều phải được Lộc bấm Chấp nhận trên máy Sender mới cấp
+ * khóa, và mỗi máy được cấp topic + khóa AES riêng của chính máy đó qua
+ * [provisionDevice] (lưu sổ trước khi gửi GRANT). Máy bản cũ (HELLO v3/
+ * không phiên bản) được phát hiện để báo cập nhật, không bao giờ cấp khóa.
  */
 object NtfyPairingManager {
     private const val TAG = "NtfyPairingManager"
@@ -51,30 +58,36 @@ object NtfyPairingManager {
 
     fun startHostSession(
         baseUrl: String = NtfyClient.DEFAULT_SERVER_URL,
-        channelTopic: String,
-        aesKeyBase64: String,
-        onOtpReady: (pairingCode: String, pairTopic: String) -> Unit,
+        senderName: String,
+        provisionDevice: (request: PairingRequest) -> GrantedCredentials?,
+        onCodeReady: (pairingCode: String, qrPayload: String, expiresAtMs: Long) -> Unit,
         onTick: (secondsRemaining: Long) -> Unit,
         onPairingRequest: (request: PairingRequest) -> Unit,
         onDevicePaired: (request: PairingRequest, totalPaired: Int) -> Unit,
         onLegacyDeviceDetected: () -> Unit,
         onError: (errorMessage: String) -> Unit,
-        onSessionExpired: () -> Unit
+        onSessionExpired: () -> Unit,
+        onQrConsumed: () -> Unit = {}
     ): PairingSessionHandle {
         val mainHandler = Handler(Looper.getMainLooper())
         val isCancelled = AtomicBoolean(false)
         val sessionExpiresAtMs = System.currentTimeMillis() + SESSION_DURATION_MS
-        val gate = PairingGate(sessionExpiresAtMs)
+        // Hai gate riêng: QR một phiên một máy, mã 8 ký tự nhiều máy.
+        val qrGate = PairingGate(sessionExpiresAtMs, maxGrants = 1)
+        val codeGate = PairingGate(sessionExpiresAtMs)
         val publishExecutor = Executors.newSingleThreadExecutor { r ->
             Thread(r, "NtfyPairingPublish").apply { isDaemon = true }
         }
         val pairingCode = CryptoHelper.generatePairingCode(8)
+        val qrSecret = CryptoHelper.generateQrSecret()
+        val qrPairTopic = CryptoHelper.generateQrPairTopic()
+        val codePairTopicRef = AtomicReference("")
 
         var countDownTimer: CountDownTimer? = null
         val streamThreads = mutableListOf<Thread>()
-        val pairTopicRef = java.util.concurrent.atomic.AtomicReference("")
 
         fun publishAsync(topic: String, message: String) {
+            if (topic.isBlank()) return
             publishExecutor.execute {
                 NtfyClient.publish(
                     baseUrl = baseUrl,
@@ -89,35 +102,66 @@ object NtfyPairingManager {
         val handle = PairingSessionHandle(
             onCancel = {
                 isCancelled.set(true)
-                gate.expire()
+                qrGate.expire()
+                codeGate.expire()
                 streamThreads.forEach { runCatching { it.interrupt() } }
                 publishExecutor.shutdownNow()
                 mainHandler.post { runCatching { countDownTimer?.cancel() } }
             },
             onApprove = { nonce ->
-                val request = gate.approve(nonce, System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                val request = qrGate.approve(nonce, now) ?: codeGate.approve(nonce, now)
                 if (request == null) {
                     false
                 } else {
-                    // PBKDF2 + publish chạy nền, không chặn UI.
+                    // Cấp khóa riêng + publish chạy nền, không chặn UI.
                     publishExecutor.execute {
                         try {
+                            val granted = provisionDevice(request)
+                            if (granted == null) {
+                                // Keystore lỗi: fail-closed, không gửi GRANT.
+                                publishAsync(
+                                    request.replyTopic,
+                                    PairingProtocol.rejectMessage(
+                                        request.nonce, "KEYSTORE_ERROR"
+                                    )
+                                )
+                                mainHandler.post {
+                                    if (!isCancelled.get()) {
+                                        onError(
+                                            "Không cấp được khóa cho ${request.deviceName}: " +
+                                                "Keystore lỗi, chưa lưu được khóa riêng. Hãy thử lại."
+                                        )
+                                    }
+                                }
+                                return@execute
+                            }
                             val payloadJson = JSONObject().apply {
-                                put("channelTopic", channelTopic)
-                                put("aesKey", aesKeyBase64)
+                                put("channelTopic", granted.channelTopic)
+                                put("aesKey", granted.aesKeyBase64)
                                 put("serverUrl", baseUrl)
                                 put("protocolVersion", CryptoHelper.PAIRING_PROTOCOL_VERSION)
+                                put("deviceId", request.deviceId)
                             }.toString()
-                            val pairKey = CryptoHelper.derivePairKey(pairingCode, request.nonce)
-                            val cipher = CryptoHelper.encrypt(payloadJson, pairKey)
+                            val grantKey = when (request.method) {
+                                PairingMethod.QR ->
+                                    CryptoHelper.deriveQrGrantKey(qrSecret, request.nonce)
+                                PairingMethod.CODE ->
+                                    CryptoHelper.derivePairKey(pairingCode, request.nonce)
+                            }
+                            val cipher = CryptoHelper.encrypt(payloadJson, grantKey)
                             NtfyClient.publish(
                                 baseUrl = baseUrl,
-                                topic = pairTopicRef.get(),
+                                topic = request.replyTopic,
                                 message = PairingProtocol.grantMessage(cipher),
                                 noCache = true,
                                 firebase = false
                             )
-                            Log.i(TAG, "GRANT v3 sent after approval for device ${request.deviceId}")
+                            Log.i(
+                                TAG,
+                                "GRANT v4 (${request.method}) sent after approval " +
+                                    "for device ${request.deviceId}"
+                            )
                         } catch (e: Exception) {
                             Log.e(TAG, "Failed to send GRANT", e)
                             mainHandler.post {
@@ -131,12 +175,12 @@ object NtfyPairingManager {
                 }
             },
             onReject = { nonce ->
-                val request = gate.reject(nonce)
+                val request = qrGate.reject(nonce) ?: codeGate.reject(nonce)
                 if (request == null) {
                     false
                 } else {
                     publishAsync(
-                        pairTopicRef.get(),
+                        request.replyTopic,
                         PairingProtocol.rejectMessage(request.nonce, "REJECTED_BY_SENDER")
                     )
                     true
@@ -144,17 +188,105 @@ object NtfyPairingManager {
             }
         )
 
-        // PBKDF2 suy topic chạy nền để không chặn UI.
+        fun handleHello(
+            gate: PairingGate,
+            nonce: String,
+            deviceId: String,
+            deviceName: String,
+            method: PairingMethod,
+            replyTopic: String
+        ) {
+            val (decision, request) = gate.onHello(
+                nonce, deviceId, deviceName,
+                System.currentTimeMillis(), method, replyTopic
+            )
+            Log.i(TAG, "HELLO v4 $method from $deviceId -> $decision")
+            when (decision) {
+                PairingGate.HelloDecision.PENDING_NEW -> {
+                    if (request != null) {
+                        mainHandler.post {
+                            if (!isCancelled.get()) onPairingRequest(request)
+                        }
+                    }
+                }
+                PairingGate.HelloDecision.SESSION_USED -> {
+                    // QR đã cấp cho máy khác: báo rõ cho máy đang xin.
+                    publishAsync(
+                        replyTopic,
+                        PairingProtocol.rejectMessage(nonce, "QR_ALREADY_USED")
+                    )
+                }
+                else -> Unit
+            }
+        }
+
+        fun handleAck(gate: PairingGate, nonce: String) {
+            val request = gate.onAck(nonce) ?: return
+            val total = qrGate.grantedCount() + codeGate.grantedCount()
+            val qrJustConsumed = request.method == PairingMethod.QR && qrGate.isConsumed()
+            mainHandler.post {
+                if (!isCancelled.get()) {
+                    onDevicePaired(request, total)
+                    if (qrJustConsumed) onQrConsumed()
+                }
+            }
+        }
+
+        fun streamLoop(name: String, topic: () -> String, onMessage: (String) -> Boolean) {
+            val thread = Thread({
+                while (!isCancelled.get()) {
+                    try {
+                        val currentTopic = topic()
+                        if (currentTopic.isBlank()) {
+                            Thread.sleep(200L)
+                            continue
+                        }
+                        NtfyClient.subscribeJsonStream(
+                            baseUrl = baseUrl,
+                            topic = currentTopic,
+                            isCancelled = { isCancelled.get() }
+                        ) { msg ->
+                            if (isCancelled.get()) {
+                                false
+                            } else {
+                                onMessage(msg.message?.trim() ?: "")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (!isCancelled.get()) {
+                            Log.w(TAG, "$name stream error, retrying in 2s: ${e.message}")
+                            try {
+                                Thread.sleep(2000L)
+                            } catch (_: InterruptedException) {
+                                break
+                            }
+                        }
+                    }
+                }
+            }, name)
+            thread.isDaemon = true
+            streamThreads.add(thread)
+            thread.start()
+        }
+
+        // PBKDF2 suy topic mã chạy nền để không chặn UI; QR sẵn sàng ngay.
         val setupThread = Thread({
             try {
-                val pairTopic = CryptoHelper.derivePairTopic(pairingCode)
-                pairTopicRef.set(pairTopic)
+                val qrPayload = QrPairingPayload(
+                    serverUrl = baseUrl,
+                    pairTopic = qrPairTopic,
+                    secret = qrSecret,
+                    expiresAtMs = sessionExpiresAtMs,
+                    senderName = senderName
+                ).encode()
+                val codePairTopic = CryptoHelper.derivePairTopic(pairingCode)
+                codePairTopicRef.set(codePairTopic)
                 val legacyTopic = CryptoHelper.deriveLegacyPairTopic(pairingCode)
                 if (isCancelled.get()) return@Thread
 
                 mainHandler.post {
                     if (isCancelled.get()) return@post
-                    onOtpReady(pairingCode, pairTopic)
+                    onCodeReady(pairingCode, qrPayload, sessionExpiresAtMs)
                     countDownTimer = object : CountDownTimer(SESSION_DURATION_MS, 1000L) {
                         override fun onTick(millisUntilFinished: Long) {
                             if (!isCancelled.get()) onTick(millisUntilFinished / 1000)
@@ -163,110 +295,83 @@ object NtfyPairingManager {
                         override fun onFinish() {
                             if (!isCancelled.get()) {
                                 isCancelled.set(true)
-                                gate.expire()
+                                qrGate.expire()
+                                codeGate.expire()
                                 onSessionExpired()
                             }
                         }
                     }.start()
                 }
 
-                // Kênh v3: HELLO tạo yêu cầu chờ, ACK xác nhận đã nhận khóa.
-                val hostThread = Thread({
-                    while (!isCancelled.get()) {
-                        try {
-                            NtfyClient.subscribeJsonStream(
-                                baseUrl = baseUrl,
-                                topic = pairTopicRef.get(),
-                                isCancelled = { isCancelled.get() }
-                            ) { msg ->
-                                if (isCancelled.get()) return@subscribeJsonStream false
-                                val content = msg.message?.trim() ?: ""
-                                val hello = PairingProtocol.parseHelloV3(content)
-                                when {
-                                    hello != null -> {
-                                        val (nonce, deviceId, deviceName) = hello
-                                        val (decision, request) = gate.onHello(
-                                            nonce, deviceId, deviceName,
-                                            System.currentTimeMillis()
-                                        )
-                                        Log.i(TAG, "HELLO v3 from $deviceId -> $decision")
-                                        if (decision == PairingGate.HelloDecision.PENDING_NEW &&
-                                            request != null
-                                        ) {
-                                            mainHandler.post {
-                                                if (!isCancelled.get()) onPairingRequest(request)
-                                            }
-                                        }
-                                    }
-                                    content.startsWith(PairingProtocol.PREFIX_ACK_V3) -> {
-                                        val nonce = content
-                                            .removePrefix(PairingProtocol.PREFIX_ACK_V3).trim()
-                                        val request = gate.onAck(nonce)
-                                        if (request != null) {
-                                            val total = gate.grantedCount()
-                                            mainHandler.post {
-                                                if (!isCancelled.get()) {
-                                                    onDevicePaired(request, total)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                true
-                            }
-                        } catch (e: Exception) {
-                            if (!isCancelled.get()) {
-                                Log.w(TAG, "Host stream error, retrying in 2s: ${e.message}")
-                                try {
-                                    Thread.sleep(2000L)
-                                } catch (_: InterruptedException) {
-                                    break
-                                }
+                // Kênh QR: HELLO mã hóa HKDF, ACK xác nhận đã nhận khóa.
+                streamLoop("NtfyHostQrPairingThread", { qrPairTopic }) { content ->
+                    val qrHello = PairingProtocol.parseQrHello(content)
+                    when {
+                        qrHello != null -> {
+                            val (nonce, cipher) = qrHello
+                            val plain = runCatching {
+                                CryptoHelper.decrypt(
+                                    cipher,
+                                    CryptoHelper.deriveQrHelloKey(qrSecret, nonce)
+                                )
+                            }.getOrNull()
+                            val parsed = plain?.let { PairingProtocol.parseHelloJson(it) }
+                            if (parsed != null && parsed.first == nonce) {
+                                handleHello(
+                                    qrGate, parsed.first, parsed.second, parsed.third,
+                                    PairingMethod.QR, qrPairTopic
+                                )
+                            } else {
+                                Log.w(TAG, "QR HELLO decrypt/parse failed, ignored")
                             }
                         }
+                        content.startsWith(PairingProtocol.PREFIX_ACK_V4) -> {
+                            handleAck(
+                                qrGate,
+                                content.removePrefix(PairingProtocol.PREFIX_ACK_V4).trim()
+                            )
+                        }
                     }
-                }, "NtfyHostPairingThread")
-                hostThread.isDaemon = true
-                streamThreads.add(hostThread)
-                hostThread.start()
+                    true
+                }
 
-                // Kênh legacy: chỉ phát hiện máy bản cũ để báo cập nhật.
-                val legacyThread = Thread({
-                    val seenLegacyNonces = HashSet<String>()
-                    while (!isCancelled.get()) {
-                        try {
-                            NtfyClient.subscribeJsonStream(
-                                baseUrl = baseUrl,
-                                topic = legacyTopic,
-                                isCancelled = { isCancelled.get() }
-                            ) { msg ->
-                                if (isCancelled.get()) return@subscribeJsonStream false
-                                val content = msg.message?.trim() ?: ""
-                                if (PairingProtocol.isLegacyHello(content)) {
-                                    val nonce = content.removePrefix("HELLO:").trim()
-                                    if (nonce.isNotBlank() && seenLegacyNonces.add(nonce)) {
-                                        Log.w(TAG, "Legacy pairing HELLO detected, not granting")
-                                        mainHandler.post {
-                                            if (!isCancelled.get()) onLegacyDeviceDetected()
-                                        }
-                                    }
-                                }
-                                true
-                            }
-                        } catch (e: Exception) {
-                            if (!isCancelled.get()) {
-                                try {
-                                    Thread.sleep(2000L)
-                                } catch (_: InterruptedException) {
-                                    break
-                                }
+                // Kênh mã 8 ký tự: HELLO v4 tạo yêu cầu chờ; HELLO v3/cũ
+                // trên cùng topic chỉ báo cập nhật, không cấp khóa.
+                streamLoop("NtfyHostCodePairingThread", { codePairTopicRef.get() }) { content ->
+                    val hello = PairingProtocol.parseHelloV4(content)
+                    when {
+                        hello != null -> handleHello(
+                            codeGate, hello.first, hello.second, hello.third,
+                            PairingMethod.CODE, codePairTopicRef.get()
+                        )
+                        content.startsWith(PairingProtocol.PREFIX_ACK_V4) -> handleAck(
+                            codeGate,
+                            content.removePrefix(PairingProtocol.PREFIX_ACK_V4).trim()
+                        )
+                        PairingProtocol.isLegacyHello(content) -> {
+                            Log.w(TAG, "Legacy pairing HELLO on code topic, not granting")
+                            mainHandler.post {
+                                if (!isCancelled.get()) onLegacyDeviceDetected()
                             }
                         }
                     }
-                }, "NtfyLegacyPairingThread")
-                legacyThread.isDaemon = true
-                streamThreads.add(legacyThread)
-                legacyThread.start()
+                    true
+                }
+
+                // Kênh legacy (trước đợt 3): chỉ phát hiện máy bản cũ.
+                val seenLegacyNonces = HashSet<String>()
+                streamLoop("NtfyLegacyPairingThread", { legacyTopic }) { content ->
+                    if (PairingProtocol.isLegacyHello(content)) {
+                        val nonce = content.substringAfter("HELLO:").trim()
+                        if (nonce.isNotBlank() && seenLegacyNonces.add(nonce)) {
+                            Log.w(TAG, "Legacy pairing HELLO detected, not granting")
+                            mainHandler.post {
+                                if (!isCancelled.get()) onLegacyDeviceDetected()
+                            }
+                        }
+                    }
+                    true
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Pairing session setup failed", e)
                 mainHandler.post {
@@ -281,13 +386,22 @@ object NtfyPairingManager {
         return handle
     }
 
+    /** Cách máy phụ xin ghép: quét QR v4 hoặc nhập mã 8 ký tự. */
+    sealed class ClientPairingMethod {
+        data class Qr(val payload: QrPairingPayload) : ClientPairingMethod()
+        data class Code(val pairingCode: String) : ClientPairingMethod()
+    }
+
     /**
-     * Máy phụ xin ghép: gửi HELLO v3 kèm tên/id thiết bị, chờ Lộc bấm
-     * Chấp nhận trên máy Sender (tối đa 5 phút), nhận GRANT v3, gửi ACK v3.
+     * Máy phụ xin ghép v4: gửi HELLO (QR: mã hóa HKDF; mã: PBKDF2 cho
+     * GRANT), chờ Lộc bấm Chấp nhận trên máy Sender (tối đa 5 phút, QR
+     * còn bị chặn bởi hạn dùng của QR), nhận GRANT v4 chứa topic/khóa
+     * riêng của chính máy này, gửi ACK v4. GRANT bản cũ -> báo cập nhật
+     * máy chính, không nhận khóa kênh chung.
      */
     fun performClientHandshake(
         baseUrl: String = NtfyClient.DEFAULT_SERVER_URL,
-        pairingCode: String,
+        method: ClientPairingMethod,
         deviceId: String,
         deviceName: String,
         onStatus: (statusMessage: String) -> Unit,
@@ -296,10 +410,14 @@ object NtfyPairingManager {
     ): PairingSessionHandle {
         val mainHandler = Handler(Looper.getMainLooper())
         val isCancelled = AtomicBoolean(false)
-        val cleanCode = CryptoHelper.normalizePairingCode(pairingCode)
         val nonce = CryptoHelper.generateRandomNonce(16)
         val hasCompleted = AtomicBoolean(false)
         val threads = mutableListOf<Thread>()
+
+        val effectiveBaseUrl = when (method) {
+            is ClientPairingMethod.Qr -> method.payload.serverUrl
+            is ClientPairingMethod.Code -> baseUrl
+        }
 
         fun failOnce(message: String) {
             if (hasCompleted.compareAndSet(false, true)) {
@@ -315,16 +433,35 @@ object NtfyPairingManager {
 
         val clientThread = Thread({
             mainHandler.post { onStatus("Đang kết nối tới kênh ghép nối...") }
-            // PBKDF2 suy topic chạy trong thread nền này.
-            val pairTopic = CryptoHelper.derivePairTopic(cleanCode)
+            // PBKDF2 suy topic mã chạy trong thread nền này; QR có sẵn topic.
+            val pairTopic = when (method) {
+                is ClientPairingMethod.Qr -> method.payload.pairTopic
+                is ClientPairingMethod.Code -> CryptoHelper.derivePairTopic(
+                    CryptoHelper.normalizePairingCode(method.pairingCode)
+                )
+            }
+            val timeoutMs = when (method) {
+                is ClientPairingMethod.Qr -> minOf(
+                    CLIENT_TIMEOUT_MS,
+                    (method.payload.expiresAtMs - System.currentTimeMillis())
+                        .coerceAtLeast(0L)
+                )
+                is ClientPairingMethod.Code -> CLIENT_TIMEOUT_MS
+            }
+            if (timeoutMs <= 0L) {
+                failOnce(
+                    "Mã QR đã hết hạn. Hãy bấm tạo mã mới trên máy chính rồi quét lại."
+                )
+                return@Thread
+            }
 
             val watchdogThread = Thread({
                 try {
-                    Thread.sleep(CLIENT_TIMEOUT_MS)
+                    Thread.sleep(timeoutMs)
                     if (!hasCompleted.get() && !isCancelled.get()) {
                         failOnce(
-                            "Hết thời gian chờ chấp nhận (5 phút). Hãy đảm bảo máy chính " +
-                                "đang mở mã ghép nối, đã cập nhật bản mới nhất và bấm " +
+                            "Hết thời gian chờ chấp nhận. Hãy đảm bảo máy chính " +
+                                "đang mở phiên ghép đôi, đã cập nhật bản mới nhất và bấm " +
                                 "Chấp nhận cho thiết bị này, rồi thử lại."
                         )
                     }
@@ -334,6 +471,23 @@ object NtfyPairingManager {
             threads.add(watchdogThread)
             watchdogThread.start()
 
+            fun helloMessage(): String = when (method) {
+                is ClientPairingMethod.Qr -> {
+                    val json = JSONObject().apply {
+                        put("nonce", nonce)
+                        put("deviceId", deviceId)
+                        put("deviceName", deviceName)
+                    }.toString()
+                    val cipher = CryptoHelper.encrypt(
+                        json,
+                        CryptoHelper.deriveQrHelloKey(method.payload.secret, nonce)
+                    )
+                    PairingProtocol.qrHelloMessage(nonce, cipher)
+                }
+                is ClientPairingMethod.Code ->
+                    PairingProtocol.helloMessage(nonce, deviceId, deviceName)
+            }
+
             val helloSenderThread = Thread({
                 var first = true
                 while (!hasCompleted.get() && !isCancelled.get()) {
@@ -342,9 +496,9 @@ object NtfyPairingManager {
                         first = false
                         if (!hasCompleted.get() && !isCancelled.get()) {
                             NtfyClient.publish(
-                                baseUrl = baseUrl,
+                                baseUrl = effectiveBaseUrl,
                                 topic = pairTopic,
-                                message = PairingProtocol.helloMessage(nonce, deviceId, deviceName),
+                                message = helloMessage(),
                                 noCache = true,
                                 firebase = false
                             )
@@ -368,7 +522,7 @@ object NtfyPairingManager {
 
             try {
                 NtfyClient.subscribeJsonStream(
-                    baseUrl = baseUrl,
+                    baseUrl = effectiveBaseUrl,
                     topic = pairTopic,
                     isCancelled = { isCancelled.get() || hasCompleted.get() }
                 ) { msg ->
@@ -377,21 +531,37 @@ object NtfyPairingManager {
                     }
                     val content = msg.message?.trim() ?: ""
                     when {
-                        content.startsWith(PairingProtocol.PREFIX_GRANT_V3) -> {
+                        content.startsWith(PairingProtocol.PREFIX_GRANT_V4) -> {
                             val cipher = content
-                                .removePrefix(PairingProtocol.PREFIX_GRANT_V3).trim()
+                                .removePrefix(PairingProtocol.PREFIX_GRANT_V4).trim()
                             mainHandler.post {
-                                onStatus("Máy chính đã chấp nhận. Đang giải mã khóa bảo mật...")
+                                onStatus("Máy chính đã chấp nhận. Đang giải mã khóa riêng...")
                             }
                             try {
-                                val pairKey = CryptoHelper.derivePairKey(cleanCode, nonce)
-                                val plainJson = CryptoHelper.decrypt(cipher, pairKey)
+                                val grantKey = when (method) {
+                                    is ClientPairingMethod.Qr -> CryptoHelper.deriveQrGrantKey(
+                                        method.payload.secret, nonce
+                                    )
+                                    is ClientPairingMethod.Code -> CryptoHelper.derivePairKey(
+                                        CryptoHelper.normalizePairingCode(method.pairingCode),
+                                        nonce
+                                    )
+                                }
+                                val plainJson = CryptoHelper.decrypt(cipher, grantKey)
                                 val obj = JSONObject(plainJson)
+                                val protocolVersion = obj.optInt("protocolVersion", 0)
+                                if (protocolVersion < CryptoHelper.PAIRING_PROTOCOL_VERSION) {
+                                    failOnce(
+                                        "Máy chính đang dùng bản cũ chưa có khóa riêng từng máy. " +
+                                            "Hãy cập nhật app trên máy chính lên bản mới nhất rồi ghép lại."
+                                    )
+                                    return@subscribeJsonStream false
+                                }
                                 val channelTopic = obj.getString("channelTopic")
                                 val aesKeyBase64 = obj.getString("aesKey")
-                                val srvUrl = obj.optString("serverUrl", baseUrl)
+                                val srvUrl = obj.optString("serverUrl", effectiveBaseUrl)
                                 NtfyClient.publish(
-                                    baseUrl = baseUrl,
+                                    baseUrl = effectiveBaseUrl,
                                     topic = pairTopic,
                                     message = PairingProtocol.ackMessage(nonce),
                                     noCache = true,
@@ -403,31 +573,41 @@ object NtfyPairingManager {
                                     }
                                 }
                             } catch (e: Exception) {
-                                Log.e(TAG, "Failed to decrypt GRANT v3 payload", e)
+                                Log.e(TAG, "Failed to decrypt GRANT v4 payload", e)
                                 failOnce(
-                                    "Giải mã khóa thất bại. Vui lòng kiểm tra lại mã " +
-                                        "ghép nối 8 ký tự: ${e.message}"
+                                    "Giải mã khóa thất bại. Hãy tạo phiên ghép mới trên " +
+                                        "máy chính rồi thử lại: ${e.message}"
                                 )
                             }
                             false
                         }
-                        content.startsWith(PairingProtocol.PREFIX_REJECT_V3) -> {
-                            val rest = content.removePrefix(PairingProtocol.PREFIX_REJECT_V3)
+                        content.startsWith(PairingProtocol.PREFIX_REJECT_V4) -> {
+                            val rest = content.removePrefix(PairingProtocol.PREFIX_REJECT_V4)
                             val rejectNonce = rest.substringBefore(":").trim()
+                            val reason = rest.substringAfter(":", "").trim()
                             if (rejectNonce == nonce) {
                                 failOnce(
-                                    "Máy chính đã từ chối yêu cầu ghép đôi này. " +
-                                        "Hãy tạo mã mới và thử lại nếu đây là thiết bị của bạn."
+                                    when (reason) {
+                                        "QR_ALREADY_USED" ->
+                                            "Mã QR này đã dùng cho một máy khác rồi. " +
+                                                "Hãy mở phiên ghép mới trên máy chính để lấy QR mới."
+                                        "KEYSTORE_ERROR" ->
+                                            "Máy chính không lưu được khóa riêng (Keystore lỗi). " +
+                                                "Hãy thử ghép lại."
+                                        else ->
+                                            "Máy chính đã từ chối yêu cầu ghép đôi này. " +
+                                                "Hãy tạo phiên mới và thử lại nếu đây là thiết bị của bạn."
+                                    }
                                 )
                                 false
                             } else {
                                 true
                             }
                         }
-                        content.startsWith("GRANT:") -> {
-                            // GRANT không v3 = máy chính bản cũ.
+                        PairingProtocol.isLegacyGrant(content) -> {
+                            // GRANT không v4 = máy chính bản cũ, kênh dùng chung.
                             failOnce(
-                                "Máy chính đang dùng bản cũ chưa hỗ trợ ghép đôi an toàn. " +
+                                "Máy chính đang dùng bản cũ chưa hỗ trợ khóa riêng từng máy. " +
                                     "Hãy cập nhật app trên máy chính lên bản mới nhất rồi ghép lại."
                             )
                             false
