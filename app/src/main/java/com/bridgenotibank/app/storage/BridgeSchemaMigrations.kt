@@ -78,11 +78,28 @@ object BridgeSchemaMigrations {
             accepted_at INTEGER NOT NULL,
             persisted_at INTEGER NOT NULL,
             acked_at INTEGER,
+            alerted_at INTEGER,
             PRIMARY KEY (recipient_id, event_id)
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS idx_inbox_seq ON inbox (recipient_id, server_sequence DESC)",
         "CREATE INDEX IF NOT EXISTS idx_inbox_server_seq ON inbox (server_sequence DESC)",
+        // Đợt 25: dấu vết eventId đã thấy khi dòng inbox bị prune (POS
+        // giữ 50 dòng, Receiver giữ 30 ngày). Replay cũ gặp tombstone
+        // thì Duplicate im lặng, không insert/thông báo lại. CREATE
+        // TABLE IF NOT EXISTS chạy trong onOpen nên bản đã cài tự có
+        // bảng; cột alerted_at của inbox được ADD COLUMN + backfill
+        // một lần trong BridgeDatabaseHelper (dữ liệu cũ coi như đã
+        // alert để không chuông lại hàng loạt).
+        """
+        CREATE TABLE IF NOT EXISTS inbox_tombstones (
+            recipient_id TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            seen_at INTEGER NOT NULL,
+            PRIMARY KEY (recipient_id, event_id)
+        )
+        """.trimIndent(),
+        "CREATE INDEX IF NOT EXISTS idx_inbox_tombstones_seen ON inbox_tombstones (recipient_id, seen_at)",
         """
         CREATE TABLE IF NOT EXISTS cursor (
             recipient_id TEXT PRIMARY KEY,

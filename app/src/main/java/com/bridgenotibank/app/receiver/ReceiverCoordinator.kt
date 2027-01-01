@@ -1,6 +1,7 @@
 package com.bridgenotibank.app.receiver
 
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
+import com.bridgenotibank.app.inbox.InboxAlertPolicy
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.mode.AppMode
@@ -47,6 +48,11 @@ class ReceiverCoordinator(
      * Handles incoming transaction event from the ntfy stream.
      * Guaranteed durable commit before alerting and ACK.
      */
+    // Đợt 25: synchronized để live + replay chạy song song không
+    // cùng thấy "chưa alerted" rồi chuông đôi; alert xong mới đánh
+    // dấu alerted_at nên crash giữa persist và alert còn replay
+    // alert lại thay vì Duplicate mất chuông vĩnh viễn.
+    @Synchronized
     fun processEvent(
         event: InboxEvent,
         nowMs: Long = System.currentTimeMillis(),
@@ -57,42 +63,68 @@ class ReceiverCoordinator(
     ): ReceiverEventResult {
         // 1. Durable SQLite commit
         val isNew = inboxRepo.persistEvent(event, nowMs)
-        if (!isNew) {
+        // Đợt 25: không insert được chưa chắc là Duplicate — dòng cũ
+        // chưa alerted (crash giữa persist và alert) phải alert lại
+        // bằng dữ liệu đã lưu; đã alerted/tombstone mới Duplicate.
+        val existing = if (isNew) null else runCatching {
+            inboxRepo.getEventById(event.recipientId, event.eventId)
+        }.getOrNull()
+        val decision = InboxAlertPolicy.decide(
+            isNew = isNew,
+            existingRowPresent = existing != null,
+            existingAlertedAt = existing?.alertedAt,
+            tombstoned = !isNew && existing == null && runCatching {
+                inboxRepo.isTombstoned(event.recipientId, event.eventId)
+            }.getOrDefault(false)
+        )
+        if (InboxAlertPolicy.isDuplicate(decision)) {
             return ReceiverEventResult.Duplicate(event.eventId)
         }
+        val alertEvent = existing ?: event
 
         // 2. Advance sequence cursor (đợt 14: lỗi ở bước phụ sau persist
         // không được ném ra ngoài, nếu không replay thành Duplicate và
         // mất chuông của tin đã lưu)
         runCatching {
-            if (event.serverSequence > inboxRepo.getCursor(event.recipientId)) {
-                inboxRepo.advanceCursor(event.recipientId, event.serverSequence, nowMs)
+            if (alertEvent.serverSequence > inboxRepo.getCursor(alertEvent.recipientId)) {
+                inboxRepo.advanceCursor(alertEvent.recipientId, alertEvent.serverSequence, nowMs)
             }
         }
 
         // 3. Evaluate 5-minute late cutoff
-        val ageMs = lateCheckNowMs - event.observedAt
+        val ageMs = lateCheckNowMs - alertEvent.observedAt
         if (ageMs > LATE_EVENT_CUTOFF_MS) {
-            runCatching { silentNotificationPoster?.invoke(event) }
-            return ReceiverEventResult.Silenced(event.eventId, SilenceReason.LATE_EVENT)
+            runCatching { silentNotificationPoster?.invoke(alertEvent) }
+            // Đợt 25: đã quyết định im lặng = đã xử lý alert, đánh dấu
+            // để replay sau không thông báo im lặng lặp lại.
+            runCatching {
+                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            }
+            return ReceiverEventResult.Silenced(alertEvent.eventId, SilenceReason.LATE_EVENT)
         }
 
         // 4. Evaluate Quiet Hours (đợt 14: fail-open — lỗi đọc lịch im
         // lặng thì vẫn chuông, không câm lặng/mất chuông vì lỗi phụ)
         if (runCatching { quietHoursScheduler.isQuietNow(AppMode.RECEIVER, nowMs) }.getOrDefault(false)) {
-            runCatching { silentNotificationPoster?.invoke(event) }
-            return ReceiverEventResult.Silenced(event.eventId, SilenceReason.QUIET_HOURS)
+            runCatching { silentNotificationPoster?.invoke(alertEvent) }
+            runCatching {
+                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            }
+            return ReceiverEventResult.Silenced(alertEvent.eventId, SilenceReason.QUIET_HOURS)
         }
 
         // 5. Post notification FIRST so audio/TTS errors never block the alert bar.
         // Đợt 18: TingTing/TTS bật thì notification im lặng (vẫn heads-up).
         val tingEnabled = runCatching { dbHelper.isTingTingEnabled(AppMode.RECEIVER) }.getOrDefault(true)
         val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false)
+        var notificationOk = false
         runCatching {
             if ((tingEnabled || ttsEnabled) && headsUpSilentNotificationPoster != null) {
-                headsUpSilentNotificationPoster.invoke(event)
-            } else {
-                notificationPoster?.invoke(event)
+                headsUpSilentNotificationPoster.invoke(alertEvent)
+                notificationOk = true
+            } else if (notificationPoster != null) {
+                notificationPoster.invoke(alertEvent)
+                notificationOk = true
             }
         }
 
@@ -113,18 +145,33 @@ class ReceiverCoordinator(
             ttsSpoken = runCatching {
                 // Đợt 13: mẫu câu custom + song ngữ trong player.
                 player.speakCredit(
-                    bankLabel = event.bankLabel,
-                    amountMinor = event.amountMinor,
-                    memo = event.memo,
-                    timeMs = event.observedAt,
+                    bankLabel = alertEvent.bankLabel,
+                    amountMinor = alertEvent.amountMinor,
+                    memo = alertEvent.memo,
+                    timeMs = alertEvent.observedAt,
                     modeProvider = modeProvider,
                     useAlarmStream = runCatching { dbHelper.isUseAlarmAudio() }.getOrDefault(false)
                 )
             }.getOrDefault(false)
         }
 
+        // Đợt 25: chỉ đánh dấu alerted sau khi alert thật sự phát.
+        // Mọi kênh đều lỗi thì để chưa alerted cho replay thử lại.
+        val anyConfigured = notificationPoster != null ||
+            headsUpSilentNotificationPoster != null || tingEnabled ||
+            (ttsEnabled && player != null)
+        if (InboxAlertPolicy.shouldMarkAlerted(
+                anyChannelSucceeded = notificationOk || audioPlayed || ttsSpoken,
+                anyChannelConfigured = anyConfigured
+            )
+        ) {
+            runCatching {
+                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            }
+        }
+
         return ReceiverEventResult.Alerted(
-            eventId = event.eventId,
+            eventId = alertEvent.eventId,
             audioPlayed = audioPlayed,
             ttsSpoken = ttsSpoken
         )

@@ -6,6 +6,7 @@ import android.util.Log
 import com.bridgenotibank.app.crypto.Base64Compat
 import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.mode.AppMode
+import com.bridgenotibank.app.update.PendingInstall
 import java.util.UUID
 
 /**
@@ -296,6 +297,48 @@ class AppConfigStore(
         get() = prefs.getLong(KEY_UPDATE_DOWNLOAD_STARTED_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_UPDATE_DOWNLOAD_STARTED_MS, value).apply()
 
+    /**
+     * Đợt 25: lượt cài cập nhật đã tải + kiểm SHA-256 xong nhưng
+     * chưa cài xong, lưu bền qua recreate/process death. Ghi bằng
+     * commit() để không mất khi process chết ngay sau khi tải xong.
+     * Null = không có lượt chờ.
+     */
+    var pendingInstall: PendingInstall?
+        get() {
+            val path = prefs.getString(KEY_PENDING_INSTALL_PATH, "") ?: ""
+            if (path.isBlank()) return null
+            return PendingInstall(
+                apkPath = path,
+                versionCode = prefs.getInt(KEY_PENDING_INSTALL_CODE, 0),
+                versionName = prefs.getString(KEY_PENDING_INSTALL_NAME, "") ?: "",
+                sha256 = prefs.getString(KEY_PENDING_INSTALL_SHA256, "") ?: "",
+                savedAtMs = prefs.getLong(KEY_PENDING_INSTALL_SAVED_MS, 0L)
+            )
+        }
+        set(value) {
+            if (value == null) {
+                clearPendingInstall()
+            } else {
+                prefs.edit()
+                    .putString(KEY_PENDING_INSTALL_PATH, value.apkPath)
+                    .putInt(KEY_PENDING_INSTALL_CODE, value.versionCode)
+                    .putString(KEY_PENDING_INSTALL_NAME, value.versionName)
+                    .putString(KEY_PENDING_INSTALL_SHA256, value.sha256)
+                    .putLong(KEY_PENDING_INSTALL_SAVED_MS, value.savedAtMs)
+                    .commit()
+            }
+        }
+
+    fun clearPendingInstall() {
+        prefs.edit()
+            .remove(KEY_PENDING_INSTALL_PATH)
+            .remove(KEY_PENDING_INSTALL_CODE)
+            .remove(KEY_PENDING_INSTALL_NAME)
+            .remove(KEY_PENDING_INSTALL_SHA256)
+            .remove(KEY_PENDING_INSTALL_SAVED_MS)
+            .commit()
+    }
+
     val isUpdateDownloadBusy: Boolean
         get() {
             val started = updateDownloadStartedMs
@@ -504,6 +547,11 @@ class AppConfigStore(
         private const val KEY_KNOWN_REMOTE_APK_SIZE = "known_remote_apk_size"
         private const val KEY_NOTIFIED_UPDATE_CODE = "notified_update_version_code"
         private const val KEY_UPDATE_DOWNLOAD_STARTED_MS = "update_download_started_ms"
+        private const val KEY_PENDING_INSTALL_PATH = "pending_install_apk_path"
+        private const val KEY_PENDING_INSTALL_CODE = "pending_install_version_code"
+        private const val KEY_PENDING_INSTALL_NAME = "pending_install_version_name"
+        private const val KEY_PENDING_INSTALL_SHA256 = "pending_install_sha256"
+        private const val KEY_PENDING_INSTALL_SAVED_MS = "pending_install_saved_ms"
         private const val KEY_CLOCK_ANCHOR_WALL_MS = "clock_anchor_wall_ms"
         private const val KEY_CLOCK_ANCHOR_ELAPSED_MS = "clock_anchor_elapsed_ms"
         private const val KEY_CLOCK_ANCHOR_BOOT_COUNT = "clock_anchor_boot_count"

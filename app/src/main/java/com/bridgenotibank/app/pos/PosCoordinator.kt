@@ -1,6 +1,7 @@
 package com.bridgenotibank.app.pos
 
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
+import com.bridgenotibank.app.inbox.InboxAlertPolicy
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.mode.AppMode
@@ -45,6 +46,10 @@ class PosCoordinator(
     }
 
     /** Xử lý sự kiện POS; TTS nằm ở service, không nằm trong coordinator này. */
+    // Đợt 25: synchronized + alerted_at như ReceiverCoordinator —
+    // crash giữa persist và alert thì replay alert lại, không mất
+    // chuông; live/replay song song không chuông đôi.
+    @Synchronized
     fun processEvent(
         event: InboxEvent,
         nowMs: Long = System.currentTimeMillis(),
@@ -55,32 +60,59 @@ class PosCoordinator(
     ): PosEventResult {
         // 1. Durable SQLite commit
         val isNew = inboxRepo.persistEvent(event, nowMs)
-        if (!isNew) {
+        // Đợt 25: dòng cũ chưa alerted phải alert lại; đã alerted
+        // hoặc còn tombstone (dòng đã prune khỏi 50) mới Duplicate.
+        val existing = if (isNew) null else runCatching {
+            inboxRepo.getEventById(event.recipientId, event.eventId)
+        }.getOrNull()
+        val decision = InboxAlertPolicy.decide(
+            isNew = isNew,
+            existingRowPresent = existing != null,
+            existingAlertedAt = existing?.alertedAt,
+            tombstoned = !isNew && existing == null && runCatching {
+                inboxRepo.isTombstoned(event.recipientId, event.eventId)
+            }.getOrDefault(false)
+        )
+        if (InboxAlertPolicy.isDuplicate(decision)) {
             return PosEventResult.Duplicate(event.eventId)
         }
+        val alertEvent = existing ?: event
 
         // 2. Strict 50-event bounded history pruning (đợt 14: lỗi bước phụ
-        // sau persist không ném ra ngoài, tránh replay Duplicate mất chuông)
-        runCatching { inboxRepo.pruneToHistoryLimit(event.recipientId, HISTORY_LIMIT) }
+        // sau persist không ném ra ngoài, tránh replay Duplicate mất chuông).
+        // Đợt 25: chỉ prune khi dòng mới; alert lại dòng cũ không prune
+        // để không tự xóa dòng sắp đánh dấu alerted.
+        if (isNew) {
+            runCatching {
+                inboxRepo.pruneToHistoryLimit(alertEvent.recipientId, HISTORY_LIMIT, nowMs)
+            }
+        }
 
         // 3. Advance sequence cursor
         runCatching {
-            if (event.serverSequence > inboxRepo.getCursor(event.recipientId)) {
-                inboxRepo.advanceCursor(event.recipientId, event.serverSequence, nowMs)
+            if (alertEvent.serverSequence > inboxRepo.getCursor(alertEvent.recipientId)) {
+                inboxRepo.advanceCursor(alertEvent.recipientId, alertEvent.serverSequence, nowMs)
             }
         }
 
         // 4. Check 5-minute late-event cutoff
-        val ageMs = lateCheckNowMs - event.observedAt
+        val ageMs = lateCheckNowMs - alertEvent.observedAt
         if (ageMs > LATE_EVENT_CUTOFF_MS) {
-            runCatching { silentNotificationFallback?.invoke(event) }
-            return PosEventResult.Silenced(event.eventId, PosSilenceReason.LATE_EVENT)
+            runCatching { silentNotificationFallback?.invoke(alertEvent) }
+            // Đợt 25: đã quyết định im lặng = đã xử lý, đánh dấu alerted.
+            runCatching {
+                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            }
+            return PosEventResult.Silenced(alertEvent.eventId, PosSilenceReason.LATE_EVENT)
         }
 
         // 5. Check Quiet Hours (đợt 14: fail-open — lỗi đọc lịch thì vẫn chuông)
         if (runCatching { quietHoursScheduler.isQuietNow(AppMode.POS, nowMs) }.getOrDefault(false)) {
-            runCatching { silentNotificationFallback?.invoke(event) }
-            return PosEventResult.Silenced(event.eventId, PosSilenceReason.QUIET_HOURS)
+            runCatching { silentNotificationFallback?.invoke(alertEvent) }
+            runCatching {
+                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            }
+            return PosEventResult.Silenced(alertEvent.eventId, PosSilenceReason.QUIET_HOURS)
         }
 
         // 6. Post notification FIRST so audio/overlay errors never block the alert bar.
@@ -88,11 +120,14 @@ class PosCoordinator(
         // heads-up) — một nguồn tiếng duy nhất, không chuông đôi.
         val tingEnabled = runCatching { dbHelper.isTingTingEnabled(AppMode.POS) }.getOrDefault(true)
         val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false)
+        var notificationOk = false
         runCatching {
             if ((tingEnabled || ttsEnabled) && headsUpSilentNotificationFallback != null) {
-                headsUpSilentNotificationFallback.invoke(event)
-            } else {
-                notificationFallback?.invoke(event)
+                headsUpSilentNotificationFallback.invoke(alertEvent)
+                notificationOk = true
+            } else if (notificationFallback != null) {
+                notificationFallback.invoke(alertEvent)
+                notificationOk = true
             }
         }
 
@@ -112,13 +147,28 @@ class PosCoordinator(
         val overlayEnabled = runCatching { overlayEnabledProvider() }.getOrDefault(true)
         if (overlayEnabled && controller != null && controller.canDrawOverlays()) {
             runCatching {
-                controller.showOrReplaceBanner(event)
+                controller.showOrReplaceBanner(alertEvent)
                 bannerShown = true
             }
         }
 
+        // Đợt 25: đánh dấu alerted sau khi alert phát; TTS ở service
+        // đọc sau Alerted, crash ở đoạn đó chỉ mất đọc, chuông/banner
+        // đã phát nên không alert lại.
+        val anyConfigured = notificationFallback != null ||
+            headsUpSilentNotificationFallback != null || tingEnabled || bannerShown
+        if (InboxAlertPolicy.shouldMarkAlerted(
+                anyChannelSucceeded = notificationOk || audioPlayed || bannerShown,
+                anyChannelConfigured = anyConfigured
+            )
+        ) {
+            runCatching {
+                inboxRepo.markAlerted(alertEvent.recipientId, alertEvent.eventId, nowMs)
+            }
+        }
+
         return PosEventResult.Alerted(
-            eventId = event.eventId,
+            eventId = alertEvent.eventId,
             audioPlayed = audioPlayed,
             bannerShown = bannerShown
         )
