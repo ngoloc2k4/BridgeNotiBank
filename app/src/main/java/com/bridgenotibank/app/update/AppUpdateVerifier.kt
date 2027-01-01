@@ -1,0 +1,127 @@
+package com.bridgenotibank.app.update
+
+import java.io.InputStream
+import java.security.MessageDigest
+
+/**
+ * Đợt 6: kiểm chứng bản cập nhật trong app, fail-closed.
+ *
+ * Thuần Kotlin (không Android) để unit test được: validate tên file APK
+ * lấy từ `version.json`, parse file `.sha256` của release, tính/so
+ * SHA-256 của APK đã tải, và quyết định APK archive có đúng app/bản mới
+ * hơn không. MainActivity chỉ wiring mạng + PackageManager + installer;
+ * bất kỳ bước nào ở đây không đạt thì không mở installer.
+ *
+ * Chữ ký APK không so ở đây: installer Android đã ép chữ ký khớp khi
+ * cập nhật đè, và SHA-256 khớp file checksum của chính release đã chặn
+ * file bị thay/tráo trên đường tải.
+ */
+object AppUpdateVerifier {
+
+    // Chỉ basename .apk an toàn: chữ/số và . _ -, không bắt đầu bằng dấu
+    // chấm/gạch, không ".." (chặn traversal), không '/', '\', '?', '#',
+    // khoảng trắng hay ký tự URL nào khác lọt vào URL tải.
+    private val APK_NAME_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*\\.apk$")
+
+    private val SHA256_HEX_REGEX = Regex("^[0-9a-fA-F]{64}$")
+
+    /** Trả tên APK nếu hợp lệ, null nếu phải từ chối tải. */
+    fun validApkName(raw: String?): String? {
+        // Không trim: khoảng trắng ở bất kỳ đâu cũng là tên xấu.
+        val name = raw.orEmpty()
+        if (name.isEmpty() || name.contains("..")) return null
+        if (name.any { it.isWhitespace() || it == '/' || it == '\\' || it == '?' || it == '#' }) {
+            return null
+        }
+        return name.takeIf { APK_NAME_REGEX.matches(it) }
+    }
+
+    /**
+     * Parse nội dung file `<apk>.sha256` (định dạng `sha256sum`:
+     * `<64 hex>  <tên file>`, hoặc chỉ riêng hash). Trả hash chữ thường,
+     * null nếu dòng đầu không bắt đầu bằng đúng 64 ký tự hex.
+     */
+    fun parseSha256File(content: String?): String? {
+        val firstLine = content
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.firstOrNull { it.isNotEmpty() }
+            ?: return null
+        val token = firstLine.split(Regex("\\s+")).firstOrNull().orEmpty()
+        return token.takeIf { SHA256_HEX_REGEX.matches(it) }?.lowercase()
+    }
+
+    /** SHA-256 hex chữ thường của toàn bộ stream (không đóng stream). */
+    fun sha256Hex(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    /** Hai hash có khớp không; sai định dạng ở bất kỳ phía nào = không khớp. */
+    fun hashesMatch(expectedHex: String?, actualHex: String?): Boolean {
+        val expected = expectedHex?.trim()?.lowercase().orEmpty()
+        val actual = actualHex?.trim()?.lowercase().orEmpty()
+        if (!SHA256_HEX_REGEX.matches(expected) || !SHA256_HEX_REGEX.matches(actual)) {
+            return false
+        }
+        // So sánh hằng thời gian cho gọn, tránh lộ vị trí lệch đầu tiên.
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.US_ASCII),
+            actual.toByteArray(Charsets.US_ASCII)
+        )
+    }
+
+    sealed class ArchiveDecision {
+        object Accept : ArchiveDecision()
+        data class Reject(val reason: String) : ArchiveDecision()
+    }
+
+    /**
+     * Quyết định có mở installer cho APK archive đã tải không.
+     *
+     * [archivePackageName]/[archiveVersionCode] lấy từ PackageManager,
+     * null nghĩa là không parse được APK -> từ chối. Archive phải đúng
+     * [expectedPackageName] (applicationId hiện tại), versionCode phải
+     * lớn hơn bản đang cài, và khớp [remoteVersionCode] từ version.json
+     * khi biết được (> 0).
+     */
+    fun decideArchive(
+        archivePackageName: String?,
+        archiveVersionCode: Long?,
+        expectedPackageName: String,
+        installedVersionCode: Long,
+        remoteVersionCode: Long?
+    ): ArchiveDecision {
+        if (archivePackageName.isNullOrBlank() || archiveVersionCode == null) {
+            return ArchiveDecision.Reject("không đọc được thông tin APK đã tải")
+        }
+        if (archivePackageName != expectedPackageName) {
+            return ArchiveDecision.Reject(
+                "APK thuộc ứng dụng khác ($archivePackageName)"
+            )
+        }
+        if (archiveVersionCode <= installedVersionCode) {
+            return ArchiveDecision.Reject(
+                "APK không mới hơn bản đang cài (code $archiveVersionCode)"
+            )
+        }
+        if (remoteVersionCode != null && remoteVersionCode > 0 &&
+            archiveVersionCode != remoteVersionCode
+        ) {
+            return ArchiveDecision.Reject(
+                "APK code $archiveVersionCode không khớp version.json ($remoteVersionCode)"
+            )
+        }
+        return ArchiveDecision.Accept
+    }
+}

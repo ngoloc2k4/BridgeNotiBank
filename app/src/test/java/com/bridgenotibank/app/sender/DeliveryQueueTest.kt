@@ -328,4 +328,46 @@ class DeliveryQueueTest {
         assertEquals(1, repo.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.FAILED))
         assertEquals(1, repo.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.SENT))
     }
+
+    // ------------------------------------------------------------------
+    // Đợt 6: retention hàng đợi (SENT 7 ngày, FAILED 30 ngày).
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `prune terminal removes old sent and failed but never pending`() {
+        val dayMs = 24L * 60 * 60 * 1000
+        val now = 100L * dayMs
+
+        fun seed(eventId: String, ageDays: Long, status: DeliveryStatus) {
+            repo.enqueue(item(eventId = eventId, createdAt = now - ageDays * dayMs))
+            when (status) {
+                DeliveryStatus.SENT ->
+                    repo.markSent(eventId, DeliveryChannel.NTFY, attempts = 1)
+                DeliveryStatus.FAILED ->
+                    repo.markFailed(eventId, DeliveryChannel.NTFY, attempts = 1, error = "x")
+                DeliveryStatus.PENDING -> Unit
+            }
+        }
+
+        seed("sent-old", ageDays = 8, status = DeliveryStatus.SENT)
+        seed("sent-new", ageDays = 6, status = DeliveryStatus.SENT)
+        seed("failed-29d", ageDays = 29, status = DeliveryStatus.FAILED)
+        seed("failed-31d", ageDays = 31, status = DeliveryStatus.FAILED)
+        // PENDING rất cũ không bị prune này xóa (expireOverdue xử lý riêng).
+        seed("pending-old", ageDays = 60, status = DeliveryStatus.PENDING)
+
+        assertEquals(2, repo.pruneTerminal(now))
+
+        assertNull(repo.find("sent-old", DeliveryChannel.NTFY))
+        assertNotNull(repo.find("sent-new", DeliveryChannel.NTFY))
+        assertNotNull(repo.find("failed-29d", DeliveryChannel.NTFY))
+        assertNull(repo.find("failed-31d", DeliveryChannel.NTFY))
+        assertEquals(
+            DeliveryStatus.PENDING,
+            repo.find("pending-old", DeliveryChannel.NTFY)?.status
+        )
+
+        // Prune lại ngay không xóa thêm gì.
+        assertEquals(0, repo.pruneTerminal(now))
+    }
 }

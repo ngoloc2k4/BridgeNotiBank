@@ -189,6 +189,27 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
         )
     }
 
+    /**
+     * Đợt 6: retention hàng đợi — dòng SENT cũ hơn 7 ngày và FAILED cũ
+     * hơn 30 ngày bị xóa (payload memo plaintext không giữ vô hạn; FAILED
+     * giữ đủ lâu để còn nhìn thấy trên dashboard). PENDING không bao giờ
+     * bị prune ở đây: [expireOverdue] chuyển nó thành FAILED trước, rồi
+     * mới tới lượt retention này. Tuổi tính theo created_at (dòng SENT/
+     * FAILED chốt trạng thái trong cửa sổ 30 phút sau khi tạo). Trả số
+     * dòng đã xóa. Không thêm index riêng: bảng bị chặn kích thước bởi
+     * chính retention này, quét toàn bảng khi prune là đủ rẻ.
+     */
+    @Synchronized
+    fun pruneTerminal(nowMs: Long): Int =
+        dbHelper.writableDatabase.delete(
+            TABLE,
+            "(status = 'SENT' AND created_at < ?) OR (status = 'FAILED' AND created_at < ?)",
+            arrayOf(
+                (nowMs - SENT_RETENTION_MS).toString(),
+                (nowMs - FAILED_RETENTION_MS).toString()
+            )
+        )
+
     @Synchronized
     fun countByStatus(status: DeliveryStatus): Int = count("status = ?", arrayOf(status.name))
 
@@ -263,6 +284,10 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
 
     companion object {
         const val TABLE = "delivery_queue"
+
+        /** Đợt 6: SENT giữ 7 ngày, FAILED giữ 30 ngày (xem [pruneTerminal]). */
+        const val SENT_RETENTION_MS: Long = 7L * 24 * 60 * 60 * 1000
+        const val FAILED_RETENTION_MS: Long = 30L * 24 * 60 * 60 * 1000
     }
 }
 
