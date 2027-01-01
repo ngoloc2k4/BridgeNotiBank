@@ -68,8 +68,12 @@ import com.bridgenotibank.app.sync.NtfyClient
 import com.bridgenotibank.app.sync.NtfyPairingManager
 import com.bridgenotibank.app.sync.NtfyReceiverService
 import com.bridgenotibank.app.sync.TelegramClient
+import com.bridgenotibank.app.sync.PairedDeviceStore
+import com.bridgenotibank.app.sync.PairingMethod
 import com.bridgenotibank.app.sync.PairingRequest
 import com.bridgenotibank.app.sync.PairingSessionHandle
+import com.bridgenotibank.app.sync.QrCodeBitmap
+import com.bridgenotibank.app.sync.QrPairingPayload
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -99,6 +103,7 @@ class MainActivity : Activity() {
     private lateinit var inboxRepository: InboxRepository
     private lateinit var deliveryQueue: DeliveryQueueRepository
     private lateinit var configStore: AppConfigStore
+    private lateinit var pairedDeviceStore: PairedDeviceStore
     private lateinit var audioPlayer: TingTingAudioPlayer
     private lateinit var ttsPlayer: AppTtsPlayer
     private lateinit var overlayController: PosOverlayController
@@ -286,6 +291,8 @@ class MainActivity : Activity() {
     private lateinit var cardReceiverUnpairedGuide: LinearLayout
     private lateinit var edtPairingCode: EditText
     private lateinit var btnSubmitPairing: Button
+    private lateinit var btnScanQrPairing: Button
+    private lateinit var btnScanQrPairingPaired: Button
     private lateinit var btnPastePairingOtp: Button
     private lateinit var txtNtfyPairingStatus: TextView
     private lateinit var edtNtfyServerUrlReceiver: EditText
@@ -299,6 +306,11 @@ class MainActivity : Activity() {
     private var activeClientPairingHandle: PairingSessionHandle? = null
     private var senderPairingDialog: AlertDialog? = null
     private var clientProgressDialog: AlertDialog? = null
+
+    private companion object {
+        const val REQUEST_CAMERA_QR = 2001
+        const val REQUEST_SCAN_QR = 2002
+    }
 
     // Audio & TTS Settings
     private lateinit var swTingTingAudio: Switch
@@ -422,6 +434,7 @@ class MainActivity : Activity() {
         inboxRepository = InboxRepository(dbHelper)
         deliveryQueue = DeliveryQueueRepository(dbHelper)
         configStore = AppConfigStore(applicationContext)
+        pairedDeviceStore = PairedDeviceStore(dbHelper, configStore)
         audioPlayer = TingTingAudioPlayer()
         ttsPlayer = AppTtsPlayer(applicationContext)
         overlayController = PosOverlayController(applicationContext, inboxRepository)
@@ -690,6 +703,8 @@ class MainActivity : Activity() {
         cardReceiverUnpairedGuide = findViewById(R.id.cardReceiverUnpairedGuide)
         edtPairingCode = findViewById(R.id.edtPairingCode)
         btnSubmitPairing = findViewById(R.id.btnSubmitPairing)
+        btnScanQrPairing = findViewById(R.id.btnScanQrPairing)
+        btnScanQrPairingPaired = findViewById(R.id.btnScanQrPairingPaired)
         btnPastePairingOtp = findViewById(R.id.btnPastePairingOtp)
         txtNtfyPairingStatus = findViewById(R.id.txtNtfyPairingStatus)
         edtNtfyServerUrlReceiver = findViewById(R.id.edtNtfyServerUrlReceiver)
@@ -927,23 +942,19 @@ class MainActivity : Activity() {
         }
 
         btnCopySenderChannel.setOnClickListener {
-            val topic = configStore.ntfyChannelTopic.trim()
-            if (topic.isNotBlank()) {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("Sender Channel", topic)
-                clipboard.setPrimaryClip(clip)
-                Toast.makeText(this, "Đã sao chép tên kênh bảo mật", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Kênh chưa khởi tạo. Bấm 'Tạo Mã Ghép Nối' để khởi tạo.", Toast.LENGTH_SHORT).show()
-            }
+            showRevokePairedDeviceDialog()
         }
 
         btnResetSenderKey.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Đổi Cặp Khóa Kênh Mới")
-                .setMessage("Bạn có chắc muốn đổi kênh phát và cặp khóa AES-256 mới không?\n\nLƯU Ý: Tất cả các máy phụ / POS cũ sẽ bị ngắt kết nối ngay lập tức và cần phải ghép lại bằng mã 8 ký tự mới.")
-                .setPositiveButton("Đổi Kênh Mới") { _, _ ->
-                    rotateSenderChannelAndKey()
+                .setTitle("Đổi Khóa Tất Cả Máy")
+                .setMessage(
+                    "Đổi topic + khóa riêng mới cho TẤT CẢ máy đã ghép?\n\n" +
+                        "Mọi máy phụ / POS sẽ phải ghép lại bằng QR hoặc mã 8 ký tự mới nhận tiếp được.\n" +
+                        "Nếu chỉ muốn ngắt một máy, hãy dùng 'Thu Hồi / Đổi Khóa Từng Thiết Bị' — máy còn lại không bị ảnh hưởng."
+                )
+                .setPositiveButton("Đổi Khóa Tất Cả") { _, _ ->
+                    rotateAllDeviceKeys()
                 }
                 .setNegativeButton("Hủy", null)
                 .show()
@@ -964,6 +975,13 @@ class MainActivity : Activity() {
         // Receiver Pairing Controls
         btnSubmitPairing.setOnClickListener {
             submitClientPairing()
+        }
+
+        btnScanQrPairing.setOnClickListener {
+            startQrScanPairing()
+        }
+        btnScanQrPairingPaired.setOnClickListener {
+            startQrScanPairing()
         }
 
         btnPastePairingOtp.setOnClickListener {
@@ -1007,6 +1025,7 @@ class MainActivity : Activity() {
                     configStore.ntfyChannelTopic = ""
                     configStore.ntfyAesKey = ""
                     configStore.ntfyLastSyncId = ""
+                    configStore.pairingProtocolVersion = 0
                     NtfyReceiverService.stopService(this)
                     updateNtfyStatusUi()
                     Toast.makeText(this, "Đã hủy ghép đôi thiết bị", Toast.LENGTH_SHORT).show()
@@ -3074,72 +3093,96 @@ Yêu cầu:
         }
     }
 
+    /**
+     * Tin mẫu kết nối: gửi riêng tới từng máy đang ghép bằng topic/khóa
+     * riêng của máy đó (đợt 5). Chưa có máy nào ghép v4 thì báo rõ,
+     * không gửi qua kênh dùng chung cũ.
+     */
     private fun sendNtfyConnectedSample(
         amountMinor: Long = 50_000L,
         bankLabel: String = "BridgeNotiBank",
         memo: String = "Kết nối thành công! Kiểm tra chuông & TTS",
-        silentSuccessToast: Boolean = false
+        silentSuccessToast: Boolean = false,
+        onlyDeviceId: String? = null
     ) {
-        val channelTopic = configStore.ntfyChannelTopic.trim()
-        val aesKeyBase64 = configStore.ntfyAesKey.trim()
         val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
-
-        if (channelTopic.isBlank() || aesKeyBase64.isBlank()) {
-            Toast.makeText(
-                this,
-                "Chưa có kênh ntfy. Hãy Tạo Mã Ghép Nối hoặc ghép đôi thiết bị trước!",
-                Toast.LENGTH_SHORT
-            ).show()
+        val targets = runCatching { pairedDeviceStore.activeDevices() }
+            .getOrDefault(emptyList())
+            .filter { onlyDeviceId == null || it.deviceId == onlyDeviceId }
+        if (targets.isEmpty()) {
+            if (!silentSuccessToast) {
+                Toast.makeText(
+                    this,
+                    "Chưa có máy nào ghép khóa riêng. Hãy bấm 'Tạo QR / Mã Ghép Nối' và ghép máy phụ trước!",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
             return
         }
 
         Thread {
-            try {
-                val keyBytes = Base64Compat.decode(aesKeyBase64)
-                val now = System.currentTimeMillis()
-                val payload = JSONObject().apply {
-                    put("eventId", "TEST-${UUID.randomUUID().toString().take(12)}")
-                    put("bank", bankLabel)
-                    put("amountMinor", amountMinor)
-                    put("memo", memo)
-                    put("txId", "CONNECTED-OK")
-                    put("timestamp", now)
-                    put("sourcePackage", packageName)
-                }.toString()
-
-                val cipherText = CryptoHelper.encrypt(payload, keyBytes)
-                val result = NtfyClient.publish(
-                    baseUrl = serverUrl,
-                    topic = channelTopic,
-                    message = cipherText,
-                    noCache = true,
-                    firebase = false,
-                    title = null,
-                    priority = 4
-                )
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        if (result.isSuccess) {
+            var sent = 0
+            var lastError: String? = null
+            for (device in targets) {
+                try {
+                    val aesKey = pairedDeviceStore.aesKeyBase64For(device)
+                    if (aesKey.isNullOrBlank()) {
+                        lastError = "Không đọc được khóa riêng của ${device.deviceName}"
+                        continue
+                    }
+                    val now = System.currentTimeMillis()
+                    val payload = JSONObject().apply {
+                        put("eventId", "TEST-${UUID.randomUUID().toString().take(12)}")
+                        put("bank", bankLabel)
+                        put("amountMinor", amountMinor)
+                        put("memo", memo)
+                        put("txId", "CONNECTED-OK")
+                        put("timestamp", now)
+                        put("sourcePackage", packageName)
+                    }.toString()
+                    val cipherText = CryptoHelper.encrypt(
+                        payload, Base64Compat.decode(aesKey)
+                    )
+                    val result = NtfyClient.publish(
+                        baseUrl = serverUrl,
+                        topic = device.channelTopic,
+                        message = cipherText,
+                        noCache = true,
+                        firebase = false,
+                        title = null,
+                        priority = 4
+                    )
+                    if (result.isSuccess) {
+                        sent++
+                    } else {
+                        lastError = result.exceptionOrNull()?.message
+                    }
+                } catch (e: Exception) {
+                    lastError = e.message
+                }
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    when {
+                        sent == targets.size -> {
                             if (!silentSuccessToast) {
                                 Toast.makeText(
                                     this,
-                                    "✅ Đã gửi tin mẫu kết nối thành công tới thiết bị nhận!",
+                                    "✅ Đã gửi tin mẫu tới $sent máy đã ghép!",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
-                        } else {
-                            Toast.makeText(
-                                this,
-                                "❌ Gửi tin mẫu thất bại: ${result.exceptionOrNull()?.message}",
-                                Toast.LENGTH_SHORT
-                            ).show()
                         }
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this, "❌ Lỗi gửi tin mẫu: ${e.message}", Toast.LENGTH_SHORT).show()
+                        sent > 0 -> Toast.makeText(
+                            this,
+                            "⚠️ Gửi được $sent/${targets.size} máy. Lỗi gần nhất: $lastError",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        else -> Toast.makeText(
+                            this,
+                            "❌ Gửi tin mẫu thất bại: $lastError",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -3246,23 +3289,42 @@ Yêu cầu:
             val batStr = if (batteryIgnored) "🟢 Đã tắt tối ưu pin (Chạy ngầm liên tục)" else "⚠️ Chưa tắt tối ưu pin (Có thể bị hệ thống ngắt)"
             txtSenderPermDetails.text = "$notiStr\n$batStr"
         }
+        // Đợt 5: mỗi máy một topic/khóa riêng; kênh dùng chung cũ (topic
+        // trong cấu hình Sender) đã ngừng phát, chỉ còn để cảnh báo ghép lại.
+        val pairedDevices = runCatching { pairedDeviceStore.allDevices() }
+            .getOrDefault(emptyList())
+        val activeDevices = pairedDevices.filter { it.isActive }
         if (::txtSenderChannelDetails.isInitialized) {
-            val topicDisplay = if (topic.isNotBlank()) topic else "(Tự động sinh khi tạo mã OTP hoặc bấm Đổi Kênh Mới)"
-            txtSenderChannelDetails.text = "📡 Kênh phát bí mật: $topicDisplay\n🔒 Chuẩn bảo mật: AES-256-GCM (Khóa riêng 256-bit)\n🌐 Máy chủ truyền tin: $currentServerUrl"
+            val legacyWarning = if (topic.isNotBlank() && activeDevices.isEmpty()) {
+                "\n⚠️ Kênh dùng chung cũ đã ngừng: hãy cập nhật máy phụ lên bản mới " +
+                    "và ghép lại từng máy bằng QR hoặc mã 8 ký tự để nhận khóa riêng."
+            } else {
+                ""
+            }
+            txtSenderChannelDetails.text =
+                "📡 Đang phát riêng cho ${activeDevices.size} máy đã ghép (mỗi máy một kênh + khóa riêng)" +
+                    "\n🔒 Chuẩn bảo mật: AES-256-GCM (Khóa riêng 256-bit từng máy)" +
+                    "\n🌐 Máy chủ truyền tin: $currentServerUrl" + legacyWarning
         }
         if (::txtSenderPairingChannelInfo.isInitialized) {
-            txtSenderPairingChannelInfo.text = "Kênh phát: ${if (topic.isNotBlank()) topic else "Sẵn sàng sinh"} | Chuẩn: AES-256-GCM"
+            txtSenderPairingChannelInfo.text =
+                "Máy đang nhận: ${activeDevices.size} | Mỗi máy một khóa riêng AES-256-GCM"
         }
         if (::txtPairedDevicesList.isInitialized) {
-            val devices = runCatching { dbHelper.getPairedDevices() }.getOrDefault(emptyList())
-            txtPairedDevicesList.text = if (devices.isEmpty()) {
+            txtPairedDevicesList.text = if (pairedDevices.isEmpty()) {
                 "📱 Thiết bị đã ghép: chưa có"
             } else {
                 val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-                "📱 Thiết bị đã ghép (${devices.size}):\n" + devices.joinToString("\n") { d ->
-                    "• ${d.deviceName} (${d.deviceId}) — ${fmt.format(Date(d.pairedAtMs))}" +
-                        if (d.needsRepair) " — cần ghép lại" else ""
-                }
+                "📱 Thiết bị đã ghép (${pairedDevices.size}):\n" +
+                    pairedDevices.joinToString("\n") { d ->
+                        val state = when {
+                            d.isActive -> "🟢 đang nhận (khóa riêng)"
+                            d.channelTopic.isBlank() || d.aesKeyEnc.isBlank() ->
+                                "⚠️ kênh chung cũ — cần ghép lại QR/mã để nhận khóa riêng"
+                            else -> "⚠️ cần ghép lại (đã đổi khóa)"
+                        }
+                        "• ${d.deviceName} (${d.deviceId}) — ${fmt.format(Date(d.pairedAtMs))} — $state"
+                    }
             }
         }
         configStore.lastSecretError?.let { secretError ->
@@ -3296,13 +3358,27 @@ Yêu cầu:
                 cardReceiverPairedStatus.visibility = View.VISIBLE
                 cardReceiverUnpairedGuide.visibility = View.GONE
                 if (::txtReceiverPairedDetails.isInitialized) {
-                    txtReceiverPairedDetails.text = "📡 Kênh nhận tin: $topic\n🔒 Mã hóa: AES-256-GCM (Đã lưu khóa bảo mật)\n🌐 Máy chủ ntfy: $currentServerUrl\n⚡ Dịch vụ nền: NtfyReceiverService đang nhận dữ liệu"
+                    // Đợt 5: kênh chung cũ phải ghép lại v4; cảnh báo rõ,
+                    // không treo và không tự cấp khóa mới âm thầm.
+                    val legacyWarning = if (configStore.hasLegacySharedChannel) {
+                        "\n⚠️ Đang dùng kênh dùng chung cũ: máy chính bản mới không còn phát " +
+                            "qua kênh này. Hãy cập nhật app trên máy chính rồi bấm " +
+                            "'Quét QR Ghép Lại' để nhận khóa riêng của máy này."
+                    } else {
+                        ""
+                    }
+                    txtReceiverPairedDetails.text =
+                        "📡 Kênh nhận riêng của máy này: $topic" +
+                            "\n🔒 Mã hóa: AES-256-GCM (khóa riêng đã lưu)" +
+                            "\n🌐 Máy chủ ntfy: $currentServerUrl" +
+                            "\n⚡ Dịch vụ nền: NtfyReceiverService đang nhận dữ liệu" +
+                            legacyWarning
                 }
             } else {
                 cardReceiverPairedStatus.visibility = View.GONE
                 cardReceiverUnpairedGuide.visibility = View.VISIBLE
                 if (::txtNtfyPairingStatus.isInitialized) {
-                    txtNtfyPairingStatus.text = "⚠️ Chưa kết nối: Mở app trên Máy Chủ (Sender) -> Bấm 'Tạo Mã Ghép Nối' -> Nhập mã 8 ký tự vào ô trên rồi bấm 'Xác Nhận Ghép Đôi'."
+                    txtNtfyPairingStatus.text = "⚠️ Chưa kết nối: Mở app trên Máy Chủ (Sender) -> Bấm 'Tạo QR / Mã Ghép Nối' -> Quét QR bằng nút trên, hoặc nhập mã 8 ký tự."
                     txtNtfyPairingStatus.setTextColor(getColor(R.color.color_text_secondary))
                 }
             }
@@ -3322,59 +3398,104 @@ Yêu cầu:
     }
 
     /**
-     * Xoay kênh + khóa AES mới. Mọi máy đã ghép phải ghép lại bằng mã mới.
-     * Trả false nếu không lưu được khóa vào Keystore (fail-closed).
+     * Đổi khóa toàn bộ: xoay topic/khóa riêng của mọi máy đã ghép, mọi máy
+     * phải ghép lại. Muốn ngắt một máy thì dùng thu hồi từng máy.
      */
-    private fun rotateSenderChannelAndKey(): Boolean {
-        val rawTopic = CryptoHelper.generateRandomChannelTopic()
-        val rawKey = Base64Compat.encodeToString(CryptoHelper.generateRandomKey32())
-        if (!configStore.saveNtfyAesKey(rawKey)) {
+    private fun rotateAllDeviceKeys() {
+        val devices = runCatching { pairedDeviceStore.allDevices() }.getOrDefault(emptyList())
+        if (devices.isEmpty()) {
+            // Chưa có máy nào: chỉ xóa kênh dùng chung cũ nếu còn.
+            configStore.ntfyChannelTopic = ""
+            configStore.ntfyAesKey = ""
+            updateNtfyStatusUi()
             Toast.makeText(
                 this,
-                "Đổi khóa thất bại: Keystore lỗi, khóa cũ vẫn giữ nguyên",
+                "Chưa có máy nào đã ghép. Hãy tạo QR / mã để ghép máy phụ.",
                 Toast.LENGTH_LONG
             ).show()
-            return false
+            return
         }
-        configStore.ntfyChannelTopic = rawTopic
-        runCatching { dbHelper.markAllPairedDevicesNeedRepair() }
+        val rotated = runCatching { pairedDeviceStore.rotateAllDeviceKeys() }.getOrDefault(0)
+        // Kênh dùng chung cũ không còn dùng nữa.
+        configStore.ntfyChannelTopic = ""
+        configStore.ntfyAesKey = ""
         updateNtfyStatusUi()
         Toast.makeText(
             this,
-            "Đã tạo kênh và khóa mới. Các máy phụ cần ghép lại bằng mã 8 ký tự mới.",
+            if (rotated == devices.size) {
+                "Đã đổi khóa cho $rotated máy. Từng máy hãy ghép lại bằng QR hoặc mã 8 ký tự mới."
+            } else {
+                "Đổi khóa được $rotated/${devices.size} máy (Keystore lỗi ở máy còn lại). " +
+                    "Máy đã đổi khóa cần ghép lại."
+            },
             Toast.LENGTH_LONG
         ).show()
-        return true
     }
 
+    /**
+     * Sổ thiết bị: chọn một máy để thu hồi riêng hoặc đổi khóa riêng.
+     * Thu hồi một máy chỉ xóa topic/khóa của máy đó và hủy các dòng gửi
+     * còn chờ của máy đó; máy còn lại nhận bình thường, không ghép lại.
+     */
     private fun showRevokePairedDeviceDialog() {
-        val devices = runCatching { dbHelper.getPairedDevices() }.getOrDefault(emptyList())
+        val devices = runCatching { pairedDeviceStore.allDevices() }.getOrDefault(emptyList())
         if (devices.isEmpty()) {
-            Toast.makeText(this, "Chưa có thiết bị nào đã ghép để thu hồi", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Chưa có thiết bị nào đã ghép", Toast.LENGTH_SHORT).show()
             return
         }
-        val labels = devices.map { "${it.deviceName} (${it.deviceId})" }.toTypedArray()
+        val labels = devices.map { d ->
+            val state = when {
+                d.isActive -> "đang nhận"
+                d.channelTopic.isBlank() || d.aesKeyEnc.isBlank() -> "kênh chung cũ, cần ghép lại"
+                else -> "cần ghép lại"
+            }
+            "${d.deviceName} (${d.deviceId}) — $state"
+        }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Thu hồi thiết bị đã ghép")
+            .setTitle("Thiết bị đã ghép (${devices.size})")
             .setItems(labels) { _, which ->
                 val target = devices[which]
                 AlertDialog.Builder(this)
-                    .setTitle("Thu hồi ${target.deviceName}?")
+                    .setTitle(target.deviceName)
                     .setMessage(
-                        "Thu hồi sẽ đổi kênh phát và khóa AES mới ngay lập tức.\n\n" +
-                            "• Máy ${target.deviceName} sẽ không nhận được giao dịch nữa.\n" +
-                            "• Các máy còn lại cũng phải ghép lại bằng mã 8 ký tự mới."
+                        "Mã máy: ${target.deviceId}\n\n" +
+                            "• Thu hồi: xóa kênh + khóa riêng của máy này, máy này " +
+                            "không nhận được giao dịch nữa. Các máy còn lại nhận bình thường.\n" +
+                            "• Đổi khóa riêng: máy này phải ghép lại bằng QR/mã mới nhận tiếp, " +
+                            "các máy còn lại không bị ảnh hưởng."
                     )
-                    .setPositiveButton("Thu hồi và đổi khóa") { _, _ ->
-                        if (rotateSenderChannelAndKey()) {
-                            runCatching { dbHelper.deletePairedDevice(target.deviceId) }
-                            updateNtfyStatusUi()
-                            Toast.makeText(
-                                this,
-                                "Đã thu hồi ${target.deviceName}. Các máy còn lại hãy ghép lại.",
-                                Toast.LENGTH_LONG
-                            ).show()
+                    .setPositiveButton("Thu hồi máy này") { _, _ ->
+                        runCatching {
+                            pairedDeviceStore.revokeDevice(target.deviceId)
+                            deliveryQueue.cancelPendingForDevice(target.deviceId)
                         }
+                        updateNtfyStatusUi()
+                        Toast.makeText(
+                            this,
+                            "Đã thu hồi ${target.deviceName}. Các máy còn lại vẫn nhận bình thường.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    .setNeutralButton("Đổi khóa riêng") { _, _ ->
+                        val ok = runCatching {
+                            pairedDeviceStore.rotateDeviceKey(target.deviceId)
+                        }.getOrDefault(false)
+                        if (ok) {
+                            runCatching {
+                                deliveryQueue.cancelPendingForDevice(target.deviceId)
+                            }
+                        }
+                        updateNtfyStatusUi()
+                        Toast.makeText(
+                            this,
+                            if (ok) {
+                                "Đã đổi khóa riêng của ${target.deviceName}. " +
+                                    "Máy đó hãy ghép lại bằng QR hoặc mã 8 ký tự."
+                            } else {
+                                "Đổi khóa thất bại: Keystore lỗi, khóa cũ vẫn giữ nguyên."
+                            },
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                     .setNegativeButton("Hủy", null)
                     .show()
@@ -3383,20 +3504,14 @@ Yêu cầu:
             .show()
     }
 
+    /**
+     * Phiên ghép đôi v4 trên máy Sender: hiện QR (mỗi QR một máy) + mã
+     * 8 ký tự dự phòng trong cùng dialog. Máy phụ xin ghép vẫn phải được
+     * bấm Chấp nhận mới được cấp topic/khóa riêng của chính máy đó.
+     */
     private fun showSenderPairingDialog() {
-        val credentials = configStore.ensureNtfyCredentials()
-        if (credentials == null) {
-            Toast.makeText(
-                this,
-                "Không mở được phiên ghép đôi: Keystore lỗi, chưa lưu được khóa bảo mật",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-        val (channelTopic, aesKeyBase64) = credentials
-        updateNtfyStatusUi()
-
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_sender_pairing, null, false)
+        val imgPairingQr = dialogView.findViewById<ImageView>(R.id.imgPairingQr)
         val txtPairingOtp = dialogView.findViewById<TextView>(R.id.txtPairingOtp)
         val txtPairingCountdown = dialogView.findViewById<TextView>(R.id.txtPairingCountdown)
         val txtPairingStatus = dialogView.findViewById<TextView>(R.id.txtPairingStatus)
@@ -3408,8 +3523,9 @@ Yêu cầu:
 
         var currentOtp = ""
         val serverDisplay = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+        val senderName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         txtPairingServerInfo?.text =
-            "🌐 Máy chủ ntfy: $serverDisplay — mỗi máy phụ phải được bạn bấm Chấp nhận mới nhận được khóa"
+            "🌐 Máy chủ ntfy: $serverDisplay — mỗi máy phụ được cấp khóa riêng sau khi bạn bấm Chấp nhận"
 
         val dialog = AlertDialog.Builder(this)
             .setView(dialogView)
@@ -3423,9 +3539,18 @@ Yêu cầu:
             activeHostPairingHandle?.cancel()
             activeHostPairingHandle = NtfyPairingManager.startHostSession(
                 baseUrl = serverDisplay,
-                channelTopic = channelTopic,
-                aesKeyBase64 = aesKeyBase64,
-                onOtpReady = { otp, pairTopic ->
+                senderName = senderName,
+                provisionDevice = { request ->
+                    // Cấp + lưu topic/khóa riêng của máy này trước khi gửi GRANT.
+                    runCatching {
+                        pairedDeviceStore.provisionDevice(
+                            deviceId = request.deviceId,
+                            deviceName = request.deviceName,
+                            nonce = request.nonce
+                        )
+                    }.getOrNull()
+                },
+                onCodeReady = { otp, qrPayload, _ ->
                     if (isFinishing || isDestroyed) return@startHostSession
                     currentOtp = otp
                     txtPairingOtp.text = if (otp.length == 8) {
@@ -3433,8 +3558,15 @@ Yêu cầu:
                     } else {
                         otp
                     }
+                    val qrBitmap = QrCodeBitmap.create(qrPayload)
+                    if (qrBitmap != null) {
+                        imgPairingQr?.setImageBitmap(qrBitmap)
+                        imgPairingQr?.visibility = View.VISIBLE
+                    } else {
+                        imgPairingQr?.visibility = View.GONE
+                    }
                     txtPairingStatus.text =
-                        "🟢 Đang mở phòng chờ. Máy phụ nhập mã 8 ký tự, bạn bấm Chấp nhận mới cấp khóa.\nKênh tạm: $pairTopic"
+                        "🟢 Đang mở phòng chờ. Máy phụ quét QR (1 QR cho 1 máy) hoặc nhập mã 8 ký tự, bạn bấm Chấp nhận mới cấp khóa riêng."
                     txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
                 },
                 onTick = { secondsRemaining ->
@@ -3446,20 +3578,21 @@ Yêu cầu:
                 },
                 onPairingRequest = { request ->
                     if (isFinishing || isDestroyed) return@startHostSession
+                    val via = if (request.method == PairingMethod.QR) "quét QR" else "nhập mã 8 ký tự"
                     txtPairingStatus.text =
-                        "📱 ${request.deviceName} đang xin ghép đôi, chờ bạn xác nhận..."
+                        "📱 ${request.deviceName} đang xin ghép đôi ($via), chờ bạn xác nhận..."
                     txtPairingStatus.setTextColor(getColor(R.color.color_warning))
                     AlertDialog.Builder(this)
                         .setTitle("Thiết bị xin ghép đôi")
                         .setMessage(
-                            "${request.deviceName}\nMã máy: ${request.deviceId}\n\n" +
+                            "${request.deviceName}\nMã máy: ${request.deviceId}\nCách ghép: $via\n\n" +
                                 "Chỉ chấp nhận nếu đây đúng là máy POS/máy phụ của bạn. " +
-                                "Chấp nhận sẽ cấp khóa nhận giao dịch cho máy này."
+                                "Chấp nhận sẽ cấp kênh + khóa riêng cho máy này."
                         )
                         .setPositiveButton("Chấp nhận") { _, _ ->
                             val ok = activeHostPairingHandle?.approvePairing(request.nonce) == true
                             txtPairingStatus.text = if (ok) {
-                                "✅ Đã chấp nhận ${request.deviceName}, đang cấp khóa..."
+                                "✅ Đã chấp nhận ${request.deviceName}, đang cấp khóa riêng..."
                             } else {
                                 "⚠️ Yêu cầu đã hết hạn, hãy để máy phụ gửi lại"
                             }
@@ -3474,17 +3607,13 @@ Yêu cầu:
                 },
                 onDevicePaired = { request, totalPaired ->
                     if (isFinishing || isDestroyed) return@startHostSession
-                    runCatching {
-                        dbHelper.upsertPairedDevice(
-                            deviceId = request.deviceId,
-                            deviceName = request.deviceName,
-                            nonce = request.nonce,
-                            pairedAtMs = System.currentTimeMillis()
-                        )
-                    }
+                    // Đã có máy ghép khóa riêng: kênh dùng chung cũ trên
+                    // máy Sender không còn vai trò gì, xóa để hết cảnh báo.
+                    configStore.ntfyChannelTopic = ""
+                    configStore.ntfyAesKey = ""
                     updateNtfyStatusUi()
                     txtPairingDevices.text = "📱 Đã ghép nối thành công trong phiên này: $totalPaired thiết bị"
-                    txtPairingStatus.text = "✅ Đã cấp khóa cho ${request.deviceName} (${request.deviceId})"
+                    txtPairingStatus.text = "✅ Đã cấp khóa riêng cho ${request.deviceName} (${request.deviceId})"
                     txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
                     Toast.makeText(this, "${request.deviceName} đã ghép nối thành công!", Toast.LENGTH_SHORT).show()
                     mainHandler.postDelayed({
@@ -3492,14 +3621,15 @@ Yêu cầu:
                             amountMinor = 10_000L,
                             bankLabel = "BridgeNotiBank",
                             memo = "Kết nối thành công! Máy nhận đã sẵn sàng",
-                            silentSuccessToast = true
+                            silentSuccessToast = true,
+                            onlyDeviceId = request.deviceId
                         )
                     }, 1500L)
                 },
                 onLegacyDeviceDetected = {
                     if (isFinishing || isDestroyed) return@startHostSession
                     txtPairingStatus.text =
-                        "⚠️ Phát hiện máy phụ bản cũ đang cố ghép. Hãy cập nhật app trên máy phụ lên bản mới nhất rồi ghép lại — bản cũ không được cấp khóa."
+                        "⚠️ Phát hiện máy phụ bản cũ đang cố ghép. Hãy cập nhật app trên máy phụ lên bản mới nhất rồi ghép lại bằng QR hoặc mã 8 ký tự — bản cũ không được cấp khóa."
                     txtPairingStatus.setTextColor(getColor(R.color.color_danger))
                 },
                 onError = { errMsg ->
@@ -3509,9 +3639,20 @@ Yêu cầu:
                 },
                 onSessionExpired = {
                     if (isFinishing || isDestroyed) return@startHostSession
-                    txtPairingCountdown.text = "⚠️ Mã đã hết hạn (10 phút)"
+                    txtPairingCountdown.text = "⚠️ QR và mã đã hết hạn (10 phút)"
                     txtPairingCountdown.setTextColor(getColor(R.color.color_danger))
-                    txtPairingStatus.text = "Phòng chờ đã đóng. Bấm 'Đổi Mã Ngẫu Nhiên Khác' để mở phòng mới."
+                    txtPairingStatus.text = "Phòng chờ đã đóng. Bấm 'Đổi Mã Ngẫu Nhiên Khác' để mở phiên mới."
+                },
+                onQrConsumed = {
+                    if (isFinishing || isDestroyed) return@startHostSession
+                    // Mỗi phiên QR một máy: đóng phiên, muốn thêm máy mở phiên mới.
+                    activeHostPairingHandle?.cancel()
+                    activeHostPairingHandle = null
+                    txtPairingCountdown.text = "✅ QR đã dùng xong"
+                    txtPairingStatus.text =
+                        "QR này đã cấp cho một máy và không dùng lại được. " +
+                            "Muốn ghép thêm máy, bấm 'Đổi Mã Ngẫu Nhiên Khác' để tạo QR mới."
+                    txtPairingStatus.setTextColor(getColor(R.color.color_inflow_green))
                 }
             )
         }
@@ -3520,7 +3661,7 @@ Yêu cầu:
 
         btnRegeneratePairingOtp.setOnClickListener {
             startNewHostSession()
-            Toast.makeText(this, "Đã tạo mã ngẫu nhiên mới!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã tạo QR và mã mới!", Toast.LENGTH_SHORT).show()
         }
 
         btnCopyPairingOtp.setOnClickListener {
@@ -3553,10 +3694,97 @@ Yêu cầu:
     private fun submitClientPairing() {
         val code = CryptoHelper.normalizePairingCode(edtPairingCode.text.toString())
         if (code.length != 8 || !code.all { it.isLetterOrDigit() }) {
-            Toast.makeText(this, "Vui lòng nhập đúng mã ghép nối 8 ký tự từ máy chính", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Vui lòng nhập đúng mã ghép nối 8 ký tự từ máy chính, hoặc quét QR", Toast.LENGTH_SHORT).show()
             return
         }
+        startClientHandshake(NtfyPairingManager.ClientPairingMethod.Code(code))
+    }
 
+    /**
+     * Quét QR ghép đôi: xin quyền camera đúng lúc bấm nút; bị từ chối thì
+     * báo rõ và vẫn còn đường nhập mã 8 ký tự.
+     */
+    private fun startQrScanPairing() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA_QR)
+            return
+        }
+        launchQrScanner()
+    }
+
+    private fun launchQrScanner() {
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(this, QrScanActivity::class.java),
+                REQUEST_SCAN_QR
+            )
+        }.onFailure {
+            Toast.makeText(
+                this,
+                "Không mở được camera quét QR. Hãy nhập mã 8 ký tự để ghép đôi.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CAMERA_QR) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                launchQrScanner()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Chưa có quyền camera")
+                    .setMessage(
+                        "App cần quyền camera để quét QR ghép đôi. Bạn vẫn ghép được " +
+                            "bằng cách nhập mã 8 ký tự hiển thị trên máy chính."
+                    )
+                    .setPositiveButton("Đã Hiểu") { d, _ -> d.dismiss() }
+                    .show()
+                if (::edtPairingCode.isInitialized) edtPairingCode.requestFocus()
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SCAN_QR) return
+        val error = data?.getStringExtra(QrScanActivity.EXTRA_QR_ERROR)
+        if (!error.isNullOrBlank()) {
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (resultCode != Activity.RESULT_OK) return
+        val qrText = data?.getStringExtra(QrScanActivity.EXTRA_QR_TEXT).orEmpty()
+        when (val parsed = QrPairingPayload.parse(qrText, System.currentTimeMillis())) {
+            is QrPairingPayload.ParseResult.Ok -> {
+                val senderLabel = parsed.payload.senderName.ifBlank { "máy chính" }
+                Toast.makeText(
+                    this,
+                    "Đã quét QR của $senderLabel, đang xin ghép đôi...",
+                    Toast.LENGTH_SHORT
+                ).show()
+                startClientHandshake(
+                    NtfyPairingManager.ClientPairingMethod.Qr(parsed.payload)
+                )
+            }
+            is QrPairingPayload.ParseResult.Error -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Không ghép được bằng QR này")
+                    .setMessage(parsed.message)
+                    .setPositiveButton("Đã Hiểu") { d, _ -> d.dismiss() }
+                    .show()
+            }
+        }
+    }
+
+    private fun startClientHandshake(method: NtfyPairingManager.ClientPairingMethod) {
         val density = resources.displayMetrics.density
         val padH = (24 * density).toInt()
         val padV = (16 * density).toInt()
@@ -3607,7 +3835,7 @@ Yêu cầu:
         activeClientPairingHandle?.cancel()
         activeClientPairingHandle = NtfyPairingManager.performClientHandshake(
             baseUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL },
-            pairingCode = code,
+            method = method,
             deviceId = configStore.deviceId,
             deviceName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
             onStatus = { status ->
@@ -3628,7 +3856,7 @@ Yêu cầu:
                             .setTitle("Ghép Đôi Thất Bại")
                             .setMessage(
                                 "Máy chính đã chấp nhận nhưng máy này không lưu được khóa " +
-                                    "bảo mật (Keystore lỗi) nên chưa ghép được. " +
+                                    "riêng (Keystore lỗi) nên chưa ghép được. " +
                                     "Hãy thử lại, khóa chưa được lưu dạng thường."
                             )
                             .setPositiveButton("Đã Hiểu") { d, _ -> d.dismiss() }
@@ -3639,17 +3867,20 @@ Yêu cầu:
                 configStore.ntfyChannelTopic = channelTopic
                 configStore.ntfyServerUrl = serverUrl
                 configStore.ntfyEnabled = true
+                configStore.pairingProtocolVersion = CryptoHelper.PAIRING_PROTOCOL_VERSION
+                // Kênh riêng mới: bỏ cursor của kênh cũ để không lỡ giao dịch.
+                configStore.ntfyLastSyncId = ""
 
                 // Start NtfyReceiverService immediately
                 NtfyReceiverService.startService(this@MainActivity)
 
                 if (!isFinishing && !isDestroyed) {
-                    edtPairingCode.setText("")
+                    if (::edtPairingCode.isInitialized) edtPairingCode.setText("")
                     updateNtfyStatusUi()
 
                     AlertDialog.Builder(this)
                         .setTitle("🎉 Ghép Đôi Thành Công!")
-                        .setMessage("Đã hoàn tất bắt tay P2P không qua server trung gian.\n\nKênh nhận tin: $channelTopic\nMã hóa bảo mật: AES-256-GCM\n\nTrạm thu ngân đang tự động lắng nghe giao dịch trực tiếp trong nền.")
+                        .setMessage("Đã nhận kênh + khóa riêng của máy này.\n\nKênh nhận tin: $channelTopic\nMã hóa bảo mật: AES-256-GCM\n\nMáy này đang tự động lắng nghe giao dịch trực tiếp trong nền.")
                         .setPositiveButton("Bắt Đầu Sử Dụng") { d, _ -> d.dismiss() }
                         .show()
                 }

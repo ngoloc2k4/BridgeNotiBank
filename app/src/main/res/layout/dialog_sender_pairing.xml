@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:lineSpacingExtra="2dp"
-            android:text="Mở máy POS hoặc Receiver, vào Cài Đặt ➔ Đồng Bộ &amp; Ghép Nối và nhập mã 8 ký tự dưới đây, rồi bấm Chấp nhận trên máy này để cấp khóa AES-256-GCM."
+            android:text="Mở máy POS hoặc Receiver, bấm 'Quét QR Ghép Đôi' và quét mã QR dưới đây (mỗi QR chỉ dùng cho 1 máy), hoặc nhập mã 8 ký tự. Sau đó bấm Chấp nhận trên máy này để cấp khóa riêng cho máy đó."
             android:textColor="@color/color_text_secondary"
             android:textSize="12sp" />
 
@@ -37,8 +37,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="🌐 Máy chủ ntfy: https://ntfy.sh (1 mã kết nối được nhiều máy cùng lúc)"
+            android:text="🌐 Máy chủ ntfy: https://ntfy.sh"
             android:textColor="@color/color_inflow_green"
+            android:textSize="11sp" />
+
+        <!-- QR ghép đôi v4: mỗi QR một máy, hết hạn theo phiên -->
+        <ImageView
+            android:id="@+id/imgPairingQr"
+            android:layout_width="240dp"
+            android:layout_height="240dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="14dp"
+            android:background="#FFFFFF"
+            android:contentDescription="Mã QR ghép đôi"
+            android:padding="8dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="Quét QR bằng máy POS / máy phụ. QR chỉ dùng được cho 1 máy, muốn thêm máy hãy tạo phiên mới."
+            android:textColor="@color/color_text_secondary"
             android:textSize="11sp" />
 
         <!-- OTP Box Container -->

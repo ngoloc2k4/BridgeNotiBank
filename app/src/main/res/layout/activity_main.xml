@@ -1425,7 +1425,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="Tạo mã 8 ký tự (hiệu lực 10 phút) để chia sẻ kênh nhận biến động số dư. Mở máy POS hoặc máy phụ, nhập mã này rồi bấm Chấp nhận trên máy chính để cấp khóa."
+                        android:text="Tạo QR ghép đôi (mỗi QR cho 1 máy) hoặc mã 8 ký tự, hiệu lực 10 phút. Máy POS / máy phụ quét QR hoặc nhập mã, rồi bạn bấm Chấp nhận trên máy chính để cấp khóa riêng cho máy đó."
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp" />
 
@@ -1440,7 +1440,7 @@
                         android:paddingTop="8dp"
                         android:paddingRight="16dp"
                         android:paddingBottom="8dp"
-                        android:text="🔑 Tạo Mã Ghép Nối 10 Phút"
+                        android:text="🔑 Tạo QR / Mã Ghép Nối 10 Phút"
                         android:textAllCaps="false"
                         android:textColor="@color/color_white"
                         android:textSize="13sp"
@@ -2914,7 +2914,7 @@
                                 android:paddingTop="6dp"
                                 android:paddingRight="10dp"
                                 android:paddingBottom="6dp"
-                                android:text="📋 Sao Chép Kênh"
+                                android:text="📋 Xem Thiết Bị Đã Ghép"
                                 android:textAllCaps="false"
                                 android:textColor="@color/color_brand_blue"
                                 android:textSize="11sp"
@@ -2932,7 +2932,7 @@
                                 android:paddingTop="6dp"
                                 android:paddingRight="10dp"
                                 android:paddingBottom="6dp"
-                                android:text="🔄 Đổi Kênh Mới"
+                                android:text="🔄 Đổi Khóa Tất Cả Máy"
                                 android:textAllCaps="false"
                                 android:textColor="@color/color_danger"
                                 android:textSize="11sp"
@@ -2962,7 +2962,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:lineSpacingExtra="2dp"
-                            android:text="• Bấm nút dưới để tạo mã ghép nối 8 ký tự (hiệu lực 10 phút).\n• Mỗi máy POS / máy phụ xin ghép đều phải được bạn bấm Chấp nhận mới nhận được khóa.\n• Thu hồi một máy sẽ đổi khóa, các máy còn lại phải ghép lại."
+                            android:text="• Bấm nút dưới để tạo QR ghép đôi (mỗi QR cho 1 máy) hoặc mã 8 ký tự, hiệu lực 10 phút.\n• Mỗi máy POS / máy phụ có khóa riêng và phải được bạn bấm Chấp nhận mới nhận được khóa.\n• Thu hồi một máy chỉ ngắt máy đó, các máy còn lại nhận bình thường."
                             android:textColor="@color/color_text_secondary"
                             android:textSize="12sp" />
 
@@ -2977,7 +2977,7 @@
                             android:paddingTop="10dp"
                             android:paddingRight="16dp"
                             android:paddingBottom="10dp"
-                            android:text="🔑 Tạo Mã Ghép Nối 10 Phút"
+                            android:text="🔑 Tạo QR / Mã Ghép Nối 10 Phút"
                             android:textAllCaps="false"
                             android:textColor="@color/color_white"
                             android:textSize="14sp"
@@ -3004,7 +3004,7 @@
                             android:paddingTop="6dp"
                             android:paddingRight="10dp"
                             android:paddingBottom="6dp"
-                            android:text="🚫 Thu Hồi Thiết Bị Đã Ghép"
+                            android:text="🚫 Thu Hồi / Đổi Khóa Từng Thiết Bị"
                             android:textAllCaps="false"
                             android:textColor="@color/color_danger"
                             android:textSize="11sp"
@@ -3203,6 +3203,23 @@
                             android:textSize="12sp" />
 
                         <Button
+                            android:id="@+id/btnScanQrPairingPaired"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="42dp"
+                            android:paddingLeft="14dp"
+                            android:paddingTop="8dp"
+                            android:paddingRight="14dp"
+                            android:paddingBottom="8dp"
+                            android:text="📷 Quét QR Ghép Lại (Khóa Riêng)"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_brand_blue"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
                             android:id="@+id/btnUnpairNtfy"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -3240,7 +3257,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="NHẬP MÃ GHÉP NỐI 6 SỐ"
+                                android:text="GHÉP ĐÔI VỚI MÁY CHÍNH"
                                 android:textColor="@color/color_text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -3264,9 +3281,26 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:lineSpacingExtra="2dp"
-                            android:text="1. Mở app trên Máy Chủ (Sender).\n2. Bấm nút 'Tạo Mã Ghép Nối 10 Phút' để lấy mã 8 ký tự.\n3. Nhập mã vào ô dưới đây, bấm 'Xác Nhận Ghép Đôi' rồi bấm Chấp nhận trên máy chính."
+                            android:text="Cách nhanh: mở app trên Máy Chủ (Sender), bấm 'Tạo QR / Mã Ghép Nối', rồi bấm nút Quét QR dưới đây.\nCách dự phòng: nhập mã 8 ký tự vào ô dưới, bấm 'Xác Nhận Ghép Đôi'.\nCuối cùng bấm Chấp nhận trên máy chính để nhận khóa riêng."
                             android:textColor="@color/color_text_secondary"
                             android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnScanQrPairing"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_shimmer_btn"
+                            android:minHeight="46dp"
+                            android:paddingLeft="16dp"
+                            android:paddingTop="10dp"
+                            android:paddingRight="16dp"
+                            android:paddingBottom="10dp"
+                            android:text="📷 Quét QR Ghép Đôi"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
