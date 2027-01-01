@@ -123,9 +123,23 @@ class ReminderNotificationGateTest {
     @Test
     fun `seen notifications nhan dien dang lai y het`() {
         val seen = ReminderNotificationGate.SeenNotifications(maxEntries = 2)
-        assertTrue(!seen.checkAndRemember("key1", "hash-a"))
-        assertTrue(seen.checkAndRemember("key1", "hash-a"))
+        assertTrue(!seen.hasSeen("key1", "hash-a"))
+        seen.remember("key1", "hash-a")
+        assertTrue(seen.hasSeen("key1", "hash-a"))
         // Cùng key nhưng nội dung đổi: không phải đăng lại y hệt.
-        assertTrue(!seen.checkAndRemember("key1", "hash-b"))
+        assertTrue(!seen.hasSeen("key1", "hash-b"))
+    }
+
+    // Đợt 22: kiểm tra không ghi nhớ — lần đầu lỗi trước claim thì
+    // re-post cùng key/nội dung không bị coi là đã thấy (đường hồi
+    // phục còn mở); chỉ sau khi remember (claim xong) mới chặn.
+    @Test
+    fun `kiem tra khong ghi nho de con duong hoi phuc repost`() {
+        val seen = ReminderNotificationGate.SeenNotifications()
+        assertTrue(!seen.hasSeen("key1", "hash-a"))
+        // Lỗi trước claim: không remember -> re-post vẫn chưa thấy.
+        assertTrue(!seen.hasSeen("key1", "hash-a"))
+        seen.remember("key1", "hash-a")
+        assertTrue(seen.hasSeen("key1", "hash-a"))
     }
 }

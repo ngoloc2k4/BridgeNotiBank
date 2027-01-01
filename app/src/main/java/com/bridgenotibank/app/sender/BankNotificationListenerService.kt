@@ -141,8 +141,11 @@ class BankNotificationListenerService : NotificationListenerService() {
                 text = text.ifBlank { bigText },
                 whenMs = notification.`when`,
                 postTimeMs = sbn.postTime,
+                // Đợt 22: chỉ kiểm tra, CHƯA ghi nhớ — ghi nhớ sau khi
+                // claim xong (xem dưới) để lỗi trước claim còn đường
+                // hồi phục bằng re-post, không bị cổng nhắc lại chặn.
                 sameKeySameContentSeen =
-                    seenNotifications.checkAndRemember(sbnKey, contentFingerprint)
+                    seenNotifications.hasSeen(sbnKey, contentFingerprint)
             )
             val selfDeclared = ReminderNotificationGate.selfDeclaredReminder(reminderSignals)
             if (selfDeclared is ReminderNotificationGate.Verdict.Block) {
@@ -199,7 +202,13 @@ class BankNotificationListenerService : NotificationListenerService() {
                 return
             }
 
-            val now = System.currentTimeMillis()
+            // Đợt 22: một hệ giờ duy nhất cho dedupe/hàng đợi — giờ đã
+            // qua guard nhảy đồng hồ như flush/expire đợt 20. Trước đây
+            // claim/createdAt/next_attempt_at đóng dấu giờ tường: đồng
+            // hồ nhảy tiến làm dòng retry nằm ở tương lai theo giờ tin
+            // được (worker quay vòng), nhảy lùi treo retry đúng bằng độ
+            // lệch và kéo dài cửa sổ dedupe nuốt giao dịch thật.
+            val now = configStore.trustedNowMs()
 
             // Đợt 9 [Cao]: đọc danh sách máy ghép TRƯỚC claim. Trước đây
             // activeDevices() lỗi bị runCatching thành rỗng sau khi claim
@@ -285,12 +294,19 @@ class BankNotificationListenerService : NotificationListenerService() {
                     }
                 }
             }
+            // Đợt 22: claim đã xong (New hoặc Duplicate đều là đã xử
+            // lý) mới ghi nhớ cho cổng nhắc lại; mọi đường return/throw
+            // trước đây không ghi nhớ nên re-post còn xử lý lại được.
+            seenNotifications.remember(sbnKey, contentFingerprint)
             if (claim is DedupeClaim.Duplicate) {
                 Log.i(TAG, "Duplicate suppressed (${claim.reason}) eventId=${claim.eventId}")
                 return
             }
             if (enqueued > 0) {
-                DeliveryWorker.scheduleNext(applicationContext)
+                // Đợt 22: lỗi hẹn worker không được nuốt chuông/TTS +
+                // broadcast của giao dịch vừa enqueue thành công.
+                runCatching { DeliveryWorker.scheduleNext(applicationContext) }
+                    .onFailure { Log.w(TAG, "Hẹn DeliveryWorker lỗi: ${it.message}") }
             }
 
             // 4. Play TingTing & Vietnamese TTS announcement
@@ -357,7 +373,8 @@ class BankNotificationListenerService : NotificationListenerService() {
         when (val decision = TelegramReminder.decide(
             text = fullContent,
             candidates = candidates,
-            nowMs = System.currentTimeMillis(),
+            // Đợt 22: observedAt nay theo giờ tin được nên mốc so cũng vậy.
+            nowMs = configStore.trustedNowMs(),
             quietHours = isSenderQuiet(),
             rateLimiter = reminderRateLimiter
         )) {

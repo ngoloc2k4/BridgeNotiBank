@@ -117,6 +117,17 @@ object BankNotificationParser {
 
     private val DEBIT_AMOUNT_REGEX = Regex("""(?:^|\s)-\s*[0-9]{1,3}(?:[.,][0-9]{3})+""")
 
+    // Đợt 22: khuyến mãi/duyệt vay/tăng hạn mức có dấu "+số tiền" bị
+    // báo thành tiền về ("Nhận ngay +500.000 VND khi mở thẻ tín dụng",
+    // "Bạn được duyệt vay +50.000.000 VND", "Hạn mức thẻ tăng
+    // +10.000.000 VND"). Guard hẹp trên guardContent (đã bỏ memo nên
+    // memo chứa các cụm này không giết credit thật); không chặn chữ
+    // "ưu đãi/khuyến mãi" trần vì footer quảng cáo hay đi kèm credit
+    // thật, và "giải ngân vào TK" là tiền vào thật nên không chặn.
+    private val PROMO_CREDIT_REGEX = Regex(
+        """(?<![\p{L}])(?:duyệt\s+vay|duyet\s+vay|phê\s+duyệt\s+(?:vay|khoản\s+vay|hạn\s+mức)|phe\s+duyet\s+(?:vay|khoan\s+vay|han\s+muc)|được\s+duyệt\s+(?:vay|khoản\s+vay|hạn\s+mức)|duoc\s+duyet\s+(?:vay|khoan\s+vay|han\s+muc)|hạn\s+mức[^.\n]{0,40}?(?:tăng|nâng|cấp\s+mới)|han\s+muc[^.\n]{0,40}?(?:tang|nang|cap\s+moi)|(?:tăng|nâng)\s+hạn\s+mức|(?:tang|nang)\s+han\s+muc|khi\s+(?:mở\s+thẻ|đăng\s+ký|giới\s+thiệu)|khi\s+(?:mo\s+the|dang\s+ky|gioi\s+thieu)|giới\s+thiệu\s+bạn|gioi\s+thieu\s+ban)(?![\p{L}])"""
+    )
+
     /** Cụm dễ gây báo giả: bỏ khỏi text dùng để xét chỉ dấu credit/debit. */
     private fun stripFalseCreditPhrases(lowerContent: String): String =
         lowerContent
@@ -162,9 +173,11 @@ object BankNotificationParser {
     // đây cắt ở phẩy đầu tiên nên hai giao dịch cùng tiền, memo chỉ khác
     // sau phẩy bị dedupe lớp (c) nuốt mất một. Chỉ dừng trước nhãn
     // trường ngân hàng đứng sau phẩy/chấm (Ma GD/Ref/Số dư...) để không
-    // nuốt mã GD/số dư vào memo; chấm vẫn là ranh giới câu.
+    // nuốt mã GD/số dư vào memo; chấm vẫn là ranh giới câu. Đợt 22:
+    // chấm giữa hai chữ số (phân cách nghìn) thuộc memo, nhãn Ma/Mã
+    // trần cũng là điểm dừng — cùng ranh giới MemoSegment.
     private val MEMO_PATTERNS = listOf(
-        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.\n|]+?)(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+((?:[^.,\n|]+|,(?!\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|\s*SD\s*:)|(?<=\d)\.(?=\d))+)""", RegexOption.IGNORE_CASE),
         Regex("""(?:tu|từ|from)\s+([A-Za-z0-9\s]+?)(?:den|đến|toi|tới|vao|vào|\.|\|)""", RegexOption.IGNORE_CASE)
     )
 
@@ -220,8 +233,20 @@ object BankNotificationParser {
         }
     }
 
+    /**
+     * Đợt 22: trần độ dài memo. Memo không trần (nhất là qua custom
+     * regex `(.*)`) dài quá ~4.000 ký tự làm Telegram trả 400 FAILED
+     * vĩnh viễn phía Telegram trong khi ntfy vẫn gửi, và card POS cao
+     * quá màn hình. Cắt nhất quán ở parser để dedupe/display cùng một
+     * memo.
+     */
+    const val MAX_MEMO_LENGTH = 1000
+
     const val DEFAULT_AMOUNT_REGEX = """[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?"""
-    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.\n|]+?)(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)"""
+    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+((?:[^.,\n|]+|,(?!\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|\s*SD\s*:)|(?<=\d)\.(?=\d))+)"""
+
+    /** DEFAULT_MEMO_REGEX trước đợt 22, đã lưu thành custom ở máy cũ. */
+    private const val LEGACY_DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.\n|]+?)(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)"""
     const val DEFAULT_TXID_REGEX = """(?<![\p{L}])(?:Ma GD|Mã GD|GD|FT|Ref|Trace)(?![\p{L}])[:\s#]*([A-Za-z0-9]{6,24})"""
 
     /**
@@ -269,25 +294,47 @@ object BankNotificationParser {
         if (DEBIT_PHRASE_REGEX.containsMatchIn(guardContent) ||
             (PAYMENT_SUCCESS_REGEX.containsMatchIn(guardContent) &&
                 TRU_WORD_REGEX.containsMatchIn(guardContent)) ||
-            (DEBIT_AMOUNT_REGEX.containsMatchIn(guardContent) && explicitAmount == null)
+            (DEBIT_AMOUNT_REGEX.containsMatchIn(guardContent) && explicitAmount == null) ||
+            // Đợt 22: "+số tiền" của khuyến mãi/duyệt vay/hạn mức
+            // không phải tiền về (xem PROMO_CREDIT_REGEX).
+            PROMO_CREDIT_REGEX.containsMatchIn(guardContent)
         ) {
             return null
         }
 
-        // Try custom regex extraction first if provided
-        if (customConfig != null && customConfig.amountRegex.isNotBlank()) {
+        // Try custom regex extraction first if provided.
+        // Đợt 22: bộ regex đúng bằng mặc định (dialog prefill mặc định,
+        // user bấm Lưu không sửa) thì coi như không có custom — trước
+        // đây chỉ mở dialog rồi Lưu là app rơi xuống đường custom yếu
+        // hơn đường mặc định vĩnh viễn.
+        val isDefaultCustom = customConfig != null &&
+            customConfig.amountRegex == DEFAULT_AMOUNT_REGEX &&
+            customConfig.memoRegex in listOf("", DEFAULT_MEMO_REGEX, LEGACY_DEFAULT_MEMO_REGEX) &&
+            customConfig.txIdRegex in listOf("", DEFAULT_TXID_REGEX)
+        if (customConfig != null && customConfig.amountRegex.isNotBlank() && !isDefaultCustom) {
             val customParsed = runCatching {
                 val amountRegex = customConfig.amountRegex.toRegex(RegexOption.IGNORE_CASE)
                 val memoRegex = customConfig.memoRegex.ifBlank { DEFAULT_MEMO_REGEX }.toRegex(RegexOption.IGNORE_CASE)
                 val txIdRegex = customConfig.txIdRegex.ifBlank { DEFAULT_TXID_REGEX }.toRegex(RegexOption.IGNORE_CASE)
 
-                val amtMatch = amountRegex.find(fullContent)
-                val amtStr = if (amtMatch != null) {
-                    if (amtMatch.groupValues.size > 1) amtMatch.groupValues[1] else amtMatch.value
-                } else null
-
-                val cleanDigits = amtStr?.replace(".", "")?.replace(",", "")?.filter { it.isDigit() }
-                val parsedAmount = cleanDigits?.toLongOrNull()
+                // Đợt 22: amount/txId custom quét trên scanContent (đã
+                // blank memo) như đường mặc định đợt 12 — trước đây quét
+                // toàn văn nên bắt số dư đứng trước ("Số dư: 15.200.000
+                // VND. Tiền vào +500.000") làm số tiền về, bắt số tiền/
+                // mã FT... người gửi viết trong memo làm txId thật rồi
+                // dedupe chặn giao dịch thật sau. Duyệt mọi ứng viên:
+                // bỏ ứng viên dính nhãn số dư và dưới 1.000. Memo vẫn
+                // trích từ toàn văn.
+                val parsedAmount = amountRegex.findAll(scanContent)
+                    .filter { match -> !isBalanceLabelled(lowerContent, match.range.first) }
+                    .mapNotNull { match ->
+                        val amtStr =
+                            if (match.groupValues.size > 1) match.groupValues[1] else match.value
+                        amtStr.replace(".", "").replace(",", "")
+                            .filter { it.isDigit() }.toLongOrNull()
+                            ?.takeIf { it >= 1_000L }
+                    }
+                    .firstOrNull()
 
                 if (parsedAmount != null && parsedAmount >= 1_000L) {
                     val memoMatch = memoRegex.find(fullContent)
@@ -301,13 +348,15 @@ object BankNotificationParser {
                     // Đợt 8: memo phải dùng mặc định thì kèm vân tay nội
                     // dung cho dedupe, như đường parse mặc định.
                     val extractedMemo = rawMemo.ifBlank { "Chuyển khoản thanh toán" }
+                        .take(MAX_MEMO_LENGTH)
                     val fingerprint = if (rawMemo.isBlank()) {
                         contentFingerprint(fullContent)
                     } else {
                         ""
                     }
 
-                    val txMatch = txIdRegex.find(fullContent)
+                    // Đợt 22: txId custom cũng chỉ quét ngoài memo.
+                    val txMatch = txIdRegex.find(scanContent)
                     val rawTxId = if (txMatch != null && txMatch.groupValues.size > 1) {
                         txMatch.groupValues[1].trim()
                     } else if (txMatch != null) {
@@ -381,6 +430,7 @@ object BankNotificationParser {
         if (memo.isBlank()) {
             memo = "Chuyển khoản thanh toán"
         }
+        memo = memo.take(MAX_MEMO_LENGTH)
 
         // 6. Extract transaction ID (ứng viên phải chứa chữ số, đợt 8).
         val txId = extractTxId(scanContent)
@@ -404,9 +454,14 @@ object BankNotificationParser {
         memoRegexStr: String,
         txIdRegexStr: String
     ): Triple<String?, String?, String?> {
+        // Đợt 22: mirror đúng đường parse thật — amount/txId quét
+        // ngoài memo, bỏ ứng viên dính nhãn số dư; memo toàn văn.
+        val scanSample = MemoSegment.blank(sampleText)
+        val lowerSample = sampleText.lowercase()
         val amt = runCatching {
             val r = amountRegexStr.ifBlank { DEFAULT_AMOUNT_REGEX }.toRegex(RegexOption.IGNORE_CASE)
-            val m = r.find(sampleText)
+            val m = r.findAll(scanSample)
+                .firstOrNull { match -> !isBalanceLabelled(lowerSample, match.range.first) }
             if (m != null && m.groupValues.size > 1) m.groupValues[1] else m?.value
         }.getOrNull()
 
@@ -418,7 +473,7 @@ object BankNotificationParser {
 
         val txId = runCatching {
             val r = txIdRegexStr.ifBlank { DEFAULT_TXID_REGEX }.toRegex(RegexOption.IGNORE_CASE)
-            val m = r.find(sampleText)
+            val m = r.find(scanSample)
             if (m != null && m.groupValues.size > 1) m.groupValues[1] else m?.value
         }.getOrNull()
 

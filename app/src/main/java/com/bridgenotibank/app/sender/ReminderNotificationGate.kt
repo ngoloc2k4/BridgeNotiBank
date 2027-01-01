@@ -107,14 +107,26 @@ object ReminderNotificationGate {
     class SeenNotifications(private val maxEntries: Int = 300) {
         private val seen = LinkedHashMap<String, String>()
 
-        /** Trả true nếu key này đã thấy với đúng nội dung này; đồng thời ghi nhớ. */
+        /**
+         * Đợt 22: chỉ KIỂM TRA, không ghi nhớ. Trước đây checkAndRemember
+         * ghi nhớ ngay khi thông báo tới, trước OTP gate/parse/claim —
+         * lần đầu lỗi trước claim (đọc máy ghép lỗi, claim ném lỗi DB)
+         * thì đường hồi phục "ngân hàng re-post xử lý lại" bị chính
+         * bằng chứng cùng-key chặn, giao dịch mất hẳn. Nay listener chỉ
+         * [remember] sau khi claim xong (New/Duplicate); parse fail/OTP
+         * reject/lỗi trước claim không ghi nhớ nên re-post còn cơ hội.
+         */
         @Synchronized
-        fun checkAndRemember(key: String, contentFingerprint: String): Boolean {
-            val previous = seen.put(key, contentFingerprint)
+        fun hasSeen(key: String, contentFingerprint: String): Boolean =
+            seen[key] == contentFingerprint
+
+        /** Ghi nhớ (key, nội dung) đã xử lý xong để nhận diện đăng lại. */
+        @Synchronized
+        fun remember(key: String, contentFingerprint: String) {
+            seen[key] = contentFingerprint
             while (seen.size > maxEntries) {
                 seen.remove(seen.keys.first())
             }
-            return previous == contentFingerprint
         }
     }
 }

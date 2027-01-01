@@ -48,19 +48,28 @@ class DeliveryWorker(
                 DeliveryChannel.TELEGRAM to TelegramChannelSender(config)
             )
         )
-        // Đợt 20: flush/expire/prune theo giờ đã qua guard nhảy đồng hồ,
-        // đồng hồ nhảy xa không giết hàng loạt dòng PENDING còn hạn.
-        val summary = flusher.flush(config.trustedNowMs(), shouldContinue = { !isStopped }, clock = config::trustedNowMs)
-        Log.i(TAG, "Delivery flush: sent=${summary.sent} retry=${summary.retried} failed=${summary.failed}")
-        // Đợt 6: retention SENT 7 ngày / FAILED 30 ngày ở nền sau flush;
-        // lỗi prune chỉ log, không chặn hẹn flush tiếp theo hay giao dịch.
-        runCatching { repository.pruneTerminal(config.trustedNowMs()) }
-            .onSuccess { deleted ->
-                if (deleted > 0) Log.i(TAG, "Pruned $deleted old delivery_queue rows")
-            }
-            .onFailure { Log.w(TAG, "Delivery queue prune failed: ${it.message}") }
-        // Hẹn lần flush tiếp theo đúng next_attempt_at sớm nhất còn lại.
-        scheduleNext(applicationContext, repository)
+        // Đợt 22: flush ném lỗi DB thoáng qua (expire/claim/mark) thì
+        // vẫn phải hẹn lần sau — trước đây scheduleNext ở cuối không
+        // chạy, dòng PENDING nằm im tới lần enqueue/mở app/boot kế
+        // tiếp, quá 30 phút thành FAILED dù mạng tốt.
+        try {
+            // Đợt 20: flush/expire/prune theo giờ đã qua guard nhảy đồng
+            // hồ, đồng hồ nhảy xa không giết hàng loạt dòng PENDING.
+            val summary = flusher.flush(config.trustedNowMs(), shouldContinue = { !isStopped }, clock = config::trustedNowMs)
+            Log.i(TAG, "Delivery flush: sent=${summary.sent} retry=${summary.retried} failed=${summary.failed}")
+            // Đợt 6: retention SENT 7 ngày / FAILED 30 ngày ở nền sau
+            // flush; lỗi prune chỉ log, không chặn hẹn flush tiếp theo.
+            runCatching { repository.pruneTerminal(config.trustedNowMs()) }
+                .onSuccess { deleted ->
+                    if (deleted > 0) Log.i(TAG, "Pruned $deleted old delivery_queue rows")
+                }
+                .onFailure { Log.w(TAG, "Delivery queue prune failed: ${it.message}") }
+        } catch (e: Exception) {
+            Log.e(TAG, "Delivery flush lỗi, vẫn hẹn lần sau", e)
+        } finally {
+            // Hẹn lần flush tiếp theo đúng next_attempt_at sớm nhất.
+            scheduleNext(applicationContext, repository)
+        }
         Result.success()
     }
 
@@ -79,12 +88,25 @@ class DeliveryWorker(
         }
 
         internal fun scheduleNext(context: Context, repository: DeliveryQueueRepository) {
-            val now = System.currentTimeMillis()
-            // Đợt 20: expire theo giờ tin được; delay hẹn giờ vẫn theo
-            // đồng hồ tường vì next_attempt_at là mốc tường.
-            repository.expireOverdue(AppConfigStore(context).trustedNowMs())
+            // Đợt 22: scheduleNext không bao giờ ném ra caller — lỗi
+            // DB/WorkManager ở đây trước đây nuốt chuông/TTS của giao
+            // dịch vừa enqueue (listener) và mất hẹn retry (worker).
+            // Lần enqueue/mở app/boot kế tiếp sẽ hẹn lại.
+            runCatching {
+                scheduleNextOrThrow(context, repository)
+            }.onFailure { Log.w(TAG, "Hẹn DeliveryWorker lỗi: ${it.message}") }
+        }
+
+        private fun scheduleNextOrThrow(context: Context, repository: DeliveryQueueRepository) {
+            // Đợt 22: delay theo cùng hệ giờ tin được với
+            // next_attempt_at (listener/flush đều đóng dấu trustedNow
+            // từ đợt này). Trước đây delay theo giờ tường: đồng hồ
+            // nhảy tiến -> delay 0, worker quay vòng liên tục; nhảy
+            // lùi -> retry treo đúng bằng độ lệch, hết cửa sổ 30 phút.
+            val trustedNow = AppConfigStore(context).trustedNowMs()
+            repository.expireOverdue(trustedNow)
             val earliest = repository.earliestNextAttemptAt() ?: return
-            val delayMs = (earliest - now).coerceAtLeast(0L)
+            val delayMs = (earliest - trustedNow).coerceAtLeast(0L)
             val request = OneTimeWorkRequestBuilder<DeliveryWorker>()
                 .setConstraints(
                     Constraints.Builder()

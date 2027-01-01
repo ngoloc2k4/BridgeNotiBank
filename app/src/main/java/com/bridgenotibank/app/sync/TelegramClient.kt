@@ -75,18 +75,34 @@ object TelegramClient {
                 BufferedReader(InputStreamReader(it, StandardCharsets.UTF_8)).use { r -> r.readText() }
             }.orEmpty()
             conn.disconnect()
-            if (code in 200..299) {
+            if (code in 200..299 && isOkBody(body)) {
                 SendResult(code, body, null)
+            } else if (code in 200..299) {
+                // Đợt 22: HTTP 2xx chưa đủ — proxy/captive portal trả
+                // 200 HTML, hoặc body ok=false, trước đây bị mark SENT
+                // sai trạng thái. Coi như lỗi tạm thời (502) để hàng
+                // đợi retry trong cửa sổ 30 phút.
+                SendResult(
+                    httpCode = 502,
+                    body = body,
+                    error = "Telegram trả HTTP $code nhưng không xác nhận ok: " +
+                        descriptionOf(body).replace(cleanToken, "***")
+                )
             } else {
                 SendResult(
                     httpCode = code,
                     body = body,
-                    error = "Telegram API lỗi (HTTP $code): ${descriptionOf(body)}",
+                    error = "Telegram API lỗi (HTTP $code): " +
+                        descriptionOf(body).replace(cleanToken, "***"),
                     retryAfterMs = parseRetryAfterMs(body)
                 )
             }
         } catch (e: Exception) {
-            SendResult(null, "", "Lỗi kết nối Telegram: ${e.localizedMessage ?: e.message}")
+            // Đợt 22: thông điệp exception có thể chứa endpoint gồm bot
+            // token (URL dị dạng) — redact trước khi lưu last_error/UI.
+            val message = (e.localizedMessage ?: e.message ?: e.javaClass.simpleName)
+                .replace(cleanToken, "***")
+            SendResult(null, "", "Lỗi kết nối Telegram: $message")
         }
     }
 
@@ -106,6 +122,11 @@ object TelegramClient {
             }
         }
     }
+
+    /** Đợt 22: Bot API thành công thật khi body JSON có ok=true. */
+    internal fun isOkBody(body: String): Boolean = runCatching {
+        JSONObject(body).optBoolean("ok", false)
+    }.getOrDefault(false)
 
     /** Topic ID hợp lệ là số nguyên dương; rỗng/không số -> null. */
     internal fun parseThreadId(topicId: String?): Long? =

@@ -571,4 +571,103 @@ class BankNotificationParserTest {
         assertEquals("MB87654321", commaThenField?.txId)
     }
 
+    // Đợt 22: "+số tiền" khuyến mãi/duyệt vay/hạn mức không báo tiền
+    // về; hoàn tiền thật và credit có memo chứa cụm khuyến mãi vẫn qua.
+    @Test
+    fun testPromoCreditNotReported() {
+        val promos = listOf(
+            "Nhận ngay +500.000 VND khi mở thẻ tín dụng",
+            "Ban duoc duyet vay +50.000.000 VND, giai ngan trong 24h",
+            "Bạn được duyệt vay +50.000.000 VND",
+            "Hạn mức thẻ của bạn tăng +10.000.000 VND",
+            "Tang han muc the tin dung +5.000.000 VND",
+            "Giới thiệu bạn bè nhận +200.000 VND"
+        )
+        for (promo in promos) {
+            assertNull(
+                "Khuyến mãi không được báo tiền về: '$promo'",
+                BankNotificationParser.parseNotification("com.VCB", "VCB", promo, "")
+            )
+        }
+        val cashback = BankNotificationParser.parseNotification(
+            "com.VCB", "VCB", "Hoàn tiền +200.000 VND vào TK. ND: cashback thang 12", ""
+        )
+        assertNotNull(cashback)
+        assertEquals(200_000L, cashback?.amountMinor)
+        val memoPromo = BankNotificationParser.parseNotification(
+            "com.VCB", "VCB", "TK +500.000 VND. ND: tien khi mo the xong", ""
+        )
+        assertNotNull("Memo chứa cụm khuyến mãi không giết credit thật", memoPromo)
+        assertEquals(500_000L, memoPromo?.amountMinor)
+    }
+
+    // Đợt 22: custom regex quét ngoài memo + bỏ ứng viên số dư; bộ
+    // regex mặc định lưu thành custom thì đi đường mặc định.
+    @Test
+    fun testCustomRegexSkipsBalanceAndMemo() {
+        val genericCustom = com.bridgenotibank.app.storage.CustomAppRegexConfig(
+            packageName = "com.custom.bank",
+            amountRegex = """([0-9]{1,3}(?:[.,][0-9]{3})+)""",
+            memoRegex = "",
+            txIdRegex = ""
+        )
+        val balanceFirst = BankNotificationParser.parseNotification(
+            packageName = "com.custom.bank",
+            title = "Custom Bank",
+            text = "Số dư: 15.200.000 VND. Tiền vào +500.000 VND. ND: ban hang",
+            bigText = "",
+            customConfig = genericCustom
+        )
+        assertNotNull(balanceFirst)
+        assertEquals(500_000L, balanceFirst?.amountMinor)
+
+        val memoFake = BankNotificationParser.parseNotification(
+            packageName = "com.custom.bank",
+            title = "Custom Bank",
+            text = "Tiền vào +500.000 VND. ND: tra no 9.999.000 FT1234567890ABC",
+            bigText = "",
+            customConfig = genericCustom
+        )
+        assertNotNull(memoFake)
+        assertEquals(500_000L, memoFake?.amountMinor)
+        assertEquals("", memoFake?.txId)
+
+        val defaultAsCustom = com.bridgenotibank.app.storage.CustomAppRegexConfig(
+            packageName = "com.custom.bank",
+            amountRegex = BankNotificationParser.DEFAULT_AMOUNT_REGEX,
+            memoRegex = BankNotificationParser.DEFAULT_MEMO_REGEX,
+            txIdRegex = BankNotificationParser.DEFAULT_TXID_REGEX
+        )
+        val viaDefault = BankNotificationParser.parseNotification(
+            packageName = "com.custom.bank",
+            title = "Custom Bank",
+            text = "Số dư: 15.200.000 VND. Tiền vào +500.000 VND. ND: ban hang",
+            bigText = "",
+            customConfig = defaultAsCustom
+        )
+        assertNotNull(viaDefault)
+        assertEquals(500_000L, viaDefault?.amountMinor)
+
+        // testRegexOnSample mirror cùng logic.
+        val (amt, _, tx) = BankNotificationParser.testRegexOnSample(
+            sampleText = "Số dư: 15.200.000 VND. Tiền vào +500.000 VND. ND: FT1234567890ABC",
+            amountRegexStr = """([0-9]{1,3}(?:[.,][0-9]{3})+)""",
+            memoRegexStr = "",
+            txIdRegexStr = ""
+        )
+        assertEquals("500.000", amt)
+        assertNull(tx)
+    }
+
+    // Đợt 22: memo có trần độ dài để Telegram không 400 FAILED.
+    @Test
+    fun testMemoLengthCapped() {
+        val longMemo = "A".repeat(5_000)
+        val result = BankNotificationParser.parseNotification(
+            "com.VCB", "VCB", "TK +500.000 VND. ND: $longMemo", ""
+        )
+        assertNotNull(result)
+        assertEquals(BankNotificationParser.MAX_MEMO_LENGTH, result?.memo?.length)
+    }
+
 }
