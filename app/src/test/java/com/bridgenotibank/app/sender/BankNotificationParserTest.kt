@@ -390,4 +390,57 @@ class BankNotificationParserTest {
         assertEquals("BAN 12 TO PHO", withMemo?.memo)
         assertEquals("", withMemo?.contentFingerprint)
     }
+
+    // Đợt 9: debit-phrase trong memo không giết credit thật; debit
+    // thật (cụm tiền ra ngoài memo) vẫn bị chặn.
+    @Test
+    fun testDebitPhraseInMemoDoesNotKillCredit() {
+        val credit = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "TK 1234567890 | GD: +500,000 VND | ND: rut tien tra no | Ma GD: MB12345678",
+            bigText = ""
+        )
+        assertNotNull("Credit có memo 'rut tien' phải parse được", credit)
+        assertEquals(500_000L, credit?.amountMinor)
+
+        val credit2 = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "TK 1234567890 | GD: +500,000 VND | ND: thanh toan thanh cong tru no | Ma GD: MB87654321",
+            bigText = ""
+        )
+        assertNotNull("Credit có memo 'thanh toan thanh cong tru' phải parse được", credit2)
+
+        // Tiền ra thật: cụm debit nằm ngoài memo.
+        val debit = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "TK 1234567890 bi tru 500,000 VND rut tien ATM. ND: nhan tien",
+            bigText = ""
+        )
+        assertNull("Debit thật ngoài memo vẫn phải bị chặn", debit)
+
+        val debit2 = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "Thanh toan thanh cong 500,000 VND, tru vao TK 1234567890. ND: nhan tien ban hang",
+            bigText = ""
+        )
+        assertNull("Thanh toán trừ tiền ngoài memo vẫn phải bị chặn", debit2)
+    }
+
+    // Đợt 9: TEXT_LINES chỉ làm fallback khi bigText trống.
+    @Test
+    fun testNotificationTextFallback() {
+        assertEquals(
+            "big",
+            NotificationTextFallback.resolveBigText("big", listOf("line1", "line2"))
+        )
+        assertEquals(
+            "line1\nline2",
+            NotificationTextFallback.resolveBigText("", listOf(" line1 ", "", "line2"))
+        )
+        assertEquals("", NotificationTextFallback.resolveBigText("", emptyList()))
+    }
 }

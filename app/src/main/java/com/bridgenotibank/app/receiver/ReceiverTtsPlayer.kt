@@ -12,9 +12,56 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
+ * Hàng đợi câu chờ TTS khởi tạo (đợt 9): tối đa [MAX_PENDING] câu,
+ * câu chờ quá [TTL_MS] bị bỏ khi drain. Trước đây hàng đợi không giới
+ * hạn/không TTL: engine lỗi kéo dài thì giao dịch dồn lại, engine sống
+ * lại đọc một tràng số tiền cũ gây hiểu nhầm là tiền vừa vào. Khi đầy,
+ * bỏ câu CŨ nhất — câu mới nhất là giao dịch gần nhất, đáng đọc nhất.
+ * Thuần Kotlin + đồng hồ truyền vào để test không cần Android.
+ */
+class TtsPendingQueue(
+    private val maxPending: Int = MAX_PENDING,
+    private val ttlMs: Long = TTL_MS
+) {
+    data class Entry(val text: String, val useAlarmStream: Boolean, val enqueuedAtMs: Long)
+
+    private val entries = ArrayDeque<Entry>()
+
+    @Synchronized
+    fun offer(text: String, useAlarmStream: Boolean, nowMs: Long) {
+        entries.addLast(Entry(text, useAlarmStream, nowMs))
+        while (entries.size > maxPending) entries.removeFirst()
+    }
+
+    /** Lấy mọi câu còn hạn (tuổi <= TTL), xóa hàng đợi. Câu quá hạn bị bỏ. */
+    @Synchronized
+    fun drain(nowMs: Long): List<Entry> {
+        val fresh = entries.filter { nowMs - it.enqueuedAtMs <= ttlMs }
+        entries.clear()
+        return fresh
+    }
+
+    @Synchronized
+    fun clear() = entries.clear()
+
+    @Synchronized
+    fun size(): Int = entries.size
+
+    companion object {
+        const val MAX_PENDING: Int = 3
+        const val TTL_MS: Long = 60_000L
+    }
+}
+
+/**
  * Text-to-speech cho Receiver và POS (đợt 4: doc khớp hành vi thật — POS
  * đọc số tiền qua speakDirect khi ttsEnabled, không còn quy định Ticket 15
  * cấm TTS ở POS). Mode được kiểm tra ở coordinator/service trước khi gọi.
+ *
+ * Đợt 9: hàng đợi chờ có cap/TTL ([TtsPendingQueue]); onInit ERROR
+ * không còn chết hẳn — giao dịch mới kích hoạt re-init có throttle
+ * [REINIT_THROTTLE_MS]; speakDirect trả false khi câu chỉ được xếp
+ * hàng (chưa đọc) để caller không báo "đã đọc" sai.
  */
 class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
@@ -23,7 +70,9 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     private val audioFocus = com.bridgenotibank.app.audio.AudioFocusController(appContext)
     private val activeUtterances = AtomicInteger(0)
     private val utteranceCounter = AtomicLong(0L)
-    private val pendingQueue = ArrayDeque<Pair<String, Boolean>>()
+    private val pendingQueue = TtsPendingQueue()
+    private val lastInitAttemptMs = AtomicLong(0L)
+    @Volatile
     private var tts: TextToSpeech? = null
 
     init {
@@ -31,13 +80,31 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     }
 
     private fun initEngine() {
+        lastInitAttemptMs.set(System.currentTimeMillis())
         runCatching {
             tts = if (com.bridgenotibank.app.audio.AppTtsPlayer.isGoogleTtsInstalled(appContext)) {
                 TextToSpeech(appContext, this, com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE)
             } else {
                 TextToSpeech(appContext, this)
             }
+        }.onFailure {
+            isReady.set(false)
         }
+    }
+
+    /**
+     * Đợt 9: thử khởi tạo lại engine khi chưa sẵn sàng, tối đa một lần
+     * mỗi [REINIT_THROTTLE_MS] để engine lỗi cứng không bị tạo lại liên
+     * tục theo từng giao dịch.
+     */
+    private fun maybeReinit(nowMs: Long = System.currentTimeMillis()) {
+        if (isReady.get()) return
+        val last = lastInitAttemptMs.get()
+        if (nowMs - last < REINIT_THROTTLE_MS) return
+        if (!lastInitAttemptMs.compareAndSet(last, nowMs)) return
+        runCatching { tts?.shutdown() }
+        tts = null
+        initEngine()
     }
 
     override fun onInit(status: Int) {
@@ -59,14 +126,14 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
                 override fun onError(utteranceId: String?) = onUtteranceFinished()
                 override fun onError(utteranceId: String?, errorCode: Int) = onUtteranceFinished()
             })
-            val toDrain: List<Pair<String, Boolean>>
-            synchronized(pendingQueue) {
-                toDrain = pendingQueue.toList()
-                pendingQueue.clear()
+            // Đợt 9: chỉ đọc câu còn trong TTL, câu cũ bỏ hẳn.
+            for (entry in pendingQueue.drain(System.currentTimeMillis())) {
+                speakInternal(entry.text, entry.useAlarmStream)
             }
-            for ((speechText, useAlarm) in toDrain) {
-                speakInternal(speechText, useAlarm)
-            }
+        } else {
+            // Đợt 9: ERROR không chết hẳn — câu chờ giữ trong cap/TTL,
+            // giao dịch mới sẽ kích hoạt maybeReinit có throttle.
+            isReady.set(false)
         }
     }
 
@@ -83,7 +150,12 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
         return speakDirect(bankLabel, formattedAmount, useAlarmStream)
     }
 
-    /** Đọc trực tiếp khi giao dịch đã xác nhận (Receiver/POS, service đã kiểm tra mode). */
+    /**
+     * Đọc trực tiếp khi giao dịch đã xác nhận (Receiver/POS, service đã
+     * kiểm tra mode). Trả true chỉ khi câu đã đưa vào engine; engine
+     * chưa sẵn sàng thì xếp hàng (cap/TTL) + kích hoạt re-init throttle
+     * và trả false (đợt 9).
+     */
     fun speakDirect(
         bankLabel: String,
         formattedAmount: String,
@@ -91,10 +163,9 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     ): Boolean {
         val speechText = "Đã nhận $formattedAmount từ $bankLabel"
         if (!isReady.get() || tts == null) {
-            synchronized(pendingQueue) {
-                pendingQueue.addLast(speechText to useAlarmStream)
-            }
-            return true
+            pendingQueue.offer(speechText, useAlarmStream, System.currentTimeMillis())
+            maybeReinit()
+            return false
         }
         return speakInternal(speechText, useAlarmStream)
     }
@@ -124,12 +195,9 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
         )
         if (code != TextToSpeech.SUCCESS) {
             onUtteranceFinished()
-            synchronized(pendingQueue) {
-                pendingQueue.addLast(speechText to useAlarmStream)
-            }
+            pendingQueue.offer(speechText, useAlarmStream, System.currentTimeMillis())
             isReady.set(false)
-            runCatching { tts?.shutdown() }
-            initEngine()
+            maybeReinit()
             return false
         }
         return true
@@ -144,6 +212,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     fun stop() {
         runCatching { tts?.stop() }
+        pendingQueue.clear()
         activeUtterances.set(0)
         audioFocus.abandon()
     }
@@ -151,10 +220,16 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     fun shutdown() {
         audioFocus.abandon()
         isReady.set(false)
+        pendingQueue.clear()
         runCatching {
             tts?.stop()
             tts?.shutdown()
         }
         tts = null
+    }
+
+    companion object {
+        /** Đợt 9: giãn cách tối thiểu giữa hai lần thử khởi tạo lại engine. */
+        const val REINIT_THROTTLE_MS: Long = 30_000L
     }
 }

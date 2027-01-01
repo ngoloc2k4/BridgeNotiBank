@@ -28,6 +28,21 @@ data class ParsedNotification(
     val contentFingerprint: String = ""
 )
 
+/**
+ * Đợt 9: chọn bigText cho listener. Thông báo InboxStyle thường không
+ * có EXTRA_BIG_TEXT, nội dung thật nằm ở EXTRA_TEXT_LINES — chỉ dùng
+ * các dòng đó làm fallback khi bigText trống, nên thông báo đã đọc
+ * được bằng bigText không đổi hành vi parse.
+ */
+object NotificationTextFallback {
+
+    fun resolveBigText(bigText: String, textLines: List<String>): String {
+        if (bigText.isNotBlank()) return bigText
+        return textLines.map { it.trim() }.filter { it.isNotEmpty() }
+            .joinToString("\n")
+    }
+}
+
 object BankNotificationParser {
 
     val DEFAULT_BANK_APPS = listOf(
@@ -228,10 +243,15 @@ object BankNotificationParser {
 
         // 2. Tránh báo giả từ thông báo tiền ra. Số điện thoại +84 không cứu được
         //    debit guard vì explicitAmount đã loại số điện thoại.
-        if (DEBIT_PHRASE_REGEX.containsMatchIn(signalContent) ||
-            (PAYMENT_SUCCESS_REGEX.containsMatchIn(signalContent) &&
-                TRU_WORD_REGEX.containsMatchIn(signalContent)) ||
-            (DEBIT_AMOUNT_REGEX.containsMatchIn(lowerContent) && explicitAmount == null)
+        //    Đợt 9: debit guard xét trên text đã bỏ đoạn memo — memo là chữ
+        //    người gửi tự viết ("ND: rút tiền", "ND: thanh toán thành công
+        //    trừ nợ") không phải tín hiệu tiền ra của ngân hàng, trước đây
+        //    giết credit thật. Debit thật vẫn có cụm tiền ra ngoài memo.
+        val guardContent = MemoSegment.strip(signalContent)
+        if (DEBIT_PHRASE_REGEX.containsMatchIn(guardContent) ||
+            (PAYMENT_SUCCESS_REGEX.containsMatchIn(guardContent) &&
+                TRU_WORD_REGEX.containsMatchIn(guardContent)) ||
+            (DEBIT_AMOUNT_REGEX.containsMatchIn(guardContent) && explicitAmount == null)
         ) {
             return null
         }

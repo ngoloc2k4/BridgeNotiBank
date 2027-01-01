@@ -57,12 +57,20 @@ class BankNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         Log.i(TAG, "BankNotificationListenerService connected to NotificationManager")
         // Đợt 3: prune raw thông báo quá 7 ngày ở nền, không chặn luồng chính.
+        // Đợt 9: prune thêm khóa dedupe lớp (a) quá 30 ngày (tx:/content:
+        // giữ nguyên, xem SenderDedupeStore.pruneNotificationKeys).
         Thread {
             runCatching {
                 val deleted = dbHelper.pruneRawNotificationsOlderThan(
                     System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
                 )
                 if (deleted > 0) Log.i(TAG, "Pruned $deleted raw notifications older than 7 days")
+            }
+            runCatching {
+                val pruned = dedupeStore.pruneNotificationKeys(
+                    System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+                )
+                if (pruned > 0) Log.i(TAG, "Pruned $pruned sender_dedupe notif keys older than 30 days")
             }
         }.apply { isDaemon = true }.start()
     }
@@ -88,7 +96,16 @@ class BankNotificationListenerService : NotificationListenerService() {
 
             val title = extras.getString(Notification.EXTRA_TITLE).orEmpty()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+            // Đợt 9: thông báo InboxStyle không có BIG_TEXT thì nội dung
+            // thật nằm ở TEXT_LINES; chỉ dùng làm fallback khi bigText
+            // trống nên không đổi parse của thông báo đã đọc được.
+            val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.map { it?.toString().orEmpty() }
+                .orEmpty()
+            val bigText = NotificationTextFallback.resolveBigText(
+                extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty(),
+                textLines
+            )
 
             // 2. Fail-Closed Zero-OTP Gate: reject authentication/OTP notifications without persistence or raw logging
             val fullContent = "$title\n$text\n$bigText".trim()
@@ -118,8 +135,36 @@ class BankNotificationListenerService : NotificationListenerService() {
 
             val now = System.currentTimeMillis()
 
-            // Chống trùng 3 lớp ở nguồn, claim trước khi persist/forward.
-            val claim = dedupeStore.claim(
+            // Đợt 9 [Cao]: đọc danh sách máy ghép TRƯỚC claim. Trước đây
+            // activeDevices() lỗi bị runCatching thành rỗng sau khi claim
+            // đã commit -> giao dịch không có dòng ntfy nào mà re-post bị
+            // dedupe chặn, mất hẳn. Nay lỗi đọc thì KHÔNG claim, không
+            // persist/forward: thông báo còn xử lý lại được khi ngân hàng
+            // re-post/update (cùng DB nên lỗi đọc thường cũng là lỗi ghi).
+            // Đợt 5: fan-out ntfy theo từng máy đang ghép (topic/khóa
+            // riêng), Telegram một dòng. Kênh dùng chung cũ không còn
+            // được gửi: máy chưa ghép lại v4 sẽ không có dòng nào.
+            val ntfyDeviceIds: List<String> = if (configStore.ntfyEnabled) {
+                try {
+                    PairedDeviceStore(dbHelper, configStore).activeDevices().map { it.deviceId }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Không đọc được máy ghép, bỏ qua không claim để còn xử lý lại", e)
+                    return
+                }
+            } else {
+                emptyList()
+            }
+            val telegramReady = configStore.telegramEnabled &&
+                configStore.telegramBotToken.isNotBlank() &&
+                configStore.telegramTargetUserId.isNotBlank()
+
+            // Chống trùng 3 lớp ở nguồn. Đợt 9: claim + persist inbox +
+            // enqueue giao hàng trong MỘT transaction (claimAndPersist):
+            // process chết/enqueue lỗi thì rollback cả claim, không mất
+            // giao dịch. DeliveryWorker gửi và retry trong cửa sổ 30
+            // phút; listener không bắn trực tiếp.
+            var enqueued = 0
+            val claim = dedupeStore.claimAndPersist(
                 sbnKey = sbn.key ?: "$packageName|${sbn.id}|${sbn.postTime}",
                 postTime = sbn.postTime,
                 packageName = packageName,
@@ -130,62 +175,43 @@ class BankNotificationListenerService : NotificationListenerService() {
                 // Đợt 8: vân tay nội dung khi memo mặc định, để hai giao
                 // dịch thật cùng tiền không bị dedupe lớp (c) nuốt.
                 contentFingerprint = parsed.contentFingerprint
-            )
+            ) { eventId ->
+                val inboxEvent = InboxEvent(
+                    recipientId = configStore.deviceId.ifBlank { "LOCAL-DEVICE" },
+                    eventId = eventId,
+                    serverSequence = now,
+                    senderId = configStore.deviceId.ifBlank { "SENDER-STATION" },
+                    sourcePackage = packageName,
+                    bankLabel = parsed.bankLabel,
+                    amountMinor = parsed.amountMinor,
+                    accountMasked = "***",
+                    memo = parsed.memo,
+                    observedAt = now,
+                    acceptedAt = now,
+                    persistedAt = now
+                )
+                val persisted = inboxRepository.persistEvent(inboxEvent)
+                if (!persisted) {
+                    Log.w(TAG, "Failed or duplicate persistEvent for eventId=$eventId")
+                }
+                for (item in DeliveryFanOut.itemsFor(
+                    eventId = eventId,
+                    createdAt = now,
+                    bankLabel = parsed.bankLabel,
+                    amountMinor = parsed.amountMinor,
+                    memo = parsed.memo,
+                    txId = parsed.txId,
+                    timestampMs = now,
+                    sourcePackage = packageName,
+                    ntfyDeviceIds = ntfyDeviceIds,
+                    telegramEnabled = telegramReady
+                )) {
+                    if (deliveryQueue.enqueue(item)) enqueued++
+                }
+            }
             if (claim is DedupeClaim.Duplicate) {
                 Log.i(TAG, "Duplicate suppressed (${claim.reason}) eventId=${claim.eventId}")
                 return
-            }
-            claim as DedupeClaim.New
-            val eventId = claim.eventId
-            // 3. Persist inbox, rồi enqueue giao hàng cho kênh đang bật +
-            // đã cấu hình tại thời điểm giao dịch. DeliveryWorker gửi và
-            // retry trong cửa sổ 30 phút; listener không bắn trực tiếp nữa.
-            val inboxEvent = InboxEvent(
-                recipientId = configStore.deviceId.ifBlank { "LOCAL-DEVICE" },
-                eventId = eventId,
-                serverSequence = now,
-                senderId = configStore.deviceId.ifBlank { "SENDER-STATION" },
-                sourcePackage = packageName,
-                bankLabel = parsed.bankLabel,
-                amountMinor = parsed.amountMinor,
-                accountMasked = "***",
-                memo = parsed.memo,
-                observedAt = now,
-                acceptedAt = now,
-                persistedAt = now
-            )
-            val persisted = inboxRepository.persistEvent(inboxEvent)
-            if (!persisted) {
-                Log.w(TAG, "Failed or duplicate persistEvent for eventId=$eventId")
-            }
-
-            // Đợt 5: fan-out ntfy theo từng máy đang ghép (topic/khóa
-            // riêng), Telegram một dòng. Kênh dùng chung cũ không còn
-            // được gửi: máy chưa ghép lại v4 sẽ không có dòng nào.
-            val ntfyDeviceIds = if (configStore.ntfyEnabled) {
-                runCatching {
-                    PairedDeviceStore(dbHelper, configStore).activeDevices().map { it.deviceId }
-                }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
-            val telegramReady = configStore.telegramEnabled &&
-                configStore.telegramBotToken.isNotBlank() &&
-                configStore.telegramTargetUserId.isNotBlank()
-            var enqueued = 0
-            for (item in DeliveryFanOut.itemsFor(
-                eventId = eventId,
-                createdAt = now,
-                bankLabel = parsed.bankLabel,
-                amountMinor = parsed.amountMinor,
-                memo = parsed.memo,
-                txId = parsed.txId,
-                timestampMs = now,
-                sourcePackage = packageName,
-                ntfyDeviceIds = ntfyDeviceIds,
-                telegramEnabled = telegramReady
-            )) {
-                if (deliveryQueue.enqueue(item)) enqueued++
             }
             if (enqueued > 0) {
                 DeliveryWorker.scheduleNext(applicationContext)

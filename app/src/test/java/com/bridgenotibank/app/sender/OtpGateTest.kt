@@ -94,4 +94,55 @@ class OtpGateTest {
             assertTrue("Verdict phải là Allowed cho: '$sample'", verdict is OtpGate.Verdict.Allowed)
         }
     }
+
+    // Đợt 9: memo chứa từ khóa yếu không giết credit thật.
+    @Test
+    fun `allows credit whose memo contains weak auth keywords`() {
+        val samples = listOf(
+            "TK +500.000 VND. ND: rut tien tra no",
+            "TK +500.000 VND. ND: dang nhap giup em",
+            "TK +500.000 VND. Loi nhan: doi mat khau xong chua",
+            "TK +500.000 VND. ND: ma pin the cua anh"
+        )
+        for (sample in samples) {
+            assertFalse("Memo chứa từ khóa yếu không được chặn credit: '$sample'", OtpGate.isOtpOrAuth(sample))
+        }
+    }
+
+    // Đợt 9: footer khuyến cáo không giết credit, cảnh báo thật vẫn chặn.
+    @Test
+    fun `advisory footer does not block credit but real alert still blocked`() {
+        assertFalse(
+            OtpGate.isOtpOrAuth(
+                "TK +500.000 VND. ND: ban hang. Quy khach khong cung cap mat khau cho bat ky ai."
+            )
+        )
+        assertFalse(
+            OtpGate.isOtpOrAuth(
+                "TK +500.000 VND. ND: ban hang. Tuyet doi khong chia se mat khau."
+            )
+        )
+        // Cảnh báo thật trong cùng câu với khuyến cáo vẫn bị chặn.
+        assertTrue(
+            OtpGate.isOtpOrAuth("Dang nhap thanh cong, khong chia se mat khau voi ai.")
+        )
+        assertTrue(
+            OtpGate.isOtpOrAuth("Mat khau da duoc thay doi. Khong chia se mat khau.")
+        )
+    }
+
+    // Đợt 9: tầng mạnh quét toàn văn kể cả trong memo — OTP thật vẫn chặn.
+    @Test
+    fun `strong otp signals inside memo still rejected`() {
+        val samples = listOf(
+            "TK +500.000 VND. ND: ma OTP 123456",
+            "TK +500.000 VND. ND: ma xac thuc 123456",
+            "TK +500.000 VND. ND: otp cua ban 998877",
+            "TK +500.000 VND. ND: ma pin 123456",
+            "123456 la ma pin cua ban"
+        )
+        for (sample in samples) {
+            assertTrue("OTP/mã kèm số trong memo vẫn phải chặn: '$sample'", OtpGate.isOtpOrAuth(sample))
+        }
+    }
 }

@@ -30,6 +30,31 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * Đợt 9: gắn view overlay an toàn. Trước đây shared view được gán
+ * TRƯỚC addView trong runCatching: addView lỗi (quyền overlay bị thu
+ * hồi giữa chừng, window token chết...) để lại view ma non-null không
+ * gắn vào WindowManager — banner/bubble chết lặng vĩnh viễn vì các
+ * lần sau đều tưởng view đã có. Nay [onAttached] (gán shared view)
+ * chỉ chạy sau khi addView thành công; lỗi thì [onFailed] reset null
+ * (+ fallback notification ở caller có event) để lần sau thử lại.
+ */
+object OverlayAttach {
+
+    fun tryAttach(
+        add: () -> Unit,
+        onAttached: () -> Unit,
+        onFailed: () -> Unit
+    ): Boolean = try {
+        add()
+        onAttached()
+        true
+    } catch (e: Exception) {
+        onFailed()
+        false
+    }
+}
+
+/**
  * 2-Tier POS Overlay Manager tailored for low-RAM Android 7+ (minSdk 24) terminals.
  * Ticket 15:
  * - Tier 1: Hot-replacing FLAG_NOT_FOCUSABLE Banner (no amount-based color coding, 10s auto-dismiss).
@@ -140,6 +165,13 @@ class PosOverlayController(
 
             mainHandler.removeCallbacks(dismissTier1Runnable)
 
+            // Đợt 9: view ma (non-null nhưng không gắn) tự lành: bỏ qua,
+            // tạo banner mới thay vì hot-replace vào view không hiện.
+            if (tier1View != null && tier1View?.parent == null) {
+                tier1View = null
+                tier1Title = null
+                tier1Subtitle = null
+            }
             val existing = tier1View
             if (existing != null) {
                 // Hot-replace content in place without creating new window
@@ -179,10 +211,6 @@ class PosOverlayController(
                 activeEvent?.let { ev -> showTier2DetailCard(ev) }
             }
 
-            tier1Title = titleView
-            tier1Subtitle = subtitleView
-            tier1View = container
-
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -196,10 +224,21 @@ class PosOverlayController(
                 y = dp(24)
             }
 
-            runCatching {
-                windowManager.addView(container, params)
-                mainHandler.postDelayed(dismissTier1Runnable, BANNER_TIMEOUT_MS)
-            }
+            OverlayAttach.tryAttach(
+                add = { windowManager.addView(container, params) },
+                onAttached = {
+                    tier1Title = titleView
+                    tier1Subtitle = subtitleView
+                    tier1View = container
+                    mainHandler.postDelayed(dismissTier1Runnable, BANNER_TIMEOUT_MS)
+                },
+                onFailed = {
+                    tier1View = null
+                    tier1Title = null
+                    tier1Subtitle = null
+                    postFallbackNotification(event)
+                }
+            )
         }
     }
 
@@ -326,8 +365,14 @@ class PosOverlayController(
                 width = (screenW * 0.90).toInt().coerceAtMost(dp(420))
             }
 
-            tier2View = card
-            runCatching { windowManager.addView(card, params) }
+            OverlayAttach.tryAttach(
+                add = { windowManager.addView(card, params) },
+                onAttached = { tier2View = card },
+                onFailed = {
+                    tier2View = null
+                    postFallbackNotification(event)
+                }
+            )
         }
     }
 
@@ -439,6 +484,11 @@ class PosOverlayController(
     }
 
     private fun ensureMessengerBubbleView() {
+        // Đợt 9: view ma không gắn thì bỏ, tạo lại.
+        if (messengerBubbleView != null && messengerBubbleView?.parent == null) {
+            messengerBubbleView = null
+            bubbleLayoutParams = null
+        }
         if (messengerBubbleView != null) return
 
         val inflater = LayoutInflater.from(context)
@@ -459,8 +509,6 @@ class PosOverlayController(
             x = dp(16)
             y = dp(160)
         }
-        bubbleLayoutParams = params
-
         setupBubbleTouchListener(root, chatHead)
 
         snippetCard?.setOnClickListener {
@@ -471,8 +519,17 @@ class PosOverlayController(
             removeMessengerOverlay()
         }
 
-        messengerBubbleView = root
-        runCatching { windowManager.addView(root, params) }
+        OverlayAttach.tryAttach(
+            add = { windowManager.addView(root, params) },
+            onAttached = {
+                bubbleLayoutParams = params
+                messengerBubbleView = root
+            },
+            onFailed = {
+                messengerBubbleView = null
+                bubbleLayoutParams = null
+            }
+        )
     }
 
     private fun setupBubbleTouchListener(bubbleRoot: View, chatHead: View) {
@@ -561,6 +618,11 @@ class PosOverlayController(
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.txtBubbleBadge)?.visibility = View.GONE
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
 
+            // Đợt 9: view ma không gắn thì bỏ, tạo lại.
+            if (messengerChatWindowView != null && messengerChatWindowView?.parent == null) {
+                messengerChatWindowView = null
+                chatWindowLayoutParams = null
+            }
             if (messengerChatWindowView == null) {
                 val inflater = LayoutInflater.from(context)
                 val windowRoot = inflater.inflate(com.bridgenotibank.app.R.layout.layout_messenger_chat_window, null)
@@ -582,8 +644,6 @@ class PosOverlayController(
                     x = savedPopupX ?: defaultX
                     y = savedPopupY ?: defaultY
                 }
-                chatWindowLayoutParams = params
-
                 setupPopupDragListener(windowRoot, params)
 
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerOpenApp)?.setOnClickListener {
@@ -605,8 +665,17 @@ class PosOverlayController(
                     lastReplayAudio?.invoke()
                 }
 
-                messengerChatWindowView = windowRoot
-                runCatching { windowManager.addView(windowRoot, params) }
+                OverlayAttach.tryAttach(
+                    add = { windowManager.addView(windowRoot, params) },
+                    onAttached = {
+                        chatWindowLayoutParams = params
+                        messengerChatWindowView = windowRoot
+                    },
+                    onFailed = {
+                        messengerChatWindowView = null
+                        chatWindowLayoutParams = null
+                    }
+                )
             }
 
             messengerChatWindowView?.let { v ->
@@ -628,8 +697,10 @@ class PosOverlayController(
                     "🔖 Mã GD: $txId • $timeStr"
             }
 
-            isChatWindowExpanded = true
-            if (autoCollapseMs > 0L) {
+            // Đợt 9: chỉ coi là đang mở khi view gắn thật; addView lỗi
+            // thì lần giao dịch sau expand lại từ đầu.
+            isChatWindowExpanded = messengerChatWindowView != null
+            if (isChatWindowExpanded && autoCollapseMs > 0L) {
                 mainHandler.postDelayed(autoCollapseRunnable, autoCollapseMs)
             }
         }
@@ -821,8 +892,11 @@ class PosOverlayController(
                 width = (screenW * 0.90).toInt().coerceAtMost(dp(440))
             }
 
-            tier2View = container
-            runCatching { windowManager.addView(container, params) }
+            OverlayAttach.tryAttach(
+                add = { windowManager.addView(container, params) },
+                onAttached = { tier2View = container },
+                onFailed = { tier2View = null }
+            )
         }
     }
 

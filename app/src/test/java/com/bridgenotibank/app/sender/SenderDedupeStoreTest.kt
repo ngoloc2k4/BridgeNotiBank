@@ -2,6 +2,8 @@ package com.bridgenotibank.app.sender
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.bridgenotibank.app.inbox.InboxEvent
+import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import org.junit.After
 import org.junit.Assert.*
@@ -163,5 +165,97 @@ class SenderDedupeStoreTest {
         )
         assertTrue(repost is DedupeClaim.Duplicate)
         assertEquals(first.eventId, (repost as DedupeClaim.Duplicate).eventId)
+    }
+
+    // Đợt 9 [Cao]: persist lỗi -> rollback cả claim, xử lý lại được;
+    // inbox/enqueue đã ghi trong transaction cũng rollback theo.
+    @Test
+    fun `claimAndPersist rolls back claim when persist throws`() {
+        val inbox = InboxRepository(dbHelper)
+        val queue = DeliveryQueueRepository(dbHelper)
+        var eventIdSeen = ""
+        try {
+            store.claimAndPersist(
+                sbnKey = "key-1", postTime = 1_000L, packageName = "com.mbmobile",
+                amountMinor = 150_000L, memo = "BAN HANG", txId = "MB12345678",
+                nowMs = 10_000L
+            ) { eventId ->
+                eventIdSeen = eventId
+                inbox.persistEvent(
+                    InboxEvent(
+                        recipientId = "LOCAL", eventId = eventId, serverSequence = 10_000L,
+                        senderId = "SENDER", sourcePackage = "com.mbmobile",
+                        bankLabel = "MB Bank", amountMinor = 150_000L,
+                        accountMasked = "***", memo = "BAN HANG",
+                        observedAt = 10_000L, acceptedAt = 10_000L, persistedAt = 10_000L
+                    )
+                )
+                for (item in DeliveryFanOut.itemsFor(
+                    eventId, 10_000L, "MB Bank", 150_000L, "BAN HANG",
+                    "MB12345678", 10_000L, "com.mbmobile",
+                    ntfyDeviceIds = listOf("device-1"), telegramEnabled = true
+                )) queue.enqueue(item)
+                throw IllegalStateException("enqueue lỗi giả lập")
+            }
+            fail("persist ném lỗi thì claimAndPersist phải ném tiếp")
+        } catch (expected: IllegalStateException) {
+            // đúng kỳ vọng
+        }
+        assertTrue(eventIdSeen.isNotEmpty())
+        // Không còn dấu vết: inbox trống, hàng đợi trống.
+        assertEquals(0, inbox.countEvents("LOCAL"))
+        assertEquals(0, queue.countByStatus(DeliveryStatus.PENDING))
+        // Claim đã rollback: cùng thông báo xử lý lại là New, không Duplicate.
+        val retry = claim(txId = "MB12345678", nowMs = 20_000L)
+        assertTrue(retry is DedupeClaim.New)
+        assertEquals(eventIdSeen, (retry as DedupeClaim.New).eventId)
+    }
+
+    // Đợt 9: persist thành công -> claim + inbox + enqueue commit cùng lúc.
+    @Test
+    fun `claimAndPersist commits claim inbox and queue together`() {
+        val inbox = InboxRepository(dbHelper)
+        val queue = DeliveryQueueRepository(dbHelper)
+        val result = store.claimAndPersist(
+            sbnKey = "key-1", postTime = 1_000L, packageName = "com.mbmobile",
+            amountMinor = 150_000L, memo = "BAN HANG", txId = "MB12345678",
+            nowMs = 10_000L
+        ) { eventId ->
+            inbox.persistEvent(
+                InboxEvent(
+                    recipientId = "LOCAL", eventId = eventId, serverSequence = 10_000L,
+                    senderId = "SENDER", sourcePackage = "com.mbmobile",
+                    bankLabel = "MB Bank", amountMinor = 150_000L,
+                    accountMasked = "***", memo = "BAN HANG",
+                    observedAt = 10_000L, acceptedAt = 10_000L, persistedAt = 10_000L
+                )
+            )
+            for (item in DeliveryFanOut.itemsFor(
+                eventId, 10_000L, "MB Bank", 150_000L, "BAN HANG",
+                "MB12345678", 10_000L, "com.mbmobile",
+                ntfyDeviceIds = listOf("device-1"), telegramEnabled = true
+            )) queue.enqueue(item)
+        }
+        assertTrue(result is DedupeClaim.New)
+        assertEquals(1, inbox.countEvents("LOCAL"))
+        assertEquals(2, queue.countByStatus(DeliveryStatus.PENDING))
+        // Re-post sau commit vẫn là Duplicate như cũ.
+        val repost = claim(txId = "MB12345678", nowMs = 20_000L)
+        assertTrue(repost is DedupeClaim.Duplicate)
+    }
+
+    // Đợt 9: prune chỉ xóa khóa notif: cũ, giữ tx:/content:.
+    @Test
+    fun `pruneNotificationKeys keeps tx and content keys`() {
+        claim(txId = "MB12345678", nowMs = 10_000L)
+        val pruned = store.pruneNotificationKeys(cutoffMs = 20_000L)
+        assertEquals(1, pruned)
+        // Mã GD vẫn chặn vĩnh viễn sau prune.
+        val again = claim(
+            sbnKey = "key-2", postTime = 2_000L, txId = "MB12345678", nowMs = 30_000L
+        )
+        assertTrue(again is DedupeClaim.Duplicate)
+        // Khóa notif: mới chưa quá cutoff thì không bị prune.
+        assertEquals(0, store.pruneNotificationKeys(cutoffMs = 25_000L))
     }
 }
