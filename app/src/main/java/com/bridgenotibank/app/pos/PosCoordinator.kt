@@ -175,8 +175,9 @@ class PosCoordinator(
 
         // Đợt 26: TTS đọc từ dòng đã lưu ngay trong coordinator.
         var ttsSpoken = false
-        if (ttsEnabled && ttsSpeaker != null) {
-            ttsSpoken = runCatching { ttsSpeaker.invoke(alertEvent) }
+        val speaker = ttsSpeaker
+        if (ttsEnabled && speaker != null) {
+            ttsSpoken = runCatching { speaker.invoke(alertEvent) }
                 .getOrDefault(false)
         }
 
