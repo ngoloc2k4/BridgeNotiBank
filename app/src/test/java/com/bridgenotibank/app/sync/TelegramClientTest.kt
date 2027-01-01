@@ -21,6 +21,17 @@ class TelegramClientTest {
         assertNull(TelegramClient.parseThreadId("-5"))
     }
 
+    // Đợt 22: HTTP 2xx chỉ thành công khi body JSON ok=true; 200 HTML
+    // của captive portal / ok=false phải retry, không mark SENT.
+    @Test
+    fun testIsOkBody() {
+        assertEquals(true, TelegramClient.isOkBody("""{"ok":true,"result":{}}"""))
+        assertEquals(false, TelegramClient.isOkBody("""{"ok":false,"description":"bad"}"""))
+        assertEquals(false, TelegramClient.isOkBody("<html>login</html>"))
+        assertEquals(false, TelegramClient.isOkBody(""))
+        assertEquals(false, TelegramClient.isOkBody("""{"result":{}}"""))
+    }
+
     @Test
     fun testInvalidTopicFailsBeforeNetwork() {
         val result = TelegramClient.sendMessage(

@@ -102,8 +102,14 @@ object OtpGate {
      * tầng yếu bắt ở "đăng nhập".
      */
     private val ADVISORY_TAIL_REGEX = Regex(
-        """(?i)\b(?:kh[oô]ng\s+(?:cung\s+c[aấ]p|chia\s+s[eẻ]|ti[eế]t\s+l[oộ])|tuy[eệ]t\s+[đd][oố]i\s+kh[oô]ng|do\s+not\s+share|never\s+share)\b[^.\n]*"""
+        // Đợt 22: thêm dạng "không bao giờ yêu cầu/hỏi (cung cấp...)"
+        // của footer chống lừa đảo ("Ngân hàng không bao giờ yêu cầu
+        // cung cấp mã OTP/mật khẩu") đi kèm biến động số dư thật.
+        """(?i)\b(?:kh[oô]ng\s+(?:bao\s+gi[oờ]\s+)?(?:y[eê]u\s+c[aầ]u|h[oỏ]i|cung\s+c[aấ]p|chia\s+s[eẻ]|ti[eế]t\s+l[oộ])|tuy[eệ]t\s+[đd][oố]i\s+kh[oô]ng|do\s+not\s+share|never\s+(?:share|ask))\b[^.\n]*"""
     )
+
+    /** Dãy 4-8 số trong đoạn khuyến cáo: có thể là mã thật, không cắt. */
+    private val DIGITS_4_8_REGEX = Regex("""\b\d{4,8}\b""")
 
     /**
      * Đợt 17: footer CTA của ngân hàng ("Vui lòng đăng nhập ứng dụng để
@@ -114,7 +120,12 @@ object OtpGate {
      * mới đăng nhập") không khớp mẫu này nên vẫn bị chặn như cũ.
      */
     private val CTA_TAIL_REGEX = Regex(
-        """(?i)\b(?:[đd][aă]ng\s+nh[aậ]p\s+(?:v[aà]o\s+)?(?:[uứ]ng\s+d[uụ]ng|app)|log\s*in\s+to\s+(?:the\s+)?app|sign\s*in\s+to\s+(?:the\s+)?app)\s+(?:[đd][eể]|to)\s+(?:xem|ki[eể]m\s+tra|view|check|see)\b[^.\n]*"""
+        // Đợt 22: thêm biến thể thiếu "ứng dụng/app" ("Vui lòng đăng
+        // nhập để xem chi tiết giao dịch") — vẫn bắt buộc "để xem/kiểm
+        // tra" + đối tượng chi tiết/giao dịch/số dư/thông tin nên cảnh
+        // báo thật ("đăng nhập thành công", "yêu cầu đăng nhập để xác
+        // nhận") không khớp.
+        """(?i)\b(?:(?:[đd][aă]ng\s+nh[aậ]p\s+(?:v[aà]o\s+)?(?:[uứ]ng\s+d[uụ]ng|app)|log\s*in\s+to\s+(?:the\s+)?app|sign\s*in\s+to\s+(?:the\s+)?app)\s+(?:[đd][eể]|to)\s+(?:xem|ki[eể]m\s+tra|view|check|see)|(?:[đd][aă]ng\s+nh[aậ]p|log\s*in|sign\s*in)\s+(?:[đd][eể]|to)\s+(?:xem|ki[eể]m\s+tra|view|check|see)\s+(?:chi\s+ti[eế]t|giao\s+d[iị]ch|s[oố]\s+d[uư]|th[oô]ng\s+tin|details?|transactions?|balance))\b[^.\n]*"""
     )
 
     private val BARE_DIGITS_OTP_REGEX = Regex("""^\s*\d{4,8}\s*$""")
@@ -137,9 +148,18 @@ object OtpGate {
             return Verdict.Rejected("BARE_NUMERIC_OTP_DETECTED")
         }
 
-        // Tầng mạnh: toàn văn, kể cả memo/footer.
+        // Tầng mạnh: toàn văn, kể cả memo/footer. Đợt 22: ngoại lệ duy
+        // nhất là đoạn khuyến cáo KHÔNG chứa dãy 4-8 số ("Ngân hàng
+        // không bao giờ yêu cầu cung cấp mã OTP/mật khẩu") — chữ "OTP"
+        // trần trong footer chống lừa đảo trước đây giết credit thật
+        // và bị chặn trước khi lưu raw nên mất không dấu vết. Đoạn
+        // khuyến cáo có dãy số ("Không chia sẻ mã OTP 123456") giữ
+        // nguyên và vẫn bị chặn như cũ; OTP ở câu khác cũng vậy.
+        val strongScanText = ADVISORY_TAIL_REGEX.replace(text) { match ->
+            if (DIGITS_4_8_REGEX.containsMatchIn(match.value)) match.value else " "
+        }
         for (pattern in STRONG_PATTERNS) {
-            if (pattern.containsMatchIn(text)) {
+            if (pattern.containsMatchIn(strongScanText)) {
                 return Verdict.Rejected("OTP_OR_AUTH_DETECTED")
             }
         }

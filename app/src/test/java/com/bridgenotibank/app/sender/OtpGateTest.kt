@@ -165,4 +165,29 @@ class OtpGateTest {
             "Dang nhap thanh cong. Vui long dang nhap ung dung de xem chi tiet."
         ))
     }
+
+    // Đợt 22: footer CTA thiếu "ứng dụng" và footer khuyến cáo nhắc
+    // OTP không kèm mã số không giết credit; OTP thật vẫn chặn.
+    @Test
+    fun `cta without app and otp advisory footer do not block credit`() {
+        assertFalse(OtpGate.isOtpOrAuth(
+            "TK +500.000 VND. ND: ban hang. Vui lòng đăng nhập để xem chi tiết giao dịch."
+        ))
+        assertFalse(OtpGate.isOtpOrAuth(
+            "TK +500.000 VND. ND: ban hang. Vui long dang nhap de kiem tra so du."
+        ))
+        assertFalse(OtpGate.isOtpOrAuth(
+            "TK +500.000 VND. ND: ban hang. Ngân hàng không bao giờ yêu cầu cung cấp mã OTP/mật khẩu."
+        ))
+        assertFalse(OtpGate.isOtpOrAuth(
+            "TK +500.000 VND. ND: ban hang. Khong bao gio cung cap ma OTP cho bat ky ai."
+        ))
+        // OTP thật: kèm mã số, kể cả trong câu khuyến cáo, vẫn chặn.
+        assertTrue(OtpGate.isOtpOrAuth("Mã OTP của bạn là 123456. Không chia sẻ với ai."))
+        assertTrue(OtpGate.isOtpOrAuth("Không chia sẻ mã OTP 123456"))
+        assertTrue(OtpGate.isOtpOrAuth("TK +500.000 VND. ND: ban hang. Ma OTP 123456"))
+        // Cảnh báo đăng nhập thật vẫn chặn.
+        assertTrue(OtpGate.isOtpOrAuth("Yeu cau dang nhap de xac nhan giao dich."))
+        assertTrue(OtpGate.isOtpOrAuth("Dang nhap thanh cong tren thiet bi moi."))
+    }
 }
