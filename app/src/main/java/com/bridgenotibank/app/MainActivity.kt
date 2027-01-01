@@ -59,6 +59,8 @@ import com.bridgenotibank.app.storage.CustomAppRegexConfig
 import com.bridgenotibank.app.update.AppUpdateChecker
 import com.bridgenotibank.app.update.AppUpdatePolicy
 import com.bridgenotibank.app.update.AppUpdateVerifier
+import com.bridgenotibank.app.update.PendingInstall
+import com.bridgenotibank.app.update.PendingInstallPolicy
 import com.bridgenotibank.app.util.CurrencyUtils
 import java.text.SimpleDateFormat
 import android.app.TimePickerDialog
@@ -3206,7 +3208,9 @@ Yêu cầu:
             memo = memo,
             observedAt = now,
             acceptedAt = now,
-            persistedAt = now
+            persistedAt = now,
+            // Đợt 25: demo chuông/TTS ngay tại chỗ, coi như đã alert.
+            alertedAt = now
         )
 
         inboxRepository.persistEvent(inboxEvent)
@@ -4191,6 +4195,11 @@ Yêu cầu:
         findViewById<Button>(R.id.btnCheckAppUpdate)?.setOnClickListener {
             checkAndInstallAppUpdate()
         }
+        findViewById<Button>(R.id.btnInstallPendingUpdate)?.setOnClickListener {
+            // Đợt 25: cài bản đã tải sẵn (khôi phục sau recreate/
+            // process death/hủy trình cài đặt). Chỉ cài khi bấm.
+            installPendingUpdate()
+        }
         findViewById<Button>(R.id.btnDownloadUpdate)?.setOnClickListener {
             // Đợt 24: kiểm tra TƯƠI trước khi tải. Trước đây nút này
             // tải theo versionCode/apkName đã lưu: ci-latest đã ra bản
@@ -4393,6 +4402,37 @@ Yêu cầu:
         }
         findViewById<Button>(R.id.btnDownloadUpdate)?.visibility =
             if (hasNewer) View.VISIBLE else View.GONE
+        // Đợt 25: khôi phục lượt cài đã tải. Đã cài xong/file mất/
+        // quá hạn/hỏng thì dọn trạng thái (+ file); còn dùng được
+        // thì hiện nút Cài Bản Đã Tải, không tự cài.
+        val pendingInstallState = configStore.pendingInstall
+        val pendingDecision = PendingInstallPolicy.decide(
+            pending = pendingInstallState,
+            installedVersionCode = BuildConfig.VERSION_CODE,
+            fileExists = pendingInstallState?.let { java.io.File(it.apkPath).exists() } ?: false,
+            nowMs = System.currentTimeMillis()
+        )
+        val pendingBtn = findViewById<Button>(R.id.btnInstallPendingUpdate)
+        if (pendingInstallState != null && pendingDecision == PendingInstallPolicy.Decision.RESTORE) {
+            pendingBtn?.visibility = View.VISIBLE
+            pendingBtn?.text =
+                "📦 Cài Bản Đã Tải ${pendingInstallState.versionName} (Code ${pendingInstallState.versionCode})"
+            if (statusView != null && !configStore.isUpdateDownloadBusy) {
+                statusView.text =
+                    "📦 Đã tải sẵn ${pendingInstallState.versionName} (Code ${pendingInstallState.versionCode}) " +
+                        "và kiểm SHA-256 xong. Bấm Cài Bản Đã Tải khi sẵn sàng — app không tự cài."
+            }
+        } else {
+            pendingBtn?.visibility = View.GONE
+            if (pendingInstallState != null &&
+                pendingDecision != PendingInstallPolicy.Decision.NONE
+            ) {
+                configStore.clearPendingInstall()
+                if (pendingDecision != PendingInstallPolicy.Decision.CLEAR_FILE_MISSING) {
+                    runCatching { java.io.File(pendingInstallState.apkPath).delete() }
+                }
+            }
+        }
         findViewById<TextView>(R.id.txtManagementHeaderTitle)?.text =
             if (hasNewer) "7. Quản Lí & Phiên Bản ●" else "7. Quản Lí & Phiên Bản"
         if (::tabNavSettings.isInitialized) {
@@ -4582,8 +4622,12 @@ Yêu cầu:
             // Đợt 20: đích duy nhất theo phiên bản/thời điểm + dọn file
             // tải cũ sót lại quá 1 giờ, không dùng nhầm file của lần trước.
             val downloadNowMs = System.currentTimeMillis()
+            val pendingBeforeDownload = configStore.pendingInstall
             updatesDir.listFiles()?.forEach { stale ->
-                if (AppUpdateVerifier.isStaleUpdateFile(
+                // Đợt 25: không xóa file đang chờ cài dù quá 1 giờ.
+                if (!PendingInstallPolicy.isPendingFile(
+                        stale.absolutePath, pendingBeforeDownload
+                    ) && AppUpdateVerifier.isStaleUpdateFile(
                         stale.name, stale.lastModified(), downloadNowMs
                     )
                 ) {
@@ -4619,42 +4663,27 @@ Yêu cầu:
                     )
                 }
 
-                val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    packageManager.getPackageArchiveInfo(
-                        apkFile.absolutePath,
-                        PackageManager.PackageInfoFlags.of(0)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
-                }
-                val archiveVersionCode = archiveInfo?.let { info ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        info.longVersionCode
-                    } else {
-                        @Suppress("DEPRECATION")
-                        info.versionCode.toLong()
-                    }
-                }
-                when (val decision = AppUpdateVerifier.decideArchive(
-                    archivePackageName = archiveInfo?.packageName,
-                    archiveVersionCode = archiveVersionCode,
-                    expectedPackageName = BuildConfig.APPLICATION_ID,
-                    installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
-                    remoteVersionCode = remoteCode.toLong()
-                )) {
-                    is AppUpdateVerifier.ArchiveDecision.Reject ->
-                        throw IllegalStateException(
-                            "APK cập nhật không hợp lệ: ${decision.reason}, đã chặn cài đặt"
-                        )
-                    AppUpdateVerifier.ArchiveDecision.Accept -> Unit
+                verifyDownloadedApkArchive(apkFile, remoteCode)?.let { error ->
+                    throw IllegalStateException(error)
                 }
 
-                val apkUri = androidx.core.content.FileProvider.getUriForFile(
-                    this,
-                    "${BuildConfig.APPLICATION_ID}.fileprovider",
-                    apkFile
+                // Đợt 25: lưu bền lượt cài chờ TRƯỚC khi mở trình cài
+                // đặt. Recreate/process death/hủy cài đặt thì mở lại
+                // app còn nút Cài Bản Đã Tải, không phải tải lại.
+                val previousPending = configStore.pendingInstall
+                configStore.pendingInstall = PendingInstall(
+                    apkPath = apkFile.absolutePath,
+                    versionCode = remoteCode,
+                    versionName = versionName,
+                    sha256 = expectedHash,
+                    savedAtMs = System.currentTimeMillis()
                 )
+                if (previousPending != null &&
+                    previousPending.apkPath != apkFile.absolutePath
+                ) {
+                    runCatching { java.io.File(previousPending.apkPath).delete() }
+                }
+
                 configStore.updateDownloadStartedMs = 0L
                 runOnUiThread {
                     btn?.isEnabled = true
@@ -4662,12 +4691,11 @@ Yêu cầu:
                     btn?.text = "🔄 Kiểm Tra Cập Nhật"
                     statusView?.text =
                         "✅ Đã tải và kiểm SHA-256 xong, đang mở trình cài đặt $versionName."
+                    // Đợt 25: activity đã bị tạo lại thì không mở
+                    // installer từ activity cũ; lượt cài chờ đã lưu
+                    // bền, activity mới hiện nút Cài Bản Đã Tải.
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(apkUri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(installIntent)
+                    openApkInstaller(apkFile)
                 }
             } catch (e: Exception) {
                 // Fail-closed: không để lại file tải dở/sai checksum cho
@@ -4682,6 +4710,130 @@ Yêu cầu:
                         "⚠️ Lỗi tải bản cập nhật: ${e.message}. Bấm Tải & Cài để thử lại."
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(this, "Lỗi tải bản cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } finally {
+                updateDownloadInProgress.set(false)
+            }
+        }.start()
+    }
+
+    /** Kiểm archive APK: đúng applicationId + versionCode mới hơn/mới khớp. Null = đạt. */
+    private fun verifyDownloadedApkArchive(
+        apkFile: java.io.File,
+        remoteCode: Int
+    ): String? {
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        }
+        val archiveVersionCode = archiveInfo?.let { info ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        }
+        return when (val decision = AppUpdateVerifier.decideArchive(
+            archivePackageName = archiveInfo?.packageName,
+            archiveVersionCode = archiveVersionCode,
+            expectedPackageName = BuildConfig.APPLICATION_ID,
+            installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            remoteVersionCode = remoteCode.toLong()
+        )) {
+            is AppUpdateVerifier.ArchiveDecision.Reject ->
+                "APK cập nhật không hợp lệ: ${decision.reason}, đã chặn cài đặt"
+            AppUpdateVerifier.ArchiveDecision.Accept -> null
+        }
+    }
+
+    private fun openApkInstaller(apkFile: java.io.File) {
+        val apkUri = androidx.core.content.FileProvider.getUriForFile(
+            this,
+            "${BuildConfig.APPLICATION_ID}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(installIntent)
+    }
+
+    /**
+     * Đợt 25: cài bản đã tải sẵn. Kiểm lại SHA-256 đã lưu + archive
+     * trước khi mở trình cài đặt (file có thể bị sửa/xóa trong lúc
+     * chờ); sai thì xóa file + dọn trạng thái, báo rõ, không cài.
+     */
+    private fun installPendingUpdate() {
+        val pending = configStore.pendingInstall
+        val decision = PendingInstallPolicy.decide(
+            pending = pending,
+            installedVersionCode = BuildConfig.VERSION_CODE,
+            fileExists = pending?.let { java.io.File(it.apkPath).exists() } ?: false,
+            nowMs = System.currentTimeMillis()
+        )
+        if (pending == null || decision != PendingInstallPolicy.Decision.RESTORE) {
+            refreshManagementUi()
+            Toast.makeText(
+                this,
+                "Bản đã tải không còn dùng được, hãy kiểm tra cập nhật lại",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (!updateDownloadInProgress.compareAndSet(false, true)) {
+            Toast.makeText(
+                this,
+                "Đang tải một bản cập nhật khác, chờ xong rồi thử lại",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val statusView = findViewById<TextView>(R.id.txtUpdateStatus)
+        statusView?.text = "⏳ Đang kiểm lại bản đã tải ${pending.versionName} trước khi cài..."
+        Thread {
+            try {
+                val apkFile = java.io.File(pending.apkPath)
+                val actualHash = apkFile.inputStream().use {
+                    AppUpdateVerifier.sha256Hex(it)
+                }
+                if (!AppUpdateVerifier.hashesMatch(pending.sha256, actualHash)) {
+                    throw IllegalStateException(
+                        "Checksum SHA-256 của bản đã tải không khớp, đã chặn cài đặt"
+                    )
+                }
+                verifyDownloadedApkArchive(apkFile, pending.versionCode)?.let { error ->
+                    throw IllegalStateException(error)
+                }
+                runOnUiThread {
+                    statusView?.text =
+                        "✅ Bản đã tải ${pending.versionName} kiểm xong, đang mở trình cài đặt."
+                    if (!isFinishing && !isDestroyed) {
+                        openApkInstaller(apkFile)
+                    }
+                }
+            } catch (e: Exception) {
+                // Fail-closed: file hỏng/sai checksum không để lại.
+                runCatching { java.io.File(pending.apkPath).delete() }
+                configStore.clearPendingInstall()
+                runOnUiThread {
+                    refreshManagementUi()
+                    statusView?.text =
+                        "⚠️ Bản đã tải không dùng được: ${e.message}. " +
+                            "Bấm Kiểm Tra Cập Nhật để tải lại."
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this,
+                            "Bản đã tải không dùng được: ${e.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             } finally {

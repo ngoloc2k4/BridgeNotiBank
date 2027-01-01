@@ -211,4 +211,35 @@ class ReceiverCoordinatorTest {
         assertTrue((r2 as ReceiverEventResult.Alerted).ttsSpoken)
         assertEquals(1, spoken)
     }
+
+    @Test
+    fun `dot25 replay of persisted but unalerted event alerts again`() {
+        // Crash giữa persist và alert: dòng đã lưu, alerted_at null.
+        val now = 1700000010000L
+        val ev = makeEvent(1, observedAt = 1700000000000L)
+        assertTrue(inboxRepo.persistEvent(ev, now))
+        assertEquals(0, notifiedCount)
+
+        val result = coordinator.processEvent(ev, nowMs = now + 1000L)
+        assertTrue(result is ReceiverEventResult.Alerted)
+        assertEquals(1, notifiedCount)
+        assertNotNull(inboxRepo.getEventById("receiver-term", "evt-1")?.alertedAt)
+
+        // Replay tiếp theo mới là Duplicate im lặng.
+        val dup = coordinator.processEvent(ev, nowMs = now + 2000L)
+        assertTrue(dup is ReceiverEventResult.Duplicate)
+        assertEquals(1, notifiedCount)
+    }
+
+    @Test
+    fun `dot25 late silenced event is marked alerted and replay stays duplicate`() {
+        val observed = 1700000000000L
+        val now = observed + (6 * 60 * 1000L)
+        val ev = makeEvent(2, observedAt = observed)
+        val result = coordinator.processEvent(ev, nowMs = now)
+        assertTrue(result is ReceiverEventResult.Silenced)
+        assertNotNull(inboxRepo.getEventById("receiver-term", "evt-2")?.alertedAt)
+        val dup = coordinator.processEvent(ev, nowMs = now + 1000L)
+        assertTrue(dup is ReceiverEventResult.Duplicate)
+    }
 }

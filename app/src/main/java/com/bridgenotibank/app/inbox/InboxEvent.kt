@@ -20,5 +20,9 @@ data class InboxEvent(
     val observedAt: Long,
     val acceptedAt: Long,
     val persistedAt: Long,
-    val ackedAt: Long? = null
+    val ackedAt: Long? = null,
+    // Đợt 25: thời điểm alert thật sự phát (hoặc quyết định im lặng
+    // LATE/quiet-hours). Null = đã persist nhưng chưa alert, replay
+    // phải alert lại thay vì Duplicate mất chuông.
+    val alertedAt: Long? = null
 )

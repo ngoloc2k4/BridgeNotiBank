@@ -263,7 +263,11 @@ class BankNotificationListenerService : NotificationListenerService() {
                     memo = parsed.memo,
                     observedAt = now,
                     acceptedAt = now,
-                    persistedAt = now
+                    persistedAt = now,
+                    // Đợt 25: dòng local phía Sender đã xử lý tại chỗ,
+                    // không phải chờ alert phía nhận; đánh dấu đã alert
+                    // để đổi mode/replay không chuông lại giao dịch này.
+                    alertedAt = now
                 )
                 val persisted = inboxRepository.persistEvent(inboxEvent)
                 if (!persisted) {

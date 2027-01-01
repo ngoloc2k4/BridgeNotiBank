@@ -13,6 +13,10 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
 
     @Synchronized
     fun persistEvent(event: InboxEvent, nowMs: Long = System.currentTimeMillis()): Boolean {
+        // Đợt 25: eventId đã thấy và dòng inbox đã bị prune (còn
+        // tombstone) thì không insert lại — replay cũ không được
+        // thông báo lại hay đẩy dòng mới ra khỏi lịch sử POS 50 dòng.
+        if (isTombstoned(event.recipientId, event.eventId)) return false
         val values = ContentValues().apply {
             put("recipient_id", event.recipientId.trim())
             put("event_id", event.eventId.trim())
@@ -30,6 +34,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             put("accepted_at", event.acceptedAt)
             put("persisted_at", if (event.persistedAt > 0) event.persistedAt else nowMs)
             put("acked_at", event.ackedAt)
+            put("alerted_at", event.alertedAt)
         }
 
         val rowId = dbHelper.writableDatabase.insertWithOnConflict(
@@ -88,6 +93,50 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
         return affected > 0
     }
 
+    /**
+     * Đợt 25: đánh dấu alert đã phát (hoặc đã quyết định im lặng).
+     * Chỉ ghi khi còn NULL. Dòng đã bị prune mất trong lúc alert
+     * (POS prune 50 dòng) thì ghi tombstone thay thế để replay sau
+     * không alert lại. Trả true nếu lần gọi này ghi dấu.
+     */
+    @Synchronized
+    fun markAlerted(
+        recipientId: String,
+        eventId: String,
+        alertedAt: Long = System.currentTimeMillis()
+    ): Boolean {
+        val safeRecipient = recipientId.trim()
+        val safeEvent = eventId.trim()
+        val values = ContentValues().apply { put("alerted_at", alertedAt) }
+        val affected = dbHelper.writableDatabase.update(
+            "inbox",
+            values,
+            "recipient_id = ? AND event_id = ? AND alerted_at IS NULL",
+            arrayOf(safeRecipient, safeEvent)
+        )
+        if (affected > 0) return true
+        if (getEventById(safeRecipient, safeEvent) != null) return false
+        // Dòng không còn (đã prune): tombstone giữ dấu đã alert.
+        val tombstone = ContentValues().apply {
+            put("recipient_id", safeRecipient)
+            put("event_id", safeEvent)
+            put("seen_at", alertedAt)
+        }
+        val rowId = dbHelper.writableDatabase.insertWithOnConflict(
+            "inbox_tombstones", null, tombstone, SQLiteDatabase.CONFLICT_IGNORE
+        )
+        return rowId != -1L
+    }
+
+    /** Đợt 25: eventId này đã thấy và dòng inbox đã bị prune chưa. */
+    @Synchronized
+    fun isTombstoned(recipientId: String, eventId: String): Boolean {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT 1 FROM inbox_tombstones WHERE recipient_id = ? AND event_id = ? LIMIT 1",
+            arrayOf(recipientId.trim(), eventId.trim())
+        ).use { c -> return c.moveToFirst() }
+    }
+
     @Synchronized
     fun getEvents(
         recipientId: String,
@@ -103,7 +152,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                 """
                 SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
                        bank_label, direction, amount_minor, currency, scale, account_masked,
-                       memo, observed_at, accepted_at, persisted_at, acked_at
+                       memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
                 FROM inbox
                 WHERE recipient_id = ? AND (bank_label LIKE ? OR memo LIKE ? OR account_masked LIKE ?)
                 ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
@@ -116,7 +165,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                 """
                 SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
                        bank_label, direction, amount_minor, currency, scale, account_masked,
-                       memo, observed_at, accepted_at, persisted_at, acked_at
+                       memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
                 FROM inbox
                 WHERE recipient_id = ?
                 ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
@@ -140,7 +189,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             """
             SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
                    bank_label, direction, amount_minor, currency, scale, account_masked,
-                   memo, observed_at, accepted_at, persisted_at, acked_at
+                   memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
             FROM inbox
             WHERE recipient_id = ? AND event_id = ?
             """.trimIndent(),
@@ -163,29 +212,110 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     /**
      * Strictly bounds Inbox history to [maxEntries] for POS low-RAM mode (Ticket 15).
      * Deletes oldest records while leaving cursor watermark intact.
+     * Đợt 25: dòng đã alerted bị xóa để lại tombstone (seen_at =
+     * [nowMs]) để replay cũ không insert/thông báo lại; dòng chưa
+     * alerted không tombstone, replay còn cơ hội alert một lần rồi
+     * markAlerted ghi tombstone. Tombstone cũng được prune tuổi/trần.
      */
     @Synchronized
-    fun pruneToHistoryLimit(recipientId: String, maxEntries: Int = 50): Int {
+    fun pruneToHistoryLimit(
+        recipientId: String,
+        maxEntries: Int = 50,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
         if (maxEntries <= 0) return 0
         val safeRecipient = recipientId.trim()
         val db = dbHelper.writableDatabase
+        var deleted = 0
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO inbox_tombstones (recipient_id, event_id, seen_at)
+                SELECT recipient_id, event_id, ?
+                FROM inbox
+                WHERE recipient_id = ?
+                  AND alerted_at IS NOT NULL
+                  AND event_id NOT IN (
+                      SELECT event_id FROM inbox
+                      WHERE recipient_id = ?
+                      ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
+                      LIMIT ?
+                  )
+                """.trimIndent(),
+                arrayOf(nowMs, safeRecipient, safeRecipient, maxEntries)
+            )
+            val stmt = db.compileStatement(
+                """
+                DELETE FROM inbox
+                WHERE recipient_id = ?
+                  AND event_id NOT IN (
+                      SELECT event_id FROM inbox
+                      WHERE recipient_id = ?
+                      ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
+                      LIMIT ?
+                  )
+                """.trimIndent()
+            )
+            stmt.bindString(1, safeRecipient)
+            stmt.bindString(2, safeRecipient)
+            stmt.bindLong(3, maxEntries.toLong())
+            deleted = stmt.executeUpdateDelete()
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        runCatching { pruneTombstones(TombstonePolicy.cutoffMs(nowMs)) }
+        return deleted
+    }
 
-        val stmt = db.compileStatement(
-            """
-            DELETE FROM inbox
-            WHERE recipient_id = ?
-              AND event_id NOT IN (
-                  SELECT event_id FROM inbox
-                  WHERE recipient_id = ?
-                  ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
-                  LIMIT ?
-              )
-            """.trimIndent()
-        )
-        stmt.bindString(1, safeRecipient)
-        stmt.bindString(2, safeRecipient)
-        stmt.bindLong(3, maxEntries.toLong())
-        return stmt.executeUpdateDelete()
+    /**
+     * Đợt 25: prune tombstone theo tuổi (seen_at trước [cutoffMs])
+     * và trần mỗi máy nhận (xóa cũ nhất). Không phình vô hạn.
+     */
+    @Synchronized
+    fun pruneTombstones(
+        cutoffMs: Long,
+        maxPerRecipient: Int = TombstonePolicy.MAX_PER_RECIPIENT
+    ): Int {
+        val db = dbHelper.writableDatabase
+        var deleted = db.delete("inbox_tombstones", "seen_at < ?", arrayOf(cutoffMs.toString()))
+        if (maxPerRecipient <= 0) return deleted
+        val recipients = mutableListOf<String>()
+        db.rawQuery(
+            "SELECT recipient_id, COUNT(*) FROM inbox_tombstones GROUP BY recipient_id",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                if (TombstonePolicy.excessCount(c.getInt(1), maxPerRecipient) > 0) {
+                    recipients.add(c.getString(0))
+                }
+            }
+        }
+        for (recipient in recipients) {
+            val count = db.rawQuery(
+                "SELECT COUNT(*) FROM inbox_tombstones WHERE recipient_id = ?",
+                arrayOf(recipient)
+            ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            val excess = TombstonePolicy.excessCount(count, maxPerRecipient)
+            if (excess <= 0) continue
+            val stmt = db.compileStatement(
+                """
+                DELETE FROM inbox_tombstones
+                WHERE recipient_id = ? AND event_id IN (
+                    SELECT event_id FROM inbox_tombstones
+                    WHERE recipient_id = ?
+                    ORDER BY seen_at ASC, event_id ASC
+                    LIMIT ?
+                )
+                """.trimIndent()
+            )
+            stmt.bindString(1, recipient)
+            stmt.bindString(2, recipient)
+            stmt.bindLong(3, excess.toLong())
+            deleted += stmt.executeUpdateDelete()
+        }
+        return deleted
     }
 
     @Synchronized
@@ -196,7 +326,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             """
             SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
                    bank_label, direction, amount_minor, currency, scale, account_masked,
-                   memo, observed_at, accepted_at, persisted_at, acked_at
+                   memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
             FROM inbox
             ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
             LIMIT ?
@@ -246,12 +376,33 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun pruneOlderThan(cutoffMs: Long): Int {
-        return dbHelper.writableDatabase.delete(
-            "inbox",
-            "observed_at < ?",
-            arrayOf(cutoffMs.toString())
-        )
+    fun pruneOlderThan(
+        cutoffMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        // Đợt 25: dòng đã alerted bị prune 30 ngày để lại tombstone
+        // (seen_at = lúc prune) để replay rất cũ không insert lại;
+        // tombstone tự hết hạn sau 30 ngày nữa + trần số lượng.
+        val db = dbHelper.writableDatabase
+        var deleted = 0
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO inbox_tombstones (recipient_id, event_id, seen_at)
+                SELECT recipient_id, event_id, ?
+                FROM inbox
+                WHERE observed_at < ? AND alerted_at IS NOT NULL
+                """.trimIndent(),
+                arrayOf(nowMs, cutoffMs)
+            )
+            deleted = db.delete("inbox", "observed_at < ?", arrayOf(cutoffMs.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        runCatching { pruneTombstones(cutoffMs) }
+        return deleted
     }
 
     @Synchronized
@@ -276,7 +427,8 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             observedAt = c.getLong(12),
             acceptedAt = c.getLong(13),
             persistedAt = c.getLong(14),
-            ackedAt = if (c.isNull(15)) null else c.getLong(15)
+            ackedAt = if (c.isNull(15)) null else c.getLong(15),
+            alertedAt = if (c.isNull(16)) null else c.getLong(16)
         )
     }
 }

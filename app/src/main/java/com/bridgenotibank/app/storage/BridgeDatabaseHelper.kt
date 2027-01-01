@@ -47,6 +47,7 @@ class BridgeDatabaseHelper(context: Context) :
         }
         migrateQuietHoursAllowSender(db)
         migrateDot5PerDeviceKeys(db)
+        migrateDot25AlertedAt(db)
     }
 
     private fun tableColumns(db: SQLiteDatabase, table: String): Set<String> {
@@ -177,6 +178,34 @@ class BridgeDatabaseHelper(context: Context) :
             }
         }.onFailure {
             android.util.Log.e("BridgeDatabaseHelper", "Quiet hours migration failed", it)
+        }
+    }
+
+    /**
+     * Đợt 25: cột alerted_at cho inbox trên bản đã cài. Chỉ khi cột
+     * vừa được thêm mới backfill alerted_at = persisted_at cho dòng
+     * cũ (coi như đã alert, không chuông lại hàng loạt khi replay).
+     * Backfill KHÔNG chạy lại ở các lần mở sau: dòng mới insert với
+     * alerted_at NULL mà crash trước alert phải giữ NULL qua restart
+     * để replay alert lại, backfill lại sẽ nuốt mất chuông đó.
+     * ADD COLUMN + backfill trong một transaction.
+     */
+    private fun migrateDot25AlertedAt(db: SQLiteDatabase) {
+        runCatching {
+            val cols = tableColumns(db, "inbox")
+            if (cols.isEmpty() || "alerted_at" in cols) return
+            db.beginTransaction()
+            try {
+                db.execSQL("ALTER TABLE inbox ADD COLUMN alerted_at INTEGER")
+                db.execSQL(
+                    "UPDATE inbox SET alerted_at = persisted_at WHERE alerted_at IS NULL"
+                )
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }.onFailure {
+            android.util.Log.e("BridgeDatabaseHelper", "Dot25 alerted_at migration failed", it)
         }
     }
 

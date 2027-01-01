@@ -208,4 +208,41 @@ class PosCoordinatorTest {
         assertTrue((r2 as PosEventResult.Alerted).bannerShown)
         assertEquals(1, bannerCount)
     }
+
+    @Test
+    fun `dot25 replay of persisted but unalerted event alerts again`() {
+        val now = 1700000010000L
+        val ev = makeEvent(1, observedAt = 1700000000000L)
+        assertTrue(inboxRepo.persistEvent(ev, now))
+        assertEquals(0, fallbackNotifiedCount)
+
+        val result = coordinator.processEvent(ev, nowMs = now + 1000L)
+        assertTrue(result is PosEventResult.Alerted)
+        assertEquals(1, fallbackNotifiedCount)
+        assertNotNull(inboxRepo.getEventById("pos-term-1", "pos-evt-1")?.alertedAt)
+
+        val dup = coordinator.processEvent(ev, nowMs = now + 2000L)
+        assertTrue(dup is PosEventResult.Duplicate)
+        assertEquals(1, fallbackNotifiedCount)
+    }
+
+    @Test
+    fun `dot25 replay older than 50 rows is tombstoned duplicate`() {
+        val base = 1700000000000L
+        for (seq in 1L..55L) {
+            val ev = makeEvent(seq, observedAt = base + seq * 1000L)
+            val result = coordinator.processEvent(ev, nowMs = base + seq * 1000L + 500L)
+            assertTrue(result is PosEventResult.Alerted)
+        }
+        assertEquals(50, inboxRepo.countEvents("pos-term-1"))
+        val notifiedBefore = fallbackNotifiedCount
+
+        // Replay tin đầu tiên (đã bị prune khỏi 50 dòng): Duplicate,
+        // không insert lại, không thông báo lại.
+        val replay = makeEvent(1, observedAt = base + 1000L)
+        val result = coordinator.processEvent(replay, nowMs = base + 60_000L)
+        assertTrue(result is PosEventResult.Duplicate)
+        assertEquals(50, inboxRepo.countEvents("pos-term-1"))
+        assertEquals(notifiedBefore, fallbackNotifiedCount)
+    }
 }
