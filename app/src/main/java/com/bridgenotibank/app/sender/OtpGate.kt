@@ -23,7 +23,7 @@ object MemoSegment {
         // ở chấm đầu tiên, phần còn lại lọt vào quét tín hiệu/txId
         // custom. Thêm nhãn Ma/Mã trần vào điểm dừng để mã GD ghi sau
         // memo (", ma: CUST9988") không bị blank mất.
-        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+(?:(?![.,]\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:)(?:[^.\n|]|(?<=\d)\.(?=\d)))*""",
+        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+(?:[^.,\n|]+|,(?!\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|\s*SD\s*:)|(?<=\d)\.(?=\d))*""",
         RegexOption.IGNORE_CASE
     )
 
