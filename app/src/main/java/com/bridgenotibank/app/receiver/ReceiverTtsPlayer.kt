@@ -23,13 +23,19 @@ class TtsPendingQueue(
     private val maxPending: Int = MAX_PENDING,
     private val ttlMs: Long = TTL_MS
 ) {
-    data class Entry(val text: String, val useAlarmStream: Boolean, val enqueuedAtMs: Long)
+    data class Entry(
+        val text: String,
+        val useAlarmStream: Boolean,
+        val enqueuedAtMs: Long,
+        /** Đợt 13: ngôn ngữ của câu (song ngữ đọc nối tiếp từng câu). */
+        val languageTag: String = "vi-VN"
+    )
 
     private val entries = ArrayDeque<Entry>()
 
     @Synchronized
-    fun offer(text: String, useAlarmStream: Boolean, nowMs: Long) {
-        entries.addLast(Entry(text, useAlarmStream, nowMs))
+    fun offer(text: String, useAlarmStream: Boolean, nowMs: Long, languageTag: String = "vi-VN") {
+        entries.addLast(Entry(text, useAlarmStream, nowMs, languageTag))
         while (entries.size > maxPending) entries.removeFirst()
     }
 
@@ -75,6 +81,15 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     @Volatile
     private var tts: TextToSpeech? = null
 
+    // Đợt 13: song ngữ đọc nối tiếp từng câu, chuyển locale trước mỗi
+    // câu, câu sau chỉ đọc khi câu trước xong.
+    private data class QueuedSegment(
+        val segment: com.bridgenotibank.app.audio.TtsSpeechPlan.Segment,
+        val useAlarmStream: Boolean
+    )
+    private val segmentQueue = ArrayDeque<QueuedSegment>()
+    private val segmentSpeaking = AtomicBoolean(false)
+
     init {
         initEngine()
     }
@@ -116,7 +131,9 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
                     tts?.language = Locale.getDefault()
                 }
             }
-            tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
+            val config = com.bridgenotibank.app.AppConfigStore(appContext)
+            tts?.setSpeechRate(config.ttsSpeechRate)
+            tts?.setPitch(config.ttsPitch)
             isReady.set(true)
 
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
@@ -127,9 +144,19 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
                 override fun onError(utteranceId: String?, errorCode: Int) = onUtteranceFinished()
             })
             // Đợt 9: chỉ đọc câu còn trong TTL, câu cũ bỏ hẳn.
-            for (entry in pendingQueue.drain(System.currentTimeMillis())) {
-                speakInternal(entry.text, entry.useAlarmStream)
+            synchronized(segmentQueue) {
+                for (entry in pendingQueue.drain(System.currentTimeMillis())) {
+                    segmentQueue.addLast(
+                        QueuedSegment(
+                            com.bridgenotibank.app.audio.TtsSpeechPlan.Segment(
+                                entry.text, entry.languageTag
+                            ),
+                            entry.useAlarmStream
+                        )
+                    )
+                }
             }
+            pumpSegments()
         } else {
             // Đợt 9: ERROR không chết hẳn — câu chờ giữ trong cap/TTL,
             // giao dịch mới sẽ kích hoạt maybeReinit có throttle.
@@ -139,44 +166,94 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     /**
      * Speaks incoming credit event if Receiver mode is still active and generation matches.
+     * Đợt 13: mẫu câu custom + song ngữ theo cài đặt, như phía Sender.
      */
     fun speakCredit(
         bankLabel: String,
-        formattedAmount: String,
+        amountMinor: Long,
+        memo: String? = null,
+        timeMs: Long = System.currentTimeMillis(),
         modeProvider: () -> AppMode,
         useAlarmStream: Boolean = false
     ): Boolean {
         if (modeProvider() != AppMode.RECEIVER) return false
-        return speakDirect(bankLabel, formattedAmount, useAlarmStream)
+        return speakDirect(bankLabel, amountMinor, memo, timeMs, useAlarmStream)
     }
 
     /**
      * Đọc trực tiếp khi giao dịch đã xác nhận (Receiver/POS, service đã
      * kiểm tra mode). Trả true chỉ khi câu đã đưa vào engine; engine
      * chưa sẵn sàng thì xếp hàng (cap/TTL) + kích hoạt re-init throttle
-     * và trả false (đợt 9).
+     * và trả false (đợt 9). Đợt 13: đọc theo kế hoạch custom/song ngữ.
      */
     fun speakDirect(
         bankLabel: String,
-        formattedAmount: String,
+        amountMinor: Long,
+        memo: String? = null,
+        timeMs: Long = System.currentTimeMillis(),
         useAlarmStream: Boolean = false
     ): Boolean {
-        val speechText = "Đã nhận $formattedAmount từ $bankLabel"
+        val settings = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechSettings()
+        val segments = com.bridgenotibank.app.audio.TtsSpeechPlan.plan(
+            settings, amountMinor, bankLabel, memo, timeMs
+        )
         if (!isReady.get() || tts == null) {
-            pendingQueue.offer(speechText, useAlarmStream, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            for (segment in segments) {
+                pendingQueue.offer(segment.text, useAlarmStream, now, segment.languageTag)
+            }
             maybeReinit()
             return false
         }
-        return speakInternal(speechText, useAlarmStream)
+        synchronized(segmentQueue) {
+            for (segment in segments) segmentQueue.addLast(QueuedSegment(segment, useAlarmStream))
+        }
+        pumpSegments()
+        return true
     }
 
-    private fun speakInternal(speechText: String, useAlarmStream: Boolean): Boolean {
-        tts?.setSpeechRate(com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate)
-        val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
-        val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
-        audioFocus.request(useAlarmStream)
+    private fun pumpSegments() {
+        if (!segmentSpeaking.compareAndSet(false, true)) return
+        while (true) {
+            val next = synchronized(segmentQueue) {
+                if (segmentQueue.isEmpty()) null else segmentQueue.removeFirst()
+            }
+            if (next == null) {
+                segmentSpeaking.set(false)
+                val hasMore = synchronized(segmentQueue) { segmentQueue.isNotEmpty() }
+                if (hasMore) {
+                    pumpSegments()
+                } else if (activeUtterances.get() <= 0) {
+                    audioFocus.abandon()
+                }
+                return
+            }
+            if (speakSegmentNow(next)) return
+        }
+    }
+
+    /** Trả true nếu câu đã vào engine và cần chờ onDone. */
+    private fun speakSegmentNow(queued: QueuedSegment): Boolean {
+        val engine = tts ?: return false
+        val langResult = engine.setLanguage(Locale.forLanguageTag(queued.segment.languageTag))
+        if (langResult == TextToSpeech.LANG_MISSING_DATA ||
+            langResult == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            // Thiếu dữ liệu ngôn ngữ này: bỏ câu này, đọc phần còn lại.
+            android.util.Log.w(
+                "ReceiverTtsPlayer",
+                "Thiếu dữ liệu giọng ${queued.segment.languageTag}, bỏ câu này"
+            )
+            return false
+        }
+        val config = com.bridgenotibank.app.AppConfigStore(appContext)
+        engine.setSpeechRate(config.ttsSpeechRate)
+        engine.setPitch(config.ttsPitch)
+        val streamType = if (queued.useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+        val usage = if (queued.useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+        audioFocus.request(queued.useAlarmStream)
         activeUtterances.incrementAndGet()
-        tts?.setAudioAttributes(
+        engine.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -187,15 +264,13 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
         }
         val utteranceId = "credit-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
-        val code = tts?.speak(
-            speechText,
-            TextToSpeech.QUEUE_ADD,
-            params,
-            utteranceId
-        )
+        val code = engine.speak(queued.segment.text, TextToSpeech.QUEUE_ADD, params, utteranceId)
         if (code != TextToSpeech.SUCCESS) {
             onUtteranceFinished()
-            pendingQueue.offer(speechText, useAlarmStream, System.currentTimeMillis())
+            pendingQueue.offer(
+                queued.segment.text, queued.useAlarmStream,
+                System.currentTimeMillis(), queued.segment.languageTag
+            )
             isReady.set(false)
             maybeReinit()
             return false
@@ -206,12 +281,15 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     private fun onUtteranceFinished() {
         if (activeUtterances.decrementAndGet() <= 0) {
             activeUtterances.set(0)
-            audioFocus.abandon()
         }
+        segmentSpeaking.set(false)
+        pumpSegments()
     }
 
     fun stop() {
         runCatching { tts?.stop() }
+        synchronized(segmentQueue) { segmentQueue.clear() }
+        segmentSpeaking.set(false)
         pendingQueue.clear()
         activeUtterances.set(0)
         audioFocus.abandon()
@@ -220,6 +298,8 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
     fun shutdown() {
         audioFocus.abandon()
         isReady.set(false)
+        synchronized(segmentQueue) { segmentQueue.clear() }
+        segmentSpeaking.set(false)
         pendingQueue.clear()
         runCatching {
             tts?.stop()

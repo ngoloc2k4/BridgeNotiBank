@@ -102,6 +102,44 @@ class AppConfigStore(
         get() = prefs.getFloat(KEY_TTS_SPEECH_RATE, 1.0f).coerceIn(0.8f, 1.3f)
         set(value) = prefs.edit().putFloat(KEY_TTS_SPEECH_RATE, value.coerceIn(0.8f, 1.3f)).apply()
 
+    /** Đợt 13: cao độ giọng đọc, áp cho cả hai ngôn ngữ. */
+    var ttsPitch: Float
+        get() = prefs.getFloat(KEY_TTS_PITCH, 1.0f).coerceIn(0.8f, 1.2f)
+        set(value) = prefs.edit().putFloat(KEY_TTS_PITCH, value.coerceIn(0.8f, 1.2f)).apply()
+
+    /**
+     * Đợt 13: ngôn ngữ đọc TTS. Mặc định chỉ tiếng Việt như hành vi cũ,
+     * nâng cấp từ bản trước không đổi cách đọc cho tới khi Lộc chọn khác.
+     */
+    var ttsLanguageMode: com.bridgenotibank.app.audio.TtsLanguageMode
+        get() = com.bridgenotibank.app.audio.TtsLanguageMode.fromString(
+            prefs.getString(KEY_TTS_LANGUAGE_MODE, null)
+        )
+        set(value) = prefs.edit().putString(KEY_TTS_LANGUAGE_MODE, value.name).apply()
+
+    /** Đợt 13: mẫu câu TTS tiếng Việt tùy chỉnh. */
+    var ttsTemplateVi: String
+        get() = prefs.getString(
+            KEY_TTS_TEMPLATE_VI,
+            com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_VI
+        ) ?: com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_VI
+        set(value) = prefs.edit().putString(KEY_TTS_TEMPLATE_VI, value).apply()
+
+    /** Đợt 13: mẫu câu TTS tiếng Anh tùy chỉnh. */
+    var ttsTemplateEn: String
+        get() = prefs.getString(
+            KEY_TTS_TEMPLATE_EN,
+            com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_EN
+        ) ?: com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_EN
+        set(value) = prefs.edit().putString(KEY_TTS_TEMPLATE_EN, value).apply()
+
+    fun ttsSpeechSettings(): com.bridgenotibank.app.audio.TtsSpeechPlan.Settings =
+        com.bridgenotibank.app.audio.TtsSpeechPlan.Settings(
+            mode = ttsLanguageMode,
+            templateVi = ttsTemplateVi,
+            templateEn = ttsTemplateEn
+        )
+
     var overlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_OVERLAY_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_OVERLAY_ENABLED, value).apply()
@@ -276,6 +314,10 @@ class AppConfigStore(
         private const val KEY_TINGTING_ENABLED = "tingting_enabled"
         private const val KEY_TTS_ENABLED = "tts_enabled"
         private const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
+        private const val KEY_TTS_PITCH = "tts_pitch"
+        private const val KEY_TTS_LANGUAGE_MODE = "tts_language_mode"
+        private const val KEY_TTS_TEMPLATE_VI = "tts_template_vi"
+        private const val KEY_TTS_TEMPLATE_EN = "tts_template_en"
         private const val KEY_USE_ALARM = "use_alarm_audio"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
 
