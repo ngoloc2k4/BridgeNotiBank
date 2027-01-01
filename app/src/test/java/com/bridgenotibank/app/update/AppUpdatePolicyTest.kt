@@ -136,8 +136,8 @@ class AppUpdatePolicyTest {
         assertNull(AppUpdatePolicy.formatBytes(null))
         assertNull(AppUpdatePolicy.formatBytes(0L))
         assertEquals("512 B", AppUpdatePolicy.formatBytes(512L))
-        assertEquals("691 KB", AppUpdatePolicy.formatBytes(691_107L))
-        assertEquals("3,4 MB", AppUpdatePolicy.formatBytes(3_419_924L))
+        assertEquals("675 KB", AppUpdatePolicy.formatBytes(691_107L))
+        assertEquals("3,3 MB", AppUpdatePolicy.formatBytes(3_419_924L))
         assertEquals("50 MB", AppUpdatePolicy.formatBytes(50L * 1024 * 1024))
     }
 }
