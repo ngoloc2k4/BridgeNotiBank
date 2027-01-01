@@ -36,6 +36,12 @@ Cầu nối thông báo tiền vào (`credit`) từ **Sender** tới **Receiver/
   không lưu plaintext; raw thông báo xóa sau 7 ngày, lịch sử inbox giữ 30 ngày,
   hàng đợi giao hàng giữ dòng SENT 7 ngày và FAILED 30 ngày rồi tự dọn
   (PENDING không bị dọn theo lịch này).
+- **Telegram nhắc lại trên máy Sender**: mỗi tin Telegram gắn mã nhắc ngắn
+  suy từ `eventId`. Telegram đăng lại/gửi lại tin chưa đọc thì Sender khớp
+  mã (tin cũ chưa có mã khớp dự phòng số tiền + nội dung, duy nhất mới
+  nhận) và chỉ đọc lại chuông/TTS giao dịch cũ — không cộng thêm giao
+  dịch, không ghi inbox, không forward lại. Đọc nhắc tối thiểu cách nhau
+  3 phút cho cùng giao dịch và tôn trọng giờ im lặng của Sender.
 - **Cập nhật**: app đọc `version.json` từ GitHub Releases `ci-latest`, chỉ
   nhận `apkName` là tên file `.apk` an toàn, tải kèm file `.sha256` và kiểm
   SHA-256 của APK theo kiểu fail-closed (thiếu/sai checksum, sai package

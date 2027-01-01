@@ -31,6 +31,7 @@ class BankNotificationListenerService : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioPlayer: TingTingAudioPlayer? = null
     private var ttsPlayer: AppTtsPlayer? = null
+    private val reminderRateLimiter = ReminderRateLimiter()
 
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +86,19 @@ class BankNotificationListenerService : NotificationListenerService() {
             if (configStore.activeMode != AppMode.SENDER) return
 
             val packageName = sbn.packageName ?: return
+
+            // Đợt 11: thông báo Telegram trên máy Sender là tin nhắc lại
+            // của chính bot (Telegram đăng lại tin chưa đọc, hoặc tin
+            // trùng do gửi lại), KHÔNG phải giao dịch mới. Xử lý trước
+            // danh sách package ngân hàng: Telegram không bao giờ được
+            // parse thành giao dịch, kể cả khi lỡ thêm vào danh sách
+            // cho phép. Khớp duy nhất một giao dịch cũ thì chỉ đọc lại
+            // chuông/TTS; không cộng thêm, không ghi inbox, không
+            // forward ntfy/Telegram lần nữa.
+            if (TelegramReminder.isTelegramPackage(packageName)) {
+                handleTelegramReminder(sbn)
+                return
+            }
 
             // 1. Verify if package is in allowed list (strict fail-closed)
             if (!dbHelper.isPackageAllowed(packageName)) {
@@ -236,13 +250,79 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    /**
+     * Đợt 11: tin Telegram trùng/nhắc lại trên máy Sender. Chỉ đọc lại
+     * giao dịch cũ khi khớp duy nhất; mọi trường hợp còn lại bỏ qua
+     * lặng lẽ. Không insert/count/forward ở đây — giao dịch thật mới
+     * (kể cả cùng số tiền) vẫn đi đường ngân hàng như thường.
+     */
+    private fun handleTelegramReminder(sbn: StatusBarNotification) {
+        if (!configStore.telegramEnabled) return
+        val extras = sbn.notification?.extras ?: return
+        val title = extras.getString(Notification.EXTRA_TITLE).orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.map { it?.toString().orEmpty() }
+            .orEmpty()
+        val bigText = NotificationTextFallback.resolveBigText(
+            extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty(),
+            textLines
+        )
+        val fullContent = "$title\n$text\n$bigText".trim()
+        if (fullContent.isBlank()) return
+
+        val candidates = runCatching {
+            inboxRepository.getRecentEvents(200)
+                .filter {
+                    it.direction == "credit" &&
+                        it.senderId != "DEMO-STATION" &&
+                        it.sourcePackage != "com.bank.demo"
+                }
+                .map {
+                    TelegramReminder.Candidate(
+                        eventId = it.eventId,
+                        amountMinor = it.amountMinor,
+                        memo = it.memo,
+                        bankLabel = it.bankLabel,
+                        observedAt = it.observedAt
+                    )
+                }
+        }.getOrElse {
+            Log.w(TAG, "Không đọc được inbox để khớp tin Telegram nhắc lại", it)
+            return
+        }
+
+        when (val decision = TelegramReminder.decide(
+            text = fullContent,
+            candidates = candidates,
+            nowMs = System.currentTimeMillis(),
+            quietHours = isSenderQuiet(),
+            rateLimiter = reminderRateLimiter
+        )) {
+            is TelegramReminder.Decision.Replay -> {
+                Log.i(
+                    TAG,
+                    "Telegram nhắc lại giao dịch cũ ${decision.candidate.eventId}: " +
+                        "chỉ đọc lại, không cộng thêm"
+                )
+                mainHandler.post {
+                    announceTransaction(decision.candidate.amountMinor, decision.candidate.bankLabel)
+                }
+            }
+            is TelegramReminder.Decision.Suppress ->
+                Log.i(TAG, "Bỏ qua thông báo Telegram: ${decision.reason}")
+        }
+    }
+
+    private fun isSenderQuiet(): Boolean = runCatching {
+        com.bridgenotibank.app.receiver.QuietHoursScheduler(dbHelper)
+            .isQuietNow(AppMode.SENDER, System.currentTimeMillis())
+    }.getOrDefault(false)
+
     private fun announceTransaction(amount: Long, bankLabel: String) {
         // Đợt 4: giờ im lặng Sender chỉ tắt chuông/TTS tại máy này;
         // enqueue ntfy/Telegram ở trên vẫn chạy như thường.
-        val quiet = runCatching {
-            com.bridgenotibank.app.receiver.QuietHoursScheduler(dbHelper)
-                .isQuietNow(AppMode.SENDER, System.currentTimeMillis())
-        }.getOrDefault(false)
+        val quiet = isSenderQuiet()
         if (quiet) {
             Log.i(TAG, "Quiet hours (SENDER): bỏ chuông/TTS tại máy, vẫn forward")
             return
