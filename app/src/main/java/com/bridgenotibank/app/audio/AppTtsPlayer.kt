@@ -6,12 +6,22 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import com.bridgenotibank.app.receiver.TtsPendingQueue
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Global Android Text-To-Speech engine for announcing incoming bank transactions.
  * Configured with Vietnamese voice support, audio attributes, and queueing while engine initializes.
+ *
+ * Đợt 10: ngang ReceiverTtsPlayer (đợt 9) — hàng đợi chờ dùng chung
+ * [TtsPendingQueue] (tối đa 3 câu, TTL 60 giây, bỏ câu cũ nhất khi đầy)
+ * thay ArrayDeque không giới hạn; onInit ERROR không chết hẳn, giao
+ * dịch mới kích hoạt re-init có throttle [REINIT_THROTTLE_MS];
+ * speakText trả false khi câu chỉ xếp hàng. Trước đây engine lỗi kéo
+ * dài thì câu dồn vô hạn rồi đọc một tràng số tiền cũ, và init lỗi
+ * một lần là Sender câm hẳn tới khi service khởi tạo lại.
  */
 class AppTtsPlayer(
     context: Context,
@@ -22,7 +32,9 @@ class AppTtsPlayer(
     private val isReady = AtomicBoolean(false)
     private var isVietnamese = false
     private var tts: TextToSpeech? = null
-    private val pendingQueue = ArrayDeque<Pair<String, Boolean>>()
+    private val pendingQueue = TtsPendingQueue()
+    private val lastInitAttemptMs = AtomicLong(0L)
+    private val shutDown = AtomicBoolean(false)
     private val utteranceCounter = java.util.concurrent.atomic.AtomicLong(0L)
     private var speechRate = 1.0f
     private var statusDescription = "Đang khởi tạo TTS..."
@@ -34,6 +46,7 @@ class AppTtsPlayer(
     }
 
     private fun initEngine() {
+        lastInitAttemptMs.set(System.currentTimeMillis())
         try {
             tts = if (isGoogleTtsInstalled(appContext)) {
                 TextToSpeech(appContext, this, GOOGLE_TTS_PACKAGE)
@@ -44,6 +57,20 @@ class AppTtsPlayer(
             statusDescription = "Lỗi khởi tạo TTS: ${e.message}"
             Log.e(TAG, "Failed to instantiate TextToSpeech", e)
         }
+    }
+
+    /**
+     * Đợt 10: thử khởi tạo lại engine khi chưa sẵn sàng, tối đa một
+     * lần mỗi [REINIT_THROTTLE_MS]. Sau shutdown không hồi sinh.
+     */
+    private fun maybeReinit(nowMs: Long = System.currentTimeMillis()) {
+        if (isReady.get() || shutDown.get()) return
+        val last = lastInitAttemptMs.get()
+        if (nowMs - last < REINIT_THROTTLE_MS) return
+        if (!lastInitAttemptMs.compareAndSet(last, nowMs)) return
+        runCatching { tts?.shutdown() }
+        tts = null
+        initEngine()
     }
 
     override fun onInit(status: Int) {
@@ -99,16 +126,13 @@ class AppTtsPlayer(
             isReady.set(true)
             onReadyCallback?.invoke(true, statusDescription)
 
-            // Auto-speak any pending transaction announcements requested before init finished
-            val toDrain: List<Pair<String, Boolean>>
-            synchronized(pendingQueue) {
-                toDrain = pendingQueue.toList()
-                pendingQueue.clear()
-            }
-            for ((text, useAlarm) in toDrain) {
-                speakText(text, useAlarm)
+            // Đợt 10: chỉ đọc câu còn trong TTL, câu cũ bỏ hẳn.
+            for (entry in pendingQueue.drain(System.currentTimeMillis())) {
+                speakText(entry.text, entry.useAlarmStream)
             }
         } else {
+            // Đợt 10: ERROR không chết hẳn — câu chờ giữ trong cap/TTL,
+            // giao dịch mới kích hoạt maybeReinit có throttle.
             isReady.set(false)
             statusDescription = "Không thể khởi động TextToSpeech trên máy (Mã lỗi: $status)"
             onReadyCallback?.invoke(false, statusDescription)
@@ -140,11 +164,11 @@ class AppTtsPlayer(
     }
 
     fun speakText(text: String, useAlarmStream: Boolean = false): Boolean {
+        if (shutDown.get()) return false
         if (!isReady.get() || tts == null) {
-            synchronized(pendingQueue) {
-                pendingQueue.addLast(text to useAlarmStream)
-            }
-            return true
+            pendingQueue.offer(text, useAlarmStream, System.currentTimeMillis())
+            maybeReinit()
+            return false
         }
 
         speechRate = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate
@@ -176,12 +200,11 @@ class AppTtsPlayer(
         if (code != TextToSpeech.SUCCESS) {
             onUtteranceFinished()
             Log.w(TAG, "TTS speak failed with code=$code, re-initializing engine")
-            synchronized(pendingQueue) {
-                pendingQueue.addLast(text to useAlarmStream)
-            }
+            pendingQueue.offer(text, useAlarmStream, System.currentTimeMillis())
             isReady.set(false)
-            runCatching { tts?.shutdown() }
-            initEngine()
+            // Đợt 10: re-init qua maybeReinit có throttle thay vì tạo
+            // engine mới ngay mỗi lần speak lỗi.
+            maybeReinit()
             return false
         }
         return true
@@ -196,13 +219,16 @@ class AppTtsPlayer(
 
     fun stop() {
         runCatching { tts?.stop() }
+        pendingQueue.clear()
         activeUtterances.set(0)
         audioFocus.abandon()
     }
 
     fun shutdown() {
+        shutDown.set(true)
         audioFocus.abandon()
         isReady.set(false)
+        pendingQueue.clear()
         runCatching {
             tts?.stop()
             tts?.shutdown()
@@ -212,6 +238,9 @@ class AppTtsPlayer(
 
     companion object {
         private const val TAG = "AppTtsPlayer"
+
+        /** Đợt 10: giãn cách tối thiểu giữa hai lần thử khởi tạo lại engine. */
+        const val REINIT_THROTTLE_MS: Long = 30_000L
         const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
 
         fun isGoogleTtsInstalled(context: Context): Boolean {
