@@ -168,13 +168,16 @@ class TelegramChannelSender(private val config: AppConfigStore) : ChannelSender 
         }
         val timeStr = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault())
             .format(Date(item.timestampMs))
+        // Đợt 11: luôn gắn mã nhắc suy từ eventId vào cuối tin, kể cả
+        // template tùy chỉnh, để máy Sender khớp chính xác tin Telegram
+        // trùng/nhắc lại với giao dịch cũ và chỉ đọc lại, không cộng thêm.
         val text = config.formatTelegramMessage(
             amount = BankNotificationParser.formatVnd(item.amountMinor),
             bank = item.bankLabel,
             memo = item.memo ?: "",
             txId = item.txId.ifBlank { "—" },
             time = timeStr
-        )
+        ) + TelegramReminder.refLineFor(item.eventId)
         val result = TelegramClient.sendMessage(
             botToken = botToken,
             targetChatId = chatId,
