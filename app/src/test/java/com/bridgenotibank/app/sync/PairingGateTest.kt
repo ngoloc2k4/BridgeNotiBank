@@ -287,4 +287,89 @@ class PairingGateTest {
         assertTrue(validateGrant(grantDevice = "pos-khac") is GrantValidator.Result.Error)
     }
 
+
+    // Đợt 23: approve stale, sanitize danh tính, policy nối lại.
+    @Test
+    fun `approve stale bi tu choi va hello lai hien yeu cau moi`() {
+        val gate = gate()
+        gate.onHello("nonce1", "pos-1", "POS", 100L)
+        // Máy phụ còn HELLO lặp thì approve muộn vẫn được.
+        gate.onHello("nonce1", "pos-1", "POS", 100L + PairingGate.STALE_APPROVE_MS)
+        assertNotNull(gate.approve("nonce1", 100L + PairingGate.STALE_APPROVE_MS + 1_000L))
+
+        val gate2 = gate()
+        gate2.onHello("nonce2", "pos-2", "POS 2", 100L)
+        // Quá mốc stale không HELLO lại: không cấp khóa, không tiêu QR.
+        assertNull(gate2.approve("nonce2", 100L + PairingGate.STALE_APPROVE_MS + 1L))
+        assertEquals(0, gate2.grantedCount())
+        assertEquals(0, gate2.pendingRequests().size)
+        // Máy còn sống HELLO lại -> yêu cầu mới để hiện dialog lại.
+        val (decision, _) = gate2.onHello(
+            "nonce2", "pos-2", "POS 2", 100L + PairingGate.STALE_APPROVE_MS + 2_000L
+        )
+        assertEquals(PairingGate.HelloDecision.PENDING_NEW, decision)
+        assertNotNull(
+            gate2.approve("nonce2", 100L + PairingGate.STALE_APPROVE_MS + 3_000L)
+        )
+    }
+
+    @Test
+    fun `rollback lam tuoi moc stale de chap nhan lai ngay`() {
+        val gate = gate()
+        gate.onHello("nonce1", "pos-1", "POS", 100L)
+        assertNotNull(gate.approve("nonce1", 200L))
+        val rollbackAt = 100L + PairingGate.STALE_APPROVE_MS + 10_000L
+        assertTrue(gate.rollbackGrant("nonce1", rollbackAt))
+        assertNotNull(gate.approve("nonce1", rollbackAt + 1_000L))
+    }
+
+    @Test
+    fun `ten may bi sanitize va ma may ban bi tu choi`() {
+        val gate = gate()
+        val evilName = "POS\nMã máy: pos-gia\u0007" + "x".repeat(10_000)
+        val (decision, request) = gate.onHello("nonce1", "pos-1", evilName, 100L)
+        assertEquals(PairingGate.HelloDecision.PENDING_NEW, decision)
+        assertTrue(request!!.deviceName.length <= PairingIdentityPolicy.MAX_DEVICE_NAME_CHARS)
+        assertTrue(!request.deviceName.contains('\n'))
+        assertTrue(request.deviceName.none { it.isISOControl() })
+
+        // Mã máy quá dài / chứa khoảng trắng: từ chối, không cắt thành mã khác.
+        val (d2, r2) = gate.onHello("nonce2", "x".repeat(129), "POS", 200L)
+        assertEquals(PairingGate.HelloDecision.RATE_LIMITED, d2)
+        assertNull(r2)
+        val (d3, _) = gate.onHello("nonce3", "pos 1\nMa may: gia", "POS", 300L)
+        assertEquals(PairingGate.HelloDecision.RATE_LIMITED, d3)
+        // Mã máy thật dạng pos-<model>-<12 hex> qua nguyên vẹn.
+        assertEquals(
+            "pos-sm-g850-0123456789ab",
+            PairingIdentityPolicy.validDeviceId("pos-sm-g850-0123456789ab")
+        )
+    }
+
+    @Test
+    fun `policy noi lai stream ghep doi va throttle legacy`() {
+        // Máy phụ: backoff 1s -> 2s -> 5s trần.
+        assertEquals(2_000L, PairingReconnectPolicy.nextClientBackoff(1_000L))
+        assertEquals(5_000L, PairingReconnectPolicy.nextClientBackoff(4_000L))
+        assertEquals(5_000L, PairingReconnectPolicy.nextClientBackoff(5_000L))
+        // Máy chính: đóng nhanh thì chờ + tăng backoff tới trần 15s;
+        // sống đủ lâu thì nối lại ngay, reset.
+        assertEquals(
+            2_000L to 4_000L,
+            PairingReconnectPolicy.hostReconnectDelay(100L, 2_000L)
+        )
+        assertEquals(
+            15_000L to 15_000L,
+            PairingReconnectPolicy.hostReconnectDelay(100L, 15_000L)
+        )
+        assertEquals(
+            0L to 2_000L,
+            PairingReconnectPolicy.hostReconnectDelay(60_000L, 15_000L)
+        )
+        // Cảnh báo legacy tối đa 1 lần/10s.
+        assertTrue(PairingReconnectPolicy.shouldWarnLegacy(0L, 1_000L))
+        assertTrue(!PairingReconnectPolicy.shouldWarnLegacy(1_000L, 5_000L))
+        assertTrue(PairingReconnectPolicy.shouldWarnLegacy(1_000L, 11_000L))
+    }
+
 }

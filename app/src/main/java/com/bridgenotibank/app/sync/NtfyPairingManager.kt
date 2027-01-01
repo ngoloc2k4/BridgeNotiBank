@@ -108,6 +108,19 @@ object NtfyPairingManager {
         // được ACK đúng. ACK sai/thiếu HMAC bị bỏ qua, không tiêu hao
         // lượt ACK của nonce.
         val grantedDeviceKeys = ConcurrentHashMap<String, ByteArray>()
+        // Đợt 23: cảnh báo máy bản cũ throttle 1 lần/10s cho cả phiên
+        // (cả kênh mã lẫn kênh legacy), HELLO legacy spam không flood
+        // main thread/log hay đè trạng thái ghép đang hiển thị.
+        val lastLegacyWarnAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+        fun warnLegacyThrottled() {
+            val now = System.currentTimeMillis()
+            val last = lastLegacyWarnAtMs.get()
+            if (!PairingReconnectPolicy.shouldWarnLegacy(last, now)) return
+            if (!lastLegacyWarnAtMs.compareAndSet(last, now)) return
+            mainHandler.post {
+                if (!isCancelled.get()) onLegacyDeviceDetected()
+            }
+        }
 
         /** Publish một reply đã lưu; chỉ gọi trên publishExecutor. */
         fun publishStoredReplyNow(
@@ -248,7 +261,7 @@ object NtfyPairingManager {
                                 // yêu cầu để Lộc bấm Chấp nhận lại. KHÔNG
                                 // gửi REJECT: máy phụ vẫn đang chờ, gửi
                                 // REJECT sẽ giết phiên của nó oan.
-                                gate.rollbackGrant(request.nonce)
+                                gate.rollbackGrant(request.nonce, System.currentTimeMillis())
                                 Log.w(
                                     TAG,
                                     "Provision failed for ${request.deviceId}, " +
@@ -306,7 +319,7 @@ object NtfyPairingManager {
                                 // provision lỗi, hiện lại yêu cầu. Đã lưu
                                 // GRANT thì giữ nguyên để HELLO lặp gửi lại.
                                 grantedDeviceKeys.remove(request.nonce)
-                                gate.rollbackGrant(request.nonce)
+                                gate.rollbackGrant(request.nonce, System.currentTimeMillis())
                             }
                             mainHandler.post {
                                 if (!isCancelled.get()) {
@@ -430,7 +443,9 @@ object NtfyPairingManager {
 
         fun streamLoop(name: String, topic: () -> String, onMessage: (String) -> Boolean) {
             val thread = Thread({
+                var backoffMs = PairingReconnectPolicy.HOST_INITIAL_BACKOFF_MS
                 while (!isCancelled.get()) {
+                    val streamStartedAtMs = System.currentTimeMillis()
                     try {
                         val currentTopic = topic()
                         if (currentTopic.isBlank()) {
@@ -448,14 +463,30 @@ object NtfyPairingManager {
                                 onMessage(msg.message?.trim() ?: "")
                             }
                         }
+                        // Đợt 23: stream đóng êm cũng phải xét backoff —
+                        // server/proxy đóng tức thì lặp lại mà nối lại
+                        // ngay là vòng lặp nóng suốt phiên 10 phút.
+                        // Stream sống đủ lâu mới đóng thì nối lại ngay.
+                        if (!isCancelled.get()) {
+                            val (delayMs, nextBackoffMs) =
+                                PairingReconnectPolicy.hostReconnectDelay(
+                                    System.currentTimeMillis() - streamStartedAtMs,
+                                    backoffMs
+                                )
+                            backoffMs = nextBackoffMs
+                            if (delayMs > 0L) Thread.sleep(delayMs)
+                        }
                     } catch (e: Exception) {
                         if (!isCancelled.get()) {
-                            Log.w(TAG, "$name stream error, retrying in 2s: ${e.message}")
+                            Log.w(TAG, "$name stream error, retrying in ${backoffMs}ms: ${e.message}")
                             try {
-                                Thread.sleep(2000L)
+                                Thread.sleep(backoffMs)
                             } catch (_: InterruptedException) {
                                 break
                             }
+                            backoffMs = PairingReconnectPolicy.hostReconnectDelay(
+                                0L, backoffMs
+                            ).second
                         }
                     }
                 }
@@ -540,25 +571,17 @@ object NtfyPairingManager {
                             handleAck(codeGate, content)
                         PairingProtocol.isLegacyHello(content) -> {
                             Log.w(TAG, "Legacy pairing HELLO on code topic, not granting")
-                            mainHandler.post {
-                                if (!isCancelled.get()) onLegacyDeviceDetected()
-                            }
+                            warnLegacyThrottled()
                         }
                     }
                     true
                 }
 
                 // Kênh legacy (trước đợt 3): chỉ phát hiện máy bản cũ.
-                val seenLegacyNonces = HashSet<String>()
                 streamLoop("NtfyLegacyPairingThread", { legacyTopic }) { content ->
                     if (PairingProtocol.isLegacyHello(content)) {
-                        val nonce = content.substringAfter("HELLO:").trim()
-                        if (nonce.isNotBlank() && seenLegacyNonces.add(nonce)) {
-                            Log.w(TAG, "Legacy pairing HELLO detected, not granting")
-                            mainHandler.post {
-                                if (!isCancelled.get()) onLegacyDeviceDetected()
-                            }
-                        }
+                        Log.w(TAG, "Legacy pairing HELLO detected, not granting")
+                        warnLegacyThrottled()
                     }
                     true
                 }
@@ -586,8 +609,15 @@ object NtfyPairingManager {
      * Máy phụ xin ghép v4: gửi HELLO (QR: mã hóa HKDF; mã: PBKDF2 cho
      * GRANT), chờ Lộc bấm Chấp nhận trên máy Sender (tối đa 5 phút, QR
      * còn bị chặn bởi hạn dùng của QR), nhận GRANT v4 chứa topic/khóa
-     * riêng của chính máy này, gửi ACK v4. GRANT bản cũ -> báo cập nhật
-     * máy chính, không nhận khóa kênh chung.
+     * riêng của chính máy này, gửi ACK v4. GRANT bản cũ không xác thực
+     * được nên chỉ cảnh báo một lần rồi chờ tiếp (đợt 23), không nhận
+     * khóa kênh chung và không để tin giả giết phiên.
+     *
+     * Đợt 23: [persistGrant] lưu khóa/kênh đồng bộ TRƯỚC khi gửi ACK;
+     * lưu thất bại thì không ACK, không báo thành công — máy chính
+     * không báo ghép thành công giả vào topic không ai nghe. Stream
+     * rớt trong lúc chờ Chấp nhận thì nối lại (backoff), watchdog
+     * timeout mới báo lỗi cuối.
      */
     fun performClientHandshake(
         baseUrl: String = NtfyClient.DEFAULT_SERVER_URL,
@@ -595,6 +625,7 @@ object NtfyPairingManager {
         deviceId: String,
         deviceName: String,
         onStatus: (statusMessage: String) -> Unit,
+        persistGrant: (channelTopic: String, aesKeyBase64: String, serverUrl: String) -> Boolean,
         onSuccess: (channelTopic: String, aesKeyBase64: String, serverUrl: String) -> Unit,
         onError: (errorMessage: String) -> Unit
     ): PairingSessionHandle {
@@ -723,8 +754,17 @@ object NtfyPairingManager {
                 )
             }
 
-            try {
-                NtfyClient.subscribeJsonStream(
+            // Đợt 23: stream rớt (lỗi mạng thoáng qua hay server đóng
+            // êm) trong lúc chờ Chấp nhận không giết phiên nữa: nối lại
+            // với backoff tới khi hoàn thành/hủy/hết watchdog timeout.
+            // Trước đây một lần rớt là failOnce, hoặc đóng êm thì chờ
+            // mù hết 5 phút dù HELLO vẫn gửi.
+            var clientBackoffMs = PairingReconnectPolicy.CLIENT_INITIAL_BACKOFF_MS
+            var legacyGrantWarned = false
+            while (!hasCompleted.get() && !isCancelled.get()) {
+                val streamStartedAtMs = System.currentTimeMillis()
+                try {
+                    NtfyClient.subscribeJsonStream(
                     baseUrl = effectiveBaseUrl,
                     topic = pairTopic,
                     isCancelled = { isCancelled.get() || hasCompleted.get() }
@@ -782,6 +822,23 @@ object NtfyPairingManager {
                                 val channelTopic = grant.channelTopic
                                 val aesKeyBase64 = grant.aesKeyBase64
                                 val srvUrl = grant.serverUrl
+                                // Đợt 23: lưu khóa/kênh TRƯỚC khi ACK.
+                                // Lưu fail (Keystore) mà vẫn ACK thì máy
+                                // chính báo thành công + gửi vào topic
+                                // không ai nghe, hai máy lệch trạng thái.
+                                val persisted = runCatching {
+                                    persistGrant(channelTopic, aesKeyBase64, srvUrl)
+                                }.getOrDefault(false)
+                                if (!persisted) {
+                                    Log.w(TAG, "GRANT persist failed, not sending ACK")
+                                    failOnce(
+                                        "Máy chính đã chấp nhận nhưng máy này không lưu được " +
+                                            "khóa riêng (Keystore lỗi) nên chưa ghép được và " +
+                                            "chưa xác nhận với máy chính. Hãy thử ghép lại, " +
+                                            "khóa chưa được lưu dạng thường."
+                                    )
+                                    return@subscribeJsonStream false
+                                }
                                 // Đợt 7: ACK kiểm Result + retry giãn
                                 // cách trên thread nền, không chặn stream
                                 // hay onSuccess. Host chỉ nhận ACK đầu
@@ -879,21 +936,57 @@ object NtfyPairingManager {
                             }
                         }
                         PairingProtocol.isLegacyGrant(content) -> {
-                            // GRANT không v4 = máy chính bản cũ, kênh dùng chung.
-                            failOnce(
-                                "Máy chính đang dùng bản cũ chưa hỗ trợ khóa riêng từng máy. " +
-                                    "Hãy cập nhật app trên máy chính lên bản mới nhất rồi ghép lại."
-                            )
-                            false
+                            // Đợt 23: GRANT không v4 không xác thực
+                            // được — ai biết topic ghép cũng giả được
+                            // để giết phiên (như REJECT/ACK trước đợt
+                            // 21). Chỉ cảnh báo một lần rồi chờ tiếp;
+                            // máy chính bản cũ thật thì người dùng tự
+                            // Hủy và cập nhật máy chính.
+                            if (!legacyGrantWarned) {
+                                legacyGrantWarned = true
+                                Log.w(TAG, "Legacy GRANT ignored, still waiting for GRANT v4")
+                                mainHandler.post {
+                                    if (!hasCompleted.get() && !isCancelled.get()) {
+                                        onStatus(
+                                            "Phát hiện khóa ghép bản cũ (không xác thực được) nên " +
+                                                "đã bỏ qua, vẫn đang chờ máy chính. Nếu máy chính " +
+                                                "đang dùng bản cũ, hãy Hủy, cập nhật máy chính lên " +
+                                                "bản mới nhất rồi ghép lại."
+                                        )
+                                    }
+                                }
+                            }
+                            true
                         }
                         else -> true
                     }
                 }
-            } catch (e: Exception) {
-                if (!hasCompleted.get() && !isCancelled.get()) {
-                    Log.e(TAG, "Client pairing stream failed", e)
-                    failOnce("Lỗi kết nối tới ntfy: ${e.localizedMessage ?: e.message}")
+                } catch (e: Exception) {
+                    if (!hasCompleted.get() && !isCancelled.get()) {
+                        Log.w(TAG, "Client pairing stream dropped, will reconnect: ${e.message}")
+                    }
                 }
+                if (hasCompleted.get() || isCancelled.get()) break
+                mainHandler.post {
+                    if (!hasCompleted.get() && !isCancelled.get()) {
+                        onStatus(
+                            "Mất kết nối tới kênh ghép đôi, đang thử lại... " +
+                                "Hãy giữ phiên ghép trên máy chính và bấm Chấp nhận cho thiết bị này."
+                        )
+                    }
+                }
+                try {
+                    Thread.sleep(clientBackoffMs)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                // Stream sống lâu rồi mới rớt thì backoff về mức đầu.
+                clientBackoffMs =
+                    if (System.currentTimeMillis() - streamStartedAtMs >= 30_000L) {
+                        PairingReconnectPolicy.CLIENT_INITIAL_BACKOFF_MS
+                    } else {
+                        PairingReconnectPolicy.nextClientBackoff(clientBackoffMs)
+                    }
             }
         }, "NtfyClientPairingThread")
         clientThread.isDaemon = true

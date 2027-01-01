@@ -74,6 +74,7 @@ import com.bridgenotibank.app.sync.TelegramClient
 import com.bridgenotibank.app.sync.PairedDeviceStore
 import com.bridgenotibank.app.sync.PairingMethod
 import com.bridgenotibank.app.sync.PairingRequest
+import com.bridgenotibank.app.sync.PairingIdentityPolicy
 import com.bridgenotibank.app.sync.PairingWarningPolicy
 import com.bridgenotibank.app.sync.PairingSessionHandle
 import com.bridgenotibank.app.sync.QrCodeBitmap
@@ -4016,15 +4017,37 @@ Yêu cầu:
         val qrText = data?.getStringExtra(QrScanActivity.EXTRA_QR_TEXT).orEmpty()
         when (val parsed = QrPairingPayload.parse(qrText, System.currentTimeMillis())) {
             is QrPairingPayload.ParseResult.Ok -> {
-                val senderLabel = parsed.payload.senderName.ifBlank { "máy chính" }
-                Toast.makeText(
-                    this,
-                    "Đã quét QR của $senderLabel, đang xin ghép đôi...",
-                    Toast.LENGTH_SHORT
-                ).show()
-                startClientHandshake(
-                    NtfyPairingManager.ClientPairingMethod.Qr(parsed.payload)
-                )
+                // Đợt 23: quét QR xong phải xác nhận trên máy nhận
+                // trước khi xin ghép. Tên máy chính trong QR không xác
+                // thực được (sanitize để hiển thị), và đã có kênh ghép
+                // cũ thì cảnh báo rõ ghép mới sẽ ghi đè — quét nhầm QR
+                // máy khác không còn âm thầm chuyển máy nhận sang nghe
+                // máy lạ, ngừng nhận giao dịch thật.
+                val senderLabel = PairingIdentityPolicy
+                    .sanitizeDeviceName(parsed.payload.senderName)
+                val alreadyPaired = configStore.ntfyChannelTopic.isNotBlank()
+                AlertDialog.Builder(this)
+                    .setTitle("Xác nhận ghép đôi bằng QR")
+                    .setMessage(
+                        "QR này xin ghép máy này với máy chính: $senderLabel\n" +
+                            "Máy chủ ntfy: ${parsed.payload.serverUrl}\n\n" +
+                            (if (alreadyPaired) {
+                                "⚠️ Máy này ĐÃ ghép với một máy chính. Ghép tiếp sẽ thay " +
+                                    "kênh + khóa hiện tại, máy chính cũ sẽ không còn gửi " +
+                                    "được giao dịch tới máy này nữa.\n\n"
+                            } else {
+                                ""
+                            }) +
+                            "Chỉ tiếp tục nếu QR này đúng là của máy chính của bạn. " +
+                            "Sau đó vẫn cần bấm Chấp nhận trên máy chính mới cấp khóa."
+                    )
+                    .setPositiveButton("Tiếp tục ghép") { _, _ ->
+                        startClientHandshake(
+                            NtfyPairingManager.ClientPairingMethod.Qr(parsed.payload)
+                        )
+                    }
+                    .setNegativeButton("Hủy") { d, _ -> d.dismiss() }
+                    .show()
             }
             is QrPairingPayload.ParseResult.Error -> {
                 AlertDialog.Builder(this)
@@ -4095,33 +4118,30 @@ Yêu cầu:
                     txtProgressStatus.text = status
                 }
             },
-            onSuccess = { channelTopic, aesKeyBase64, serverUrl ->
+            // Đợt 23: lưu khóa/kênh đồng bộ trước khi máy phụ gửi ACK
+            // (chạy trên stream thread, SharedPreferences thread-safe).
+            // Khóa lưu fail thì không ghi đè kênh cũ và trả false để
+            // không ACK — máy chính không báo thành công giả.
+            persistGrant = { channelTopic, aesKeyBase64, serverUrl ->
+                if (!configStore.saveNtfyAesKey(aesKeyBase64)) {
+                    false
+                } else {
+                    configStore.ntfyChannelTopic = channelTopic
+                    configStore.ntfyServerUrl = serverUrl
+                    configStore.ntfyEnabled = true
+                    configStore.pairingProtocolVersion =
+                        CryptoHelper.PAIRING_PROTOCOL_VERSION
+                    // Kênh riêng mới: bỏ cursor của kênh cũ để không lỡ giao dịch.
+                    configStore.ntfyLastSyncId = ""
+                    true
+                }
+            },
+            onSuccess = { channelTopic, _, _ ->
                 activeClientPairingHandle = null
                 if (clientProgressDialog?.isShowing == true) {
                     clientProgressDialog?.dismiss()
                 }
                 clientProgressDialog = null
-
-                if (!configStore.saveNtfyAesKey(aesKeyBase64)) {
-                    if (!isFinishing && !isDestroyed) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Ghép Đôi Thất Bại")
-                            .setMessage(
-                                "Máy chính đã chấp nhận nhưng máy này không lưu được khóa " +
-                                    "riêng (Keystore lỗi) nên chưa ghép được. " +
-                                    "Hãy thử lại, khóa chưa được lưu dạng thường."
-                            )
-                            .setPositiveButton("Đã Hiểu") { d, _ -> d.dismiss() }
-                            .show()
-                    }
-                    return@performClientHandshake
-                }
-                configStore.ntfyChannelTopic = channelTopic
-                configStore.ntfyServerUrl = serverUrl
-                configStore.ntfyEnabled = true
-                configStore.pairingProtocolVersion = CryptoHelper.PAIRING_PROTOCOL_VERSION
-                // Kênh riêng mới: bỏ cursor của kênh cũ để không lỡ giao dịch.
-                configStore.ntfyLastSyncId = ""
 
                 // Start NtfyReceiverService immediately
                 NtfyReceiverService.startService(this@MainActivity)

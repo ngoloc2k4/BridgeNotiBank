@@ -21,6 +21,77 @@ data class PairingRequest(
 )
 
 /**
+ * Đợt 23: danh tính máy xin ghép là dữ liệu không tin cậy (ai biết topic
+ * ghép cũng gửi HELLO được). Tên máy chỉ để hiển thị: bỏ ký tự điều
+ * khiển/xuống dòng (chống giả mạo dòng "Mã máy:"/cảnh báo trong dialog
+ * duyệt), gộp khoảng trắng, cắt trần để không đẩy cảnh báo thay-khóa
+ * xuống dưới. Mã máy là định danh thật (khớp GRANT/sổ ghép) nên không
+ * cắt: quá dài hoặc chứa khoảng trắng/ký tự điều khiển thì từ chối
+ * HELLO thay vì sửa thành mã khác.
+ */
+object PairingIdentityPolicy {
+    const val MAX_DEVICE_NAME_CHARS = 64
+    const val MAX_DEVICE_ID_CHARS = 128
+
+    fun sanitizeDeviceName(raw: String): String {
+        val cleaned = raw
+            .map { if (it.isISOControl()) ' ' else it }
+            .joinToString("")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.take(MAX_DEVICE_NAME_CHARS).trim()
+            .ifBlank { "Thiết bị chưa rõ tên" }
+    }
+
+    /** Trả mã máy đã chuẩn hóa, hoặc null nếu HELLO phải bị từ chối. */
+    fun validDeviceId(raw: String): String? {
+        val id = raw.trim()
+        if (id.isEmpty()) return "unknown-device"
+        if (id.length > MAX_DEVICE_ID_CHARS) return null
+        if (id.any { it.isISOControl() || it.isWhitespace() }) return null
+        return id
+    }
+}
+
+/**
+ * Đợt 23: chính sách nối lại stream ghép đôi, thuần để test.
+ * - Máy phụ chờ Chấp nhận tối đa 5 phút: stream rớt (lỗi hay đóng êm)
+ *   thì nối lại với backoff 1s -> 2s -> 5s (trần), watchdog timeout mới
+ *   là nơi báo lỗi cuối, không chết phiên vì rớt mạng thoáng qua.
+ * - Máy chính: stream đóng êm nhanh (<5s) lặp lại là server/proxy đóng
+ *   tức thì, phải backoff 2s -> 15s (trần) thay vì vòng lặp nóng; stream
+ *   sống đủ lâu rồi mới đóng thì nối lại ngay và reset backoff.
+ * - Cảnh báo máy bản cũ (HELLO legacy) throttle 1 lần/10s cho cả phiên.
+ */
+object PairingReconnectPolicy {
+    const val CLIENT_INITIAL_BACKOFF_MS = 1_000L
+    const val CLIENT_MAX_BACKOFF_MS = 5_000L
+    const val HOST_INITIAL_BACKOFF_MS = 2_000L
+    const val HOST_MAX_BACKOFF_MS = 15_000L
+    const val HOST_QUICK_CLOSE_MS = 5_000L
+    const val LEGACY_WARN_THROTTLE_MS = 10_000L
+
+    /** Backoff kế tiếp phía máy phụ sau một lần stream kết thúc. */
+    fun nextClientBackoff(currentMs: Long): Long =
+        (currentMs * 2).coerceIn(CLIENT_INITIAL_BACKOFF_MS, CLIENT_MAX_BACKOFF_MS)
+
+    /**
+     * Phía máy chính: trả (chờ trước khi nối lại, backoff cho lần sau)
+     * theo thời lượng stream vừa kết thúc và backoff hiện tại.
+     */
+    fun hostReconnectDelay(streamDurationMs: Long, currentBackoffMs: Long): Pair<Long, Long> =
+        if (streamDurationMs >= HOST_QUICK_CLOSE_MS) {
+            0L to HOST_INITIAL_BACKOFF_MS
+        } else {
+            currentBackoffMs to (currentBackoffMs * 2)
+                .coerceIn(HOST_INITIAL_BACKOFF_MS, HOST_MAX_BACKOFF_MS)
+        }
+
+    fun shouldWarnLegacy(lastWarnAtMs: Long, nowMs: Long): Boolean =
+        lastWarnAtMs <= 0L || nowMs - lastWarnAtMs >= LEGACY_WARN_THROTTLE_MS
+}
+
+/**
  * Máy trạng thái ghép đôi, thuần Kotlin để test không cần mạng/Android.
  *
  * HELLO không tự được cấp khóa: nó chỉ tạo yêu cầu chờ. Chỉ approve()
@@ -63,6 +134,11 @@ class PairingGate(
     private val acked = HashSet<String>()
     private val seenNonces = HashSet<String>()
 
+    companion object {
+        /** Đợt 23: HELLO lặp 15s/lần; quá mốc này coi như máy đã bỏ phiên. */
+        const val STALE_APPROVE_MS = 60_000L
+    }
+
     @Synchronized
     fun onHello(
         nonce: String,
@@ -78,8 +154,16 @@ class PairingGate(
             pending.clear()
             return HelloDecision.SESSION_EXPIRED to null
         }
-        granted[cleanNonce]?.let { return HelloDecision.ALREADY_GRANTED to it }
-        rejected[cleanNonce]?.let { return HelloDecision.REJECTED_BEFORE to it }
+        granted[cleanNonce]?.let {
+            // Đợt 23: HELLO lặp chứng tỏ máy phụ còn sống; cập nhật
+            // lastSeen để rollback sau đó không bị coi là stale.
+            it.lastSeenAtMs = nowMs
+            return HelloDecision.ALREADY_GRANTED to it
+        }
+        rejected[cleanNonce]?.let {
+            it.lastSeenAtMs = nowMs
+            return HelloDecision.REJECTED_BEFORE to it
+        }
         if (granted.size >= maxGrants) return HelloDecision.SESSION_USED to null
         pending[cleanNonce]?.let { existing ->
             existing.helloCount++
@@ -94,11 +178,15 @@ class PairingGate(
             return HelloDecision.RATE_LIMITED to null
         }
         if (pending.size >= maxPending) return HelloDecision.RATE_LIMITED to null
+        // Đợt 23: mã máy quá dài/bẩn bị từ chối hẳn (không cắt thành
+        // mã khác làm lệch GRANT); tên máy được sanitize để hiển thị.
+        val cleanDeviceId = PairingIdentityPolicy.validDeviceId(deviceId)
+            ?: return HelloDecision.RATE_LIMITED to null
         seenNonces.add(cleanNonce)
         val request = PairingRequest(
             nonce = cleanNonce,
-            deviceId = deviceId.trim().ifBlank { "unknown-device" },
-            deviceName = deviceName.trim().ifBlank { "Thiết bị chưa rõ tên" },
+            deviceId = cleanDeviceId,
+            deviceName = PairingIdentityPolicy.sanitizeDeviceName(deviceName),
             firstSeenAtMs = nowMs,
             lastSeenAtMs = nowMs,
             method = method,
@@ -108,7 +196,17 @@ class PairingGate(
         return HelloDecision.PENDING_NEW to request
     }
 
-    /** Chấp nhận: trả request đúng một lần, lần sau trả null. */
+    /**
+     * Chấp nhận: trả request đúng một lần, lần sau trả null.
+     *
+     * Đợt 23: yêu cầu stale (máy phụ không HELLO lại trong
+     * [STALE_APPROVE_MS], HELLO lặp 15s/lần nên máy sống luôn tươi) bị
+     * từ chối và xóa khỏi pending: phiên host 10 phút dài hơn thời gian
+     * máy phụ chờ 5 phút, approve muộn cho máy đã timeout sẽ tạo thiết
+     * bị active trong sổ + tiêu hao QR mà không ai ACK. Xóa khỏi pending
+     * để HELLO kế tiếp (nếu máy còn sống) tạo PENDING_NEW hiện dialog
+     * lại thay vì im lặng.
+     */
     @Synchronized
     fun approve(nonce: String, nowMs: Long): PairingRequest? {
         if (nowMs >= sessionExpiresAtMs) {
@@ -116,7 +214,12 @@ class PairingGate(
             return null
         }
         if (granted.size >= maxGrants) return null
-        val request = pending.remove(nonce.trim()) ?: return null
+        val request = pending[nonce.trim()] ?: return null
+        if (nowMs - request.lastSeenAtMs > STALE_APPROVE_MS) {
+            pending.remove(request.nonce)
+            return null
+        }
+        pending.remove(request.nonce)
         granted[request.nonce] = request
         // QR một phiên một máy: yêu cầu chờ còn lại hết hiệu lực ngay.
         if (granted.size >= maxGrants) pending.clear()
@@ -132,9 +235,12 @@ class PairingGate(
      * hạn. Trả false nếu nonce chưa từng được approve.
      */
     @Synchronized
-    fun rollbackGrant(nonce: String): Boolean {
+    fun rollbackGrant(nonce: String, nowMs: Long = 0L): Boolean {
         val request = granted.remove(nonce.trim()) ?: return false
         acked.remove(request.nonce)
+        // Đợt 23: mốc tươi tính từ lúc rollback để Lộc bấm Chấp nhận
+        // lại ngay không bị stale-approve chặn oan.
+        if (nowMs > request.lastSeenAtMs) request.lastSeenAtMs = nowMs
         pending[request.nonce] = request
         return true
     }
