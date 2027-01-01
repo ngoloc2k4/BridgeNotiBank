@@ -187,7 +187,11 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallbac
         }
         val width = size.width
         val height = size.height
-        decodeExecutor.execute {
+        // Đợt 16: onDestroy shutdownNow có thể chạy giữa lúc frame tới
+        // và execute -> RejectedExecutionException crash thay vì bỏ
+        // frame. Bọc runCatching, lỗi thì nhả cờ decoding.
+        val submitted = runCatching {
+            decodeExecutor.execute {
             try {
                 val source = PlanarYUVLuminanceSource(
                     data, width, height, 0, 0, width, height, false
@@ -204,7 +208,9 @@ class QrScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallbac
             } finally {
                 decoding.set(false)
             }
+            }
         }
+        if (submitted.isFailure) decoding.set(false)
     }
 
     private fun finishWithResult(text: String) {

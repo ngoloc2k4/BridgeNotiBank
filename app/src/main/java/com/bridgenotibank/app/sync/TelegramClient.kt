@@ -37,14 +37,26 @@ object TelegramClient {
         if (cleanToken.isBlank() || cleanChatId.isBlank()) {
             return SendResult(400, "", "Thiếu Bot Token hoặc Chat ID")
         }
+        // Đợt 16: message_thread_id của Bot API là Integer. Gửi dạng
+        // String như trước có thể bị server trả 400 vĩnh viễn (mất tin
+        // Telegram dù cấu hình topic đúng). Topic không phải số thì báo
+        // lỗi cấu hình rõ ràng thay vì gửi đi rồi FAILED khó hiểu, và
+        // không tự bỏ topic (tin sẽ rơi vào luồng chung sai đích).
+        val threadId = parseThreadId(topicId)
+        if (!topicId.isNullOrBlank() && threadId == null) {
+            return SendResult(
+                400, "",
+                "Topic ID Telegram không hợp lệ (phải là số): ${topicId.trim()}"
+            )
+        }
         return try {
             val endpoint = "https://api.telegram.org/bot$cleanToken/sendMessage"
             val json = JSONObject().apply {
                 put("chat_id", cleanChatId)
                 put("text", text)
                 put("parse_mode", "HTML")
-                if (!topicId.isNullOrBlank()) {
-                    put("message_thread_id", topicId.trim())
+                if (threadId != null) {
+                    put("message_thread_id", threadId)
                 }
             }
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
@@ -94,6 +106,10 @@ object TelegramClient {
             }
         }
     }
+
+    /** Topic ID hợp lệ là số nguyên dương; rỗng/không số -> null. */
+    internal fun parseThreadId(topicId: String?): Long? =
+        topicId?.trim()?.toLongOrNull()?.takeIf { it > 0 }
 
     /** Telegram trả parameters.retry_after (giây) khi 429. */
     internal fun parseRetryAfterMs(body: String): Long? = runCatching {

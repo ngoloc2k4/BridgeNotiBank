@@ -545,4 +545,30 @@ class BankNotificationParserTest {
         )
         assertEquals("", NotificationTextFallback.resolveBigText("", emptyList()))
     }
+
+    // Đợt 16: memo chứa dấu phẩy không bị cắt; nhãn trường sau phẩy
+    // (Ma GD/Số dư) vẫn không bị nuốt vào memo.
+    @Test
+    fun testMemoWithCommaKeptWhole() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "GD: +500,000 VND | ND: BAN HANG, CHI NHANH 2 | Ma GD: MB12345678",
+            bigText = ""
+        )
+        assertNotNull(result)
+        assertEquals("BAN HANG, CHI NHANH 2", result?.memo)
+        assertEquals("MB12345678", result?.txId)
+
+        val commaThenField = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "GD: +500,000 VND. ND: BAN HANG, Ma GD: MB87654321",
+            bigText = ""
+        )
+        assertNotNull(commaThenField)
+        assertEquals("BAN HANG", commaThenField?.memo)
+        assertEquals("MB87654321", commaThenField?.txId)
+    }
+
 }

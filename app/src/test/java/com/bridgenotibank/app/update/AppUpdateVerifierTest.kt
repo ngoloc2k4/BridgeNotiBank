@@ -155,4 +155,33 @@ class AppUpdateVerifierTest {
                 is AppUpdateVerifier.ArchiveDecision.Reject
         )
     }
+
+    // Đợt 16: trần kích thước tải cập nhật.
+    @Test
+    fun testCopyCapped() {
+        val out = java.io.ByteArrayOutputStream()
+        val copied = AppUpdateVerifier.copyCapped(
+            java.io.ByteArrayInputStream(ByteArray(1000) { 1 }), out, 1000L
+        )
+        assertEquals(1000L, copied)
+        assertEquals(1000, out.size())
+
+        var threw = false
+        try {
+            AppUpdateVerifier.copyCapped(
+                java.io.ByteArrayInputStream(ByteArray(1001) { 1 }),
+                java.io.ByteArrayOutputStream(), 1000L
+            )
+        } catch (e: IllegalStateException) {
+            threw = true
+        }
+        assertTrue("vượt trần phải ném lỗi", threw)
+
+        assertEquals(
+            "abc",
+            AppUpdateVerifier.readTextCapped(
+                java.io.ByteArrayInputStream("abc".toByteArray()), 8
+            )
+        )
+    }
 }

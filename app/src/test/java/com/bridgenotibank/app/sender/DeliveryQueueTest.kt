@@ -604,4 +604,33 @@ class DeliveryQueueTest {
         assertTrue(ok.all { it.status == DeliveryStatus.PENDING && it.lastError == null })
     }
 
+
+    // Đợt 16: expireOverdue không đánh FAILED dòng đang lease gửi dở.
+    @Test
+    fun `expire overdue skips leased row then expires after lease`() {
+        val created = 1_000_000L
+        repo.enqueue(item(createdAt = created))
+        val deadline = created + DeliveryRetryPolicy.WINDOW_MS
+        val claimed = repo.claimNextDue(deadline - 1_000L)
+        assertNotNull(claimed)
+        assertEquals(0, repo.expireOverdue(deadline + 1_000L))
+        assertEquals(
+            DeliveryStatus.PENDING,
+            repo.find("NT-1", DeliveryChannel.NTFY)?.status
+        )
+        repo.markSent("NT-1", DeliveryChannel.NTFY, attempts = 1)
+        assertEquals(
+            DeliveryStatus.SENT,
+            repo.find("NT-1", DeliveryChannel.NTFY)?.status
+        )
+        repo.enqueue(item(eventId = "NT-2", createdAt = created))
+        repo.claimNextDue(deadline - 1_000L)
+        val afterLease = deadline - 1_000L + DeliveryQueueRepository.CLAIM_LEASE_MS
+        assertEquals(1, repo.expireOverdue(afterLease))
+        assertEquals(
+            DeliveryStatus.FAILED,
+            repo.find("NT-2", DeliveryChannel.NTFY)?.status
+        )
+    }
+
 }
