@@ -51,9 +51,13 @@ class ReceiverCoordinator(
             return ReceiverEventResult.Duplicate(event.eventId)
         }
 
-        // 2. Advance sequence cursor
-        if (event.serverSequence > inboxRepo.getCursor(event.recipientId)) {
-            inboxRepo.advanceCursor(event.recipientId, event.serverSequence, nowMs)
+        // 2. Advance sequence cursor (đợt 14: lỗi ở bước phụ sau persist
+        // không được ném ra ngoài, nếu không replay thành Duplicate và
+        // mất chuông của tin đã lưu)
+        runCatching {
+            if (event.serverSequence > inboxRepo.getCursor(event.recipientId)) {
+                inboxRepo.advanceCursor(event.recipientId, event.serverSequence, nowMs)
+            }
         }
 
         // 3. Evaluate 5-minute late cutoff
@@ -63,8 +67,9 @@ class ReceiverCoordinator(
             return ReceiverEventResult.Silenced(event.eventId, SilenceReason.LATE_EVENT)
         }
 
-        // 4. Evaluate Quiet Hours
-        if (quietHoursScheduler.isQuietNow(AppMode.RECEIVER, nowMs)) {
+        // 4. Evaluate Quiet Hours (đợt 14: fail-open — lỗi đọc lịch im
+        // lặng thì vẫn chuông, không câm lặng/mất chuông vì lỗi phụ)
+        if (runCatching { quietHoursScheduler.isQuietNow(AppMode.RECEIVER, nowMs) }.getOrDefault(false)) {
             runCatching { silentNotificationPoster?.invoke(event) }
             return ReceiverEventResult.Silenced(event.eventId, SilenceReason.QUIET_HOURS)
         }
@@ -73,19 +78,19 @@ class ReceiverCoordinator(
         runCatching { notificationPoster?.invoke(event) }
 
         var audioPlayed = false
-        if (dbHelper.isTingTingEnabled(AppMode.RECEIVER)) {
+        if (runCatching { dbHelper.isTingTingEnabled(AppMode.RECEIVER) }.getOrDefault(true)) {
             audioPlayed = runCatching {
                 audioPlayer.playForMode(
                     mode = AppMode.RECEIVER,
                     enabledForMode = true,
-                    useAlarmStream = dbHelper.isUseAlarmAudio()
+                    useAlarmStream = runCatching { dbHelper.isUseAlarmAudio() }.getOrDefault(false)
                 )
             }.getOrDefault(false)
         }
 
         var ttsSpoken = false
         val player = ttsPlayer
-        if (dbHelper.isReceiverTtsEnabled() && player != null) {
+        if (runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false) && player != null) {
             ttsSpoken = runCatching {
                 // Đợt 13: mẫu câu custom + song ngữ trong player.
                 player.speakCredit(
@@ -94,7 +99,7 @@ class ReceiverCoordinator(
                     memo = event.memo,
                     timeMs = event.observedAt,
                     modeProvider = modeProvider,
-                    useAlarmStream = dbHelper.isUseAlarmAudio()
+                    useAlarmStream = runCatching { dbHelper.isUseAlarmAudio() }.getOrDefault(false)
                 )
             }.getOrDefault(false)
         }

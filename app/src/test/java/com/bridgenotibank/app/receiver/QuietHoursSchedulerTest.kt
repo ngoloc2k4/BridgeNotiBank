@@ -256,4 +256,104 @@ class QuietHoursSchedulerTest {
         assertFalse(scheduler.isQuietNow(AppMode.SENDER, makeTimestamp(Calendar.MONDAY, 12, 0), tz))
         assertEquals(1, scheduler.getIntervals(AppMode.SENDER).size)
     }
+
+    @Test
+    fun `end 00-00 chuan hoa thanh het ngay khong crash`() {
+        // Đợt 14: picker chọn kết thúc 00:00 -> endMinute=0, trước đây
+        // require(1..1440) ném lỗi. Giờ lưu thành 1440: im lặng tới hết
+        // ngày, sang hôm sau 00:00 là hết.
+        val rowId = scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 22 * 60,
+                endMinute = 0,
+                enabled = true
+            )
+        )
+        assertTrue(rowId > 0)
+        assertEquals(1440, scheduler.getIntervals(AppMode.RECEIVER).single().endMinute)
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 21, 59), tz))
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 23, 59), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 0, 0), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 0, 30), tz))
+    }
+
+    @Test
+    fun `start bang end la khung rong khong bao gio im lang`() {
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 22 * 60,
+                endMinute = 22 * 60,
+                enabled = true
+            )
+        )
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 22, 0), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 23, 0), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 10, 0), tz))
+    }
+
+    @Test
+    fun `00-00 den 00-00 la im lang ca ngay`() {
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 0,
+                endMinute = 0,
+                enabled = true
+            )
+        )
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 0, 0), tz))
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 12, 0), tz))
+        assertTrue(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.MONDAY, 23, 59), tz))
+        assertFalse(scheduler.isQuietNow(AppMode.RECEIVER, makeTimestamp(Calendar.TUESDAY, 12, 0), tz))
+    }
+
+    @Test
+    fun `replaceSchedules loi thi lich cu giu nguyen`() {
+        scheduler.addInterval(
+            QuietHoursInterval(
+                mode = AppMode.RECEIVER,
+                dayOfWeek = Calendar.MONDAY,
+                startMinute = 22 * 60,
+                endMinute = 7 * 60,
+                enabled = true
+            )
+        )
+        // Một interval hỏng (startMinute ngoài 0..1439) trong cả gói:
+        // không mode nào bị xóa/ghi dở.
+        val ok = scheduler.replaceSchedules(
+            mapOf(
+                AppMode.RECEIVER to listOf(
+                    QuietHoursInterval(AppMode.RECEIVER, Calendar.TUESDAY, 10 * 60, 11 * 60, true)
+                ),
+                AppMode.POS to listOf(
+                    QuietHoursInterval(AppMode.POS, Calendar.TUESDAY, 9999, 11 * 60, true)
+                )
+            )
+        )
+        assertFalse(ok)
+        val receiver = scheduler.getIntervals(AppMode.RECEIVER)
+        assertEquals(1, receiver.size)
+        assertEquals(Calendar.MONDAY, receiver.single().dayOfWeek)
+        assertTrue(scheduler.getIntervals(AppMode.POS).isEmpty())
+    }
+
+    @Test
+    fun `replaceSchedules thanh cong thay ca ba mode va chuan hoa end`() {
+        val ok = scheduler.replaceSchedules(
+            listOf(AppMode.SENDER, AppMode.POS, AppMode.RECEIVER).associateWith { mode ->
+                listOf(QuietHoursInterval(mode, Calendar.MONDAY, 22 * 60, 0, true))
+            }
+        )
+        assertTrue(ok)
+        for (mode in listOf(AppMode.SENDER, AppMode.POS, AppMode.RECEIVER)) {
+            val intervals = scheduler.getIntervals(mode)
+            assertEquals(1, intervals.size)
+            assertEquals(1440, intervals.single().endMinute)
+        }
+    }
 }

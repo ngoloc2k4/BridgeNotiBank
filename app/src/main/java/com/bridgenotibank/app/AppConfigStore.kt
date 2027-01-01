@@ -162,7 +162,34 @@ class AppConfigStore(
 
     var ntfyLastSyncId: String
         get() = prefs.getString(KEY_NTFY_LAST_SYNC_ID, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim()).apply()
+        set(value) {
+            val editor = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim())
+            // Xóa cursor (hủy/ghép lại) thì xóa luôn topic gắn kèm đợt 14.
+            if (value.isBlank()) editor.remove(KEY_NTFY_LAST_SYNC_TOPIC)
+            editor.apply()
+        }
+
+    /** Đợt 14: topic mà [ntfyLastSyncId] thuộc về; rỗng = cursor bản cũ. */
+    var ntfyLastSyncTopic: String
+        get() = prefs.getString(KEY_NTFY_LAST_SYNC_TOPIC, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_TOPIC, value.trim()).apply()
+
+    /** Tiến cursor kèm topic trong một lần ghi, không để lệch nhau. */
+    fun setNtfyCursor(cursorId: String, topic: String) {
+        prefs.edit()
+            .putString(KEY_NTFY_LAST_SYNC_ID, cursorId.trim())
+            .putString(KEY_NTFY_LAST_SYNC_TOPIC, topic.trim())
+            .apply()
+    }
+
+    /**
+     * Đợt 14: bảng đếm lần xử lý thất bại theo msg.id ntfy (dead-letter),
+     * serialize bởi ReceiverStreamPolicy. Lưu prefs để restart app không
+     * reset bộ đếm rồi replay tin lỗi vĩnh viễn mãi.
+     */
+    var ntfyProcessingFailures: String
+        get() = prefs.getString(KEY_NTFY_PROCESSING_FAILURES, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_NTFY_PROCESSING_FAILURES, value).apply()
 
     /**
      * Đợt 5 phía máy nhận: phiên bản giao thức của lần ghép gần nhất.
@@ -328,6 +355,8 @@ class AppConfigStore(
         private const val KEY_NTFY_AES_KEY = "ntfy_aes_key"
         private const val KEY_NTFY_ENABLED = "ntfy_enabled"
         private const val KEY_NTFY_LAST_SYNC_ID = "ntfy_last_sync_id"
+        private const val KEY_NTFY_LAST_SYNC_TOPIC = "ntfy_last_sync_topic"
+        private const val KEY_NTFY_PROCESSING_FAILURES = "ntfy_processing_failures"
         private const val KEY_LAST_INBOX_PRUNE_MS = "last_inbox_prune_ms"
         private const val KEY_PAIRING_PROTOCOL_VERSION = "pairing_protocol_version"
     }

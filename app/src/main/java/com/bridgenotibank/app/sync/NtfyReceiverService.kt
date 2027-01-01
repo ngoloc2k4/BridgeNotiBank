@@ -47,6 +47,7 @@ class NtfyReceiverService : Service() {
     private var streamGeneration = 0
     private var activeTopic: String = ""
     private var activeKey: String = ""
+    private var activeServerUrl: String = ""
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     @Volatile private var wakeLockLastRenewMs: Long = 0L
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
@@ -116,7 +117,12 @@ class NtfyReceiverService : Service() {
 
         val currentTopic = configStore.ntfyChannelTopic.trim()
         val currentKey = configStore.ntfyAesKey.trim()
-        if (isRunning.get() && (currentTopic != activeTopic || currentKey != activeKey)) {
+        // Đợt 14: đổi server URL cũng phải restart stream, trước đây chỉ
+        // so topic/key nên lưu server mới xong stream cũ vẫn chạy server cũ.
+        val currentServerUrl = normalizedServerUrl(configStore.ntfyServerUrl)
+        if (isRunning.get() && (currentTopic != activeTopic || currentKey != activeKey ||
+                currentServerUrl != activeServerUrl)
+        ) {
             stopListening()
         }
 
@@ -128,7 +134,7 @@ class NtfyReceiverService : Service() {
 
     private fun startListening() {
         if (isRunning.compareAndSet(false, true)) {
-            val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+            val serverUrl = normalizedServerUrl(configStore.ntfyServerUrl)
             val channelTopic = configStore.ntfyChannelTopic.trim()
             val aesKeyBase64 = configStore.ntfyAesKey.trim()
 
@@ -141,6 +147,7 @@ class NtfyReceiverService : Service() {
 
             activeTopic = channelTopic
             activeKey = aesKeyBase64
+            activeServerUrl = serverUrl
             acquireWakeLockAndNetworkCallback()
             updateRecentSummaryNotification()
             notifHandler.removeCallbacks(refreshNotifRunnable)
@@ -171,7 +178,13 @@ class NtfyReceiverService : Service() {
                         // WakeLock hết hạn 3 phút sẽ đóng băng vòng nối lại.
                         renewWakeLockIfDue()
                         try {
-                            val lastSyncId = configStore.ntfyLastSyncId.takeIf { it.isNotBlank() }
+                            // Đợt 14: cursor chỉ dùng khi thuộc topic này;
+                            // cursor kênh cũ sau ghép lại không được lọt vào.
+                            val lastSyncId = ReceiverStreamPolicy.cursorForTopic(
+                                storedTopic = configStore.ntfyLastSyncTopic,
+                                storedCursor = configStore.ntfyLastSyncId,
+                                currentTopic = channelTopic
+                            )
                             Log.d(TAG, "Subscribing to ntfy stream (hasSince=${lastSyncId != null})...")
 
                             NtfyClient.subscribeJsonStream(
@@ -181,7 +194,20 @@ class NtfyReceiverService : Service() {
                                 isCancelled = { !isRunning.get() || generation != streamGeneration },
                                 handle = streamHandle
                             ) { msg ->
-                                if (!isRunning.get()) return@subscribeJsonStream false
+                                // Đợt 14: callback của stream cũ (đã đổi
+                                // topic/key/server/mode) không xử lý tin,
+                                // không ghi cursor đè kênh mới.
+                                val modeNow = configStore.activeMode
+                                if (!ReceiverStreamPolicy.isStreamCurrent(
+                                        capturedGeneration = generation,
+                                        currentGeneration = streamGeneration,
+                                        isRunning = isRunning.get(),
+                                        modeAcceptsMessages = modeNow == AppMode.RECEIVER ||
+                                            modeNow == AppMode.POS
+                                    )
+                                ) {
+                                    return@subscribeJsonStream false
+                                }
 
                                 // Reset backoff on successful receipt
                                 backoffMs = 2000L
@@ -192,7 +218,9 @@ class NtfyReceiverService : Service() {
                                     // Đợt 8: xử lý lỗi tạm thời trả false để
                                     // đóng stream, reconnect replay tin đó
                                     // từ cursor cũ (xem handleEncryptedMessage).
-                                    return@subscribeJsonStream handleEncryptedMessage(msg, keyBytes)
+                                    return@subscribeJsonStream handleEncryptedMessage(
+                                        msg, keyBytes, generation, channelTopic
+                                    )
                                 }
                                 true
                             }
@@ -236,11 +264,24 @@ class NtfyReceiverService : Service() {
      *   Exception xảy ra sau khi đã persist (overlay/broadcast) cũng
      *   đi đường này: replay thành Duplicate rồi tiến cursor, chấp
      *   nhận được.
+     * - Đợt 14: lỗi tạm thời mà cứ lặp lại (tin lỗi vĩnh viễn sau giải
+     *   mã) thì đếm lần thử theo msg.id trong prefs; quá
+     *   [ReceiverStreamPolicy.MAX_PROCESSING_ATTEMPTS] lần thì dead-letter:
+     *   tiến cursor, hiện thông báo im lặng cho biết có tin không xử lý
+     *   được, stream đi tiếp với tin sau thay vì chặn đầu hàng đợi mãi.
+     *   Các bước phụ sau persist (quiet hours, prune, overlay, TTS POS,
+     *   broadcast) đã bọc runCatching/fail-open nên tin tốt không mất
+     *   chuông vì lỗi phụ.
      */
-    private fun handleEncryptedMessage(msg: NtfyMessage, keyBytes: ByteArray): Boolean {
+    private fun handleEncryptedMessage(
+        msg: NtfyMessage,
+        keyBytes: ByteArray,
+        generation: Int,
+        topic: String
+    ): Boolean {
         val cipherText = msg.message
         if (cipherText.isNullOrBlank()) {
-            advanceCursor(msg)
+            advanceCursor(msg, generation, topic)
             return true
         }
         val obj = try {
@@ -248,7 +289,7 @@ class NtfyReceiverService : Service() {
             JSONObject(plainText)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decrypt incoming transaction: ${e.message}")
-            advanceCursor(msg)
+            advanceCursor(msg, generation, topic)
             return true
         }
 
@@ -259,7 +300,7 @@ class NtfyReceiverService : Service() {
             if (amountMinor <= 0L) {
                 Log.w(TAG, "Ignoring non-positive amountMinor ($amountMinor) for eventId=$eventId")
                 // Lỗi vĩnh viễn: tiến cursor, không replay tin hỏng này.
-                advanceCursor(msg)
+                advanceCursor(msg, generation, topic)
                 return true
             }
             val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
@@ -297,13 +338,17 @@ class NtfyReceiverService : Service() {
                         ttsPlayer = ReceiverTtsPlayer(this)
                     }
                     // Đợt 13: mẫu câu custom + song ngữ trong player.
-                    ttsPlayer?.speakDirect(
-                        bankLabel = bank,
-                        amountMinor = amountMinor,
-                        memo = memo,
-                        timeMs = timestamp,
-                        useAlarmStream = configStore.useAlarmAudio
-                    )
+                    // Đợt 14: bọc runCatching — TTS lỗi không được ném ra
+                    // làm tin đã persist thành Duplicate mất chuông khi replay.
+                    runCatching {
+                        ttsPlayer?.speakDirect(
+                            bankLabel = bank,
+                            amountMinor = amountMinor,
+                            memo = memo,
+                            timeMs = timestamp,
+                            useAlarmStream = configStore.useAlarmAudio
+                        )
+                    }.onFailure { Log.w(TAG, "POS speakDirect failed: ${it.message}") }
                 }
                 alerted
             } else {
@@ -330,20 +375,29 @@ class NtfyReceiverService : Service() {
             if (isAlerted &&
                 configStore.overlayEnabled &&
                 !AppConfigStore.isAppInForeground &&
-                overlayController?.canDrawOverlays() == true
+                runCatching { overlayController?.canDrawOverlays() }.getOrNull() == true
             ) {
-                overlayController?.showNewTransactionPopup(inboxEvent) {
-                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
-                }
+                runCatching {
+                    overlayController?.showNewTransactionPopup(inboxEvent) {
+                        audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+                    }
+                }.onFailure { Log.w(TAG, "Overlay popup failed: ${it.message}") }
             }
 
             // Chỉ tiến cursor sau khi coordinator đã persist (kể cả trùng đã
             // persist từ trước). Đợt 8: tin hỏng vĩnh viễn (giải mã/JSON/
             // số tiền) cũng tiến cursor ở các nhánh trên để không poison
             // replay; exception tạm thời ở catch dưới thì không tiến.
-            advanceCursor(msg)
+            advanceCursor(msg, generation, topic)
+            // Xử lý xong (kể cả Duplicate đã persist từ trước): xóa bộ đếm
+            // dead-letter của tin này.
+            runCatching {
+                configStore.ntfyProcessingFailures = ReceiverStreamPolicy.clearFailure(
+                    configStore.ntfyProcessingFailures, msg.id
+                )
+            }
 
-            updateRecentSummaryNotification()
+            runCatching { updateRecentSummaryNotification() }
 
             if (!isDuplicate) {
                 // Broadcast so MainActivity UI reflects transaction instantly
@@ -354,7 +408,7 @@ class NtfyReceiverService : Service() {
                     putExtra(BankNotificationListenerService.EXTRA_TX_ID, txId)
                     setPackage(packageName)
                 }
-                sendBroadcast(broadcastIntent)
+                runCatching { sendBroadcast(broadcastIntent) }
             }
 
             Log.d(TAG, "Processed incoming transaction (eventId=$eventId)")
@@ -364,16 +418,96 @@ class NtfyReceiverService : Service() {
             // stream để reconnect replay tin này từ since cũ. Nếu đã
             // persist trước khi lỗi, replay thành Duplicate rồi tiến
             // cursor ở lượt sau.
+            // Đợt 14: nhưng nếu cùng một tin cứ lỗi mãi (lỗi vĩnh viễn
+            // sau giải mã) thì không chặn đầu hàng đợi vô hạn: đếm lần
+            // thử theo msg.id, quá ngưỡng thì dead-letter + tiến cursor.
             Log.e(TAG, "Failed to process decrypted transaction: ${e.message}", e)
+            if (msg.id.isBlank()) {
+                // Không có id thì không tiến cursor được và cũng không
+                // replay theo since được; giữ stream chạy cho tin sau.
+                return true
+            }
+            val attempts = runCatching {
+                val (stored, count) = ReceiverStreamPolicy.recordFailure(
+                    configStore.ntfyProcessingFailures, msg.id
+                )
+                configStore.ntfyProcessingFailures = stored
+                count
+            }.getOrDefault(0)
+            if (ReceiverStreamPolicy.shouldDeadLetter(attempts)) {
+                Log.e(TAG, "Dead-lettering message after $attempts failures")
+                runCatching {
+                    configStore.ntfyProcessingFailures = ReceiverStreamPolicy.clearFailure(
+                        configStore.ntfyProcessingFailures, msg.id
+                    )
+                }
+                advanceCursor(msg, generation, topic)
+                postDeadLetterNotification(obj)
+                return true
+            }
             return false
         }
     }
 
-    /** Tiến cursor ntfy qua tin [msg] (id rỗng thì giữ nguyên cursor). */
-    private fun advanceCursor(msg: NtfyMessage) {
-        if (msg.id.isNotBlank()) {
-            configStore.ntfyLastSyncId = msg.id
+    /**
+     * Tiến cursor ntfy qua tin [msg], gắn kèm [topic]. Đợt 14: chỉ ghi khi
+     * stream [generation] còn là stream hiện tại và topic còn là topic đang
+     * hoạt động — callback stream cũ không ghi đè cursor kênh mới.
+     */
+    private fun advanceCursor(msg: NtfyMessage, generation: Int, topic: String) {
+        if (msg.id.isBlank()) return
+        if (generation != streamGeneration || topic != activeTopic) {
+            Log.w(TAG, "Skipping cursor advance from stale stream generation")
+            return
         }
+        configStore.setNtfyCursor(msg.id, topic)
+    }
+
+    private fun normalizedServerUrl(raw: String): String =
+        raw.trim().trimEnd('/').ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+
+    /**
+     * Đợt 14: thông báo dead-letter hiển thị được nhưng im lặng (không
+     * chuông) khi một tin lỗi vĩnh viễn bị bỏ qua để không chặn hàng đợi.
+     * Không nuốt lỗi im lặng hoàn toàn: người dùng thấy có tin cần kiểm
+     * tra lại qua Telegram/lịch sử.
+     */
+    private fun postDeadLetterNotification(obj: JSONObject) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    DEAD_LETTER_CHANNEL_ID,
+                    "Lỗi nhận giao dịch",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Báo khi có giao dịch không xử lý được trên máy nhận"
+                    setSound(null, null)
+                }
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.createNotificationChannel(channel)
+            }
+            val bank = obj.optString("bank", "").takeIf { it.isNotBlank() }
+            val amountMinor = obj.optLong("amountMinor", 0L)
+            val detail = when {
+                bank != null && amountMinor > 0L ->
+                    "Giao dịch từ $bank (${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}) " +
+                        "không xử lý được trên máy này sau nhiều lần thử. Hãy kiểm tra Telegram/lịch sử."
+                else ->
+                    "Có một giao dịch không xử lý được trên máy này sau nhiều lần thử. " +
+                        "Hãy kiểm tra Telegram/lịch sử."
+            }
+            val notif = NotificationCompat.Builder(this, DEAD_LETTER_CHANNEL_ID)
+                .setSmallIcon(com.bridgenotibank.app.R.drawable.ic_bell)
+                .setContentTitle("BridgeNotiBank: giao dịch chưa xử lý được")
+                .setContentText(detail)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .build()
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(DEAD_LETTER_NOTIFICATION_ID, notif)
+        }.onFailure { Log.w(TAG, "Dead-letter notification failed: ${it.message}") }
     }
 
     private fun acquireWakeLockAndNetworkCallback() {
@@ -553,6 +687,8 @@ class NtfyReceiverService : Service() {
         private const val TAG = "NtfyReceiverService"
         private const val CHANNEL_ID = "bridgenotibank_ntfy_bg_v2"
         private const val NOTIFICATION_ID = 7771
+        private const val DEAD_LETTER_CHANNEL_ID = "bridgenotibank_dead_letter_v1"
+        private const val DEAD_LETTER_NOTIFICATION_ID = 7772
 
         const val ACTION_START = "com.bridgenotibank.app.sync.START_NTFY_RECEIVER"
         const val ACTION_STOP = "com.bridgenotibank.app.sync.STOP_NTFY_RECEIVER"
