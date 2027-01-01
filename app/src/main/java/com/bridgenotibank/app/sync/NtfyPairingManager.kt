@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import com.bridgenotibank.app.crypto.CryptoHelper
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -55,6 +56,11 @@ object NtfyPairingManager {
     const val SESSION_DURATION_MS = 10 * 60 * 1000L
     private const val CLIENT_TIMEOUT_MS = 5 * 60 * 1000L
     private const val HELLO_RESEND_MS = 15_000L
+    // Đợt 7: HELLO lặp kích hoạt gửi lại GRANT/REJECT đã lưu, nhưng
+    // không dày hơn mức này để tránh spam khi nhiều HELLO dồn dập.
+    private const val REPLY_RESEND_THROTTLE_MS = 5_000L
+    // Đợt 7: client retry ACK khi publish lỗi (giãn cách giữa các lần).
+    private val ACK_RETRY_DELAYS_MS = longArrayOf(0L, 2_000L, 5_000L)
 
     fun startHostSession(
         baseUrl: String = NtfyClient.DEFAULT_SERVER_URL,
@@ -86,17 +92,84 @@ object NtfyPairingManager {
         var countDownTimer: CountDownTimer? = null
         val streamThreads = mutableListOf<Thread>()
 
-        fun publishAsync(topic: String, message: String) {
-            if (topic.isBlank()) return
-            publishExecutor.execute {
-                NtfyClient.publish(
-                    baseUrl = baseUrl,
-                    topic = topic,
-                    message = message,
-                    noCache = true,
-                    firebase = false
-                )
+        // Đợt 7: GRANT/REJECT đã gửi được lưu theo nonce trong phiên.
+        // Mất mạng đúng lúc bấm Chấp nhận/Từ chối thì HELLO lặp của máy
+        // phụ (15s/lần) kích hoạt gửi lại đúng message cũ (throttle
+        // ~5s), không provision/cấp khóa mới. Chỉ publishExecutor đơn
+        // luồng chạm lastSentAtMs nên không cần khóa thêm.
+        class StoredReply(val topic: String, val message: String) {
+            var lastSentAtMs: Long = 0L
+        }
+        val storedGrants = ConcurrentHashMap<String, StoredReply>()
+        val storedRejects = ConcurrentHashMap<String, StoredReply>()
+
+        /** Publish một reply đã lưu; chỉ gọi trên publishExecutor. */
+        fun publishStoredReplyNow(
+            store: ConcurrentHashMap<String, StoredReply>,
+            nonce: String,
+            label: String,
+            deviceName: String?,
+            reportErrorToSender: Boolean
+        ) {
+            val reply = store[nonce] ?: run {
+                Log.w(TAG, "$label resend requested but nothing stored for nonce")
+                return
             }
+            val now = System.currentTimeMillis()
+            if (now - reply.lastSentAtMs < REPLY_RESEND_THROTTLE_MS) return
+            reply.lastSentAtMs = now
+            val result = NtfyClient.publish(
+                baseUrl = baseUrl,
+                topic = reply.topic,
+                message = reply.message,
+                noCache = true,
+                firebase = false
+            )
+            result.onSuccess {
+                Log.i(TAG, "$label sent for ${deviceName ?: "device"}")
+            }.onFailure { error ->
+                // Giữ nguyên bản đã lưu: HELLO lặp sau sẽ gửi lại.
+                Log.w(TAG, "$label publish failed, will resend on next HELLO: ${error.message}")
+                if (reportErrorToSender) {
+                    mainHandler.post {
+                        if (!isCancelled.get()) {
+                            onError(
+                                "Chưa gửi được khóa cho ${deviceName ?: "máy phụ"} " +
+                                    "(mạng lỗi: ${error.message}). Đừng đóng phiên: " +
+                                    "máy phụ gửi lại yêu cầu là khóa tự được gửi lại."
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        fun publishStoredReplyAsync(
+            store: ConcurrentHashMap<String, StoredReply>,
+            nonce: String,
+            label: String,
+            deviceName: String?,
+            reportErrorToSender: Boolean
+        ) {
+            if (isCancelled.get()) return
+            // Phiên có thể bị hủy ngay sau kiểm tra trên, executor đã
+            // shutdown thì bỏ qua thay vì ném RejectedExecutionException.
+            runCatching {
+                publishExecutor.execute {
+                    publishStoredReplyNow(store, nonce, label, deviceName, reportErrorToSender)
+                }
+            }
+        }
+
+        /** Lưu REJECT rồi gửi (throttle áp dụng cả lần đầu lẫn gửi lại). */
+        fun sendRejectThrottled(nonce: String, topic: String, reason: String) {
+            if (topic.isBlank()) return
+            storedRejects.putIfAbsent(
+                nonce,
+                StoredReply(topic, PairingProtocol.rejectMessage(nonce, reason))
+            )
+            // REJECT publish lỗi chỉ ghi log; HELLO lặp sẽ gửi lại.
+            publishStoredReplyAsync(storedRejects, nonce, "REJECT", null, false)
         }
 
         val handle = PairingSessionHandle(
@@ -110,28 +183,48 @@ object NtfyPairingManager {
             },
             onApprove = { nonce ->
                 val now = System.currentTimeMillis()
-                val request = qrGate.approve(nonce, now) ?: codeGate.approve(nonce, now)
+                // Giữ lại gate đã approve để rollback đúng gate nếu
+                // provision/Keystore lỗi (đợt 7).
+                val qrRequest = qrGate.approve(nonce, now)
+                val gate: PairingGate
+                val request: PairingRequest?
+                if (qrRequest != null) {
+                    gate = qrGate
+                    request = qrRequest
+                } else {
+                    gate = codeGate
+                    request = codeGate.approve(nonce, now)
+                }
                 if (request == null) {
                     false
                 } else {
                     // Cấp khóa riêng + publish chạy nền, không chặn UI.
                     publishExecutor.execute {
+                        var grantStored = false
                         try {
                             val granted = provisionDevice(request)
                             if (granted == null) {
-                                // Keystore lỗi: fail-closed, không gửi GRANT.
-                                publishAsync(
-                                    request.replyTopic,
-                                    PairingProtocol.rejectMessage(
-                                        request.nonce, "KEYSTORE_ERROR"
-                                    )
+                                // Đợt 7: Keystore lỗi thì rollback lượt
+                                // cấp (QR không bị tiêu hao) và hiện lại
+                                // yêu cầu để Lộc bấm Chấp nhận lại. KHÔNG
+                                // gửi REJECT: máy phụ vẫn đang chờ, gửi
+                                // REJECT sẽ giết phiên của nó oan.
+                                gate.rollbackGrant(request.nonce)
+                                Log.w(
+                                    TAG,
+                                    "Provision failed for ${request.deviceId}, " +
+                                        "grant rolled back, request pending again"
                                 )
                                 mainHandler.post {
                                     if (!isCancelled.get()) {
                                         onError(
                                             "Không cấp được khóa cho ${request.deviceName}: " +
-                                                "Keystore lỗi, chưa lưu được khóa riêng. Hãy thử lại."
+                                                "Keystore lỗi, chưa lưu được khóa riêng. " +
+                                                "Yêu cầu hiện lại, hãy bấm Chấp nhận lại."
                                         )
+                                        if (System.currentTimeMillis() < sessionExpiresAtMs) {
+                                            onPairingRequest(request)
+                                        }
                                     }
                                 }
                                 return@execute
@@ -150,23 +243,44 @@ object NtfyPairingManager {
                                     CryptoHelper.derivePairKey(pairingCode, request.nonce)
                             }
                             val cipher = CryptoHelper.encrypt(payloadJson, grantKey)
-                            NtfyClient.publish(
-                                baseUrl = baseUrl,
-                                topic = request.replyTopic,
-                                message = PairingProtocol.grantMessage(cipher),
-                                noCache = true,
-                                firebase = false
+                            // Lưu cipher trước khi publish: publish lỗi
+                            // hay mất mạng thì HELLO lặp gửi lại đúng
+                            // cipher này, không cấp khóa mới (đợt 7).
+                            storedGrants[request.nonce] = StoredReply(
+                                request.replyTopic,
+                                PairingProtocol.grantMessage(cipher)
                             )
-                            Log.i(
-                                TAG,
-                                "GRANT v4 (${request.method}) sent after approval " +
-                                    "for device ${request.deviceId}"
+                            grantStored = true
+                            publishStoredReplyNow(
+                                storedGrants, request.nonce,
+                                "GRANT v4 (${request.method})",
+                                request.deviceName, reportErrorToSender = true
                             )
                         } catch (e: Exception) {
-                            Log.e(TAG, "Failed to send GRANT", e)
+                            Log.e(TAG, "Failed to provision/send GRANT", e)
+                            if (!grantStored) {
+                                // Chưa có GRANT nào được lưu: rollback như
+                                // provision lỗi, hiện lại yêu cầu. Đã lưu
+                                // GRANT thì giữ nguyên để HELLO lặp gửi lại.
+                                gate.rollbackGrant(request.nonce)
+                            }
                             mainHandler.post {
                                 if (!isCancelled.get()) {
-                                    onError("Cấp khóa thất bại: ${e.message}")
+                                    onError(
+                                        if (grantStored) {
+                                            "Gửi khóa cho ${request.deviceName} gặp lỗi: " +
+                                                "${e.message}. Đừng đóng phiên, máy phụ " +
+                                                "gửi lại yêu cầu là khóa tự được gửi lại."
+                                        } else {
+                                            "Cấp khóa thất bại: ${e.message}. " +
+                                                "Yêu cầu hiện lại, hãy bấm Chấp nhận lại."
+                                        }
+                                    )
+                                    if (!grantStored &&
+                                        System.currentTimeMillis() < sessionExpiresAtMs
+                                    ) {
+                                        onPairingRequest(request)
+                                    }
                                 }
                             }
                         }
@@ -179,9 +293,8 @@ object NtfyPairingManager {
                 if (request == null) {
                     false
                 } else {
-                    publishAsync(
-                        request.replyTopic,
-                        PairingProtocol.rejectMessage(request.nonce, "REJECTED_BY_SENDER")
+                    sendRejectThrottled(
+                        request.nonce, request.replyTopic, "REJECTED_BY_SENDER"
                     )
                     true
                 }
@@ -209,12 +322,30 @@ object NtfyPairingManager {
                         }
                     }
                 }
+                PairingGate.HelloDecision.ALREADY_GRANTED -> {
+                    // Đợt 7: máy phụ chưa nhận được GRANT nên mới HELLO
+                    // lặp — gửi lại đúng cipher đã lưu (throttle ~5s),
+                    // không provision/cấp khóa mới.
+                    if (request != null) {
+                        publishStoredReplyAsync(
+                            storedGrants, request.nonce,
+                            "GRANT v4 (${request.method})",
+                            request.deviceName, reportErrorToSender = true
+                        )
+                    }
+                }
+                PairingGate.HelloDecision.REJECTED_BEFORE -> {
+                    // Đợt 7: REJECT lần đầu có thể đã mất, gửi lại để
+                    // máy phụ biết ngay thay vì chờ hết timeout.
+                    if (request != null) {
+                        sendRejectThrottled(
+                            request.nonce, request.replyTopic, "REJECTED_BY_SENDER"
+                        )
+                    }
+                }
                 PairingGate.HelloDecision.SESSION_USED -> {
                     // QR đã cấp cho máy khác: báo rõ cho máy đang xin.
-                    publishAsync(
-                        replyTopic,
-                        PairingProtocol.rejectMessage(nonce, "QR_ALREADY_USED")
-                    )
+                    sendRejectThrottled(nonce, replyTopic, "QR_ALREADY_USED")
                 }
                 else -> Unit
             }
@@ -462,7 +593,8 @@ object NtfyPairingManager {
                         failOnce(
                             "Hết thời gian chờ chấp nhận. Hãy đảm bảo máy chính " +
                                 "đang mở phiên ghép đôi, đã cập nhật bản mới nhất và bấm " +
-                                "Chấp nhận cho thiết bị này, rồi thử lại."
+                                "Chấp nhận cho thiết bị này. Nếu ghép bằng mã 8 ký tự, " +
+                                "hãy kiểm tra lại mã đã nhập đúng chưa, rồi thử lại."
                         )
                     }
                 } catch (_: InterruptedException) {}
@@ -520,6 +652,18 @@ object NtfyPairingManager {
             threads.add(helloSenderThread)
             helloSenderThread.start()
 
+            // Dẫn khóa GRANT một lần (PBKDF2 cho mã 8 ký tự khá nặng,
+            // không lặp lại cho mỗi GRANT của máy khác trên cùng topic).
+            val grantKey = when (method) {
+                is ClientPairingMethod.Qr -> CryptoHelper.deriveQrGrantKey(
+                    method.payload.secret, nonce
+                )
+                is ClientPairingMethod.Code -> CryptoHelper.derivePairKey(
+                    CryptoHelper.normalizePairingCode(method.pairingCode),
+                    nonce
+                )
+            }
+
             try {
                 NtfyClient.subscribeJsonStream(
                     baseUrl = effectiveBaseUrl,
@@ -534,20 +678,26 @@ object NtfyPairingManager {
                         content.startsWith(PairingProtocol.PREFIX_GRANT_V4) -> {
                             val cipher = content
                                 .removePrefix(PairingProtocol.PREFIX_GRANT_V4).trim()
+                            // Đợt 7: ghép bằng mã 8 ký tự thì nhiều máy
+                            // chung một topic và GRANT không gắn nonce —
+                            // GRANT của máy khác sẽ không giải mã được
+                            // bằng khóa của máy này. Bỏ qua chờ tiếp,
+                            // không kết thúc phiên; chỉ GRANT giải mã
+                            // được mới là của máy này.
+                            val plainJson = try {
+                                CryptoHelper.decrypt(cipher, grantKey)
+                            } catch (e: Exception) {
+                                Log.w(
+                                    TAG,
+                                    "GRANT v4 not decryptable for this device " +
+                                        "(likely another device's GRANT), ignoring: ${e.message}"
+                                )
+                                return@subscribeJsonStream true
+                            }
                             mainHandler.post {
                                 onStatus("Máy chính đã chấp nhận. Đang giải mã khóa riêng...")
                             }
                             try {
-                                val grantKey = when (method) {
-                                    is ClientPairingMethod.Qr -> CryptoHelper.deriveQrGrantKey(
-                                        method.payload.secret, nonce
-                                    )
-                                    is ClientPairingMethod.Code -> CryptoHelper.derivePairKey(
-                                        CryptoHelper.normalizePairingCode(method.pairingCode),
-                                        nonce
-                                    )
-                                }
-                                val plainJson = CryptoHelper.decrypt(cipher, grantKey)
                                 val obj = JSONObject(plainJson)
                                 val protocolVersion = obj.optInt("protocolVersion", 0)
                                 if (protocolVersion < CryptoHelper.PAIRING_PROTOCOL_VERSION) {
@@ -560,23 +710,54 @@ object NtfyPairingManager {
                                 val channelTopic = obj.getString("channelTopic")
                                 val aesKeyBase64 = obj.getString("aesKey")
                                 val srvUrl = obj.optString("serverUrl", effectiveBaseUrl)
-                                NtfyClient.publish(
-                                    baseUrl = effectiveBaseUrl,
-                                    topic = pairTopic,
-                                    message = PairingProtocol.ackMessage(nonce),
-                                    noCache = true,
-                                    firebase = false
-                                )
+                                // Đợt 7: ACK kiểm Result + retry giãn
+                                // cách trên thread nền, không chặn stream
+                                // hay onSuccess. Host chỉ nhận ACK đầu
+                                // tiên mỗi nonce nên retry không báo
+                                // trùng; mất hết các lần thì Sender chỉ
+                                // thiếu thông báo đã ghép, khóa vẫn dùng
+                                // được và GRANT gửi lại không cần nữa.
+                                val ackThread = Thread({
+                                    for (delayMs in ACK_RETRY_DELAYS_MS) {
+                                        try {
+                                            if (delayMs > 0) Thread.sleep(delayMs)
+                                        } catch (_: InterruptedException) {
+                                            break
+                                        }
+                                        val ackResult = NtfyClient.publish(
+                                            baseUrl = effectiveBaseUrl,
+                                            topic = pairTopic,
+                                            message = PairingProtocol.ackMessage(nonce),
+                                            noCache = true,
+                                            firebase = false
+                                        )
+                                        if (ackResult.isSuccess) {
+                                            Log.i(TAG, "ACK v4 sent")
+                                            break
+                                        }
+                                        Log.w(
+                                            TAG,
+                                            "ACK v4 publish failed, retrying: " +
+                                                ackResult.exceptionOrNull()?.message
+                                        )
+                                    }
+                                }, "NtfyClientAckSender")
+                                ackThread.isDaemon = true
+                                threads.add(ackThread)
+                                ackThread.start()
                                 if (hasCompleted.compareAndSet(false, true)) {
                                     mainHandler.post {
                                         onSuccess(channelTopic, aesKeyBase64, srvUrl)
                                     }
                                 }
                             } catch (e: Exception) {
-                                Log.e(TAG, "Failed to decrypt GRANT v4 payload", e)
+                                // Giải mã được nhưng thiếu field/hỏng:
+                                // đây đúng là GRANT của máy này mà nội
+                                // dung sai, báo lỗi thay vì chờ timeout.
+                                Log.e(TAG, "GRANT v4 payload malformed", e)
                                 failOnce(
-                                    "Giải mã khóa thất bại. Hãy tạo phiên ghép mới trên " +
-                                        "máy chính rồi thử lại: ${e.message}"
+                                    "Khóa máy chính gửi bị thiếu thông tin. Hãy tạo phiên " +
+                                        "ghép mới trên máy chính rồi thử lại: ${e.message}"
                                 )
                             }
                             false

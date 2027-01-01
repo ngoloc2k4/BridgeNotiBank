@@ -54,7 +54,12 @@ class PairingGate(
 
     private val pending = LinkedHashMap<String, PairingRequest>()
     private val granted = HashMap<String, PairingRequest>()
-    private val rejected = HashSet<String>()
+    // Lưu cả request bị từ chối để HELLO lặp còn gửi lại được REJECT
+    // đúng topic/method (đợt 7), không chỉ nhớ nonce.
+    private val rejected = HashMap<String, PairingRequest>()
+    // ACK chỉ nhận lần đầu mỗi nonce (đợt 7): ACK lặp do client retry
+    // không kích hoạt onDevicePaired nhiều lần.
+    private val acked = HashSet<String>()
     private val seenNonces = HashSet<String>()
 
     @Synchronized
@@ -73,7 +78,7 @@ class PairingGate(
             return HelloDecision.SESSION_EXPIRED to null
         }
         granted[cleanNonce]?.let { return HelloDecision.ALREADY_GRANTED to it }
-        if (cleanNonce in rejected) return HelloDecision.REJECTED_BEFORE to null
+        rejected[cleanNonce]?.let { return HelloDecision.REJECTED_BEFORE to it }
         if (granted.size >= maxGrants) return HelloDecision.SESSION_USED to null
         pending[cleanNonce]?.let { existing ->
             existing.helloCount++
@@ -117,17 +122,41 @@ class PairingGate(
         return request
     }
 
+    /**
+     * Hoàn lại một lượt approve khi provision/Keystore lỗi (đợt 7):
+     * request về pending để Lộc bấm Chấp nhận lại, grantedCount và
+     * isConsumed trở lại như trước nên QR không bị tiêu hao oan.
+     * Chỉ khôi phục chính request này; các request chờ khác đã bị xóa
+     * khi đạt maxGrants sẽ HELLO lại và tạo yêu cầu mới nếu phiên còn
+     * hạn. Trả false nếu nonce chưa từng được approve.
+     */
+    @Synchronized
+    fun rollbackGrant(nonce: String): Boolean {
+        val request = granted.remove(nonce.trim()) ?: return false
+        acked.remove(request.nonce)
+        pending[request.nonce] = request
+        return true
+    }
+
     /** Từ chối: không cấp gì, nonce này không xin lại được trong phiên. */
     @Synchronized
     fun reject(nonce: String): PairingRequest? {
         val request = pending.remove(nonce.trim()) ?: return null
-        rejected.add(request.nonce)
+        rejected[request.nonce] = request
         return request
     }
 
-    /** ACK chỉ hợp lệ cho nonce đã được cấp khóa. */
+    /**
+     * ACK chỉ hợp lệ cho nonce đã được cấp khóa, và chỉ lần đầu tiên
+     * (đợt 7): client retry ACK khi publish lỗi, lần lặp trả null để
+     * không báo đã ghép nhiều lần.
+     */
     @Synchronized
-    fun onAck(nonce: String): PairingRequest? = granted[nonce.trim()]
+    fun onAck(nonce: String): PairingRequest? {
+        val cleanNonce = nonce.trim()
+        val request = granted[cleanNonce] ?: return null
+        return if (acked.add(cleanNonce)) request else null
+    }
 
     @Synchronized
     fun grantedCount(): Int = granted.size

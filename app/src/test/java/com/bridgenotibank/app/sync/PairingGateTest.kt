@@ -140,6 +140,71 @@ class PairingGateTest {
     }
 
     @Test
+    fun `rollback after failed provision restores pending and does not consume qr`() {
+        val gate = PairingGate(sessionExpiresAtMs = expiresAt, maxGrants = 1)
+        gate.onHello("nonce1", "pos-1", "POS 1", 100L, PairingMethod.QR, "t")
+        assertNotNull(gate.approve("nonce1", 200L))
+        assertEquals(true, gate.isConsumed())
+
+        // Provision/Keystore lỗi: rollback, QR chưa bị tiêu hao.
+        assertEquals(true, gate.rollbackGrant("nonce1"))
+        assertEquals(0, gate.grantedCount())
+        assertEquals(false, gate.isConsumed())
+        assertEquals(1, gate.pendingRequests().size)
+        // HELLO lặp thấy yêu cầu đang chờ, không phải SESSION_USED.
+        val (decision, _) = gate.onHello("nonce1", "pos-1", "POS 1", 300L, PairingMethod.QR, "t")
+        assertEquals(PairingGate.HelloDecision.PENDING_DUPLICATE, decision)
+        // Bấm Chấp nhận lại được.
+        assertNotNull(gate.approve("nonce1", 400L))
+        assertEquals(1, gate.grantedCount())
+        // Rollback nonce không tồn tại thì false, không đổi trạng thái.
+        assertEquals(false, gate.rollbackGrant("nonce-khac"))
+        assertEquals(1, gate.grantedCount())
+    }
+
+    @Test
+    fun `ack is accepted only once per nonce`() {
+        val gate = gate()
+        gate.onHello("nonce1", "pos-1", "POS", 100L)
+        gate.approve("nonce1", 200L)
+        assertNotNull(gate.onAck("nonce1"))
+        // Client retry ACK khi publish lỗi: lần lặp bị bỏ qua.
+        assertNull(gate.onAck("nonce1"))
+        assertNull(gate.onAck("nonce1"))
+    }
+
+    @Test
+    fun `duplicate hello after grant returns already granted with request`() {
+        val gate = gate()
+        gate.onHello("nonce1", "pos-1", "POS", 100L, PairingMethod.CODE, "bnb_p3_x")
+        gate.approve("nonce1", 200L)
+        // HELLO lặp để host gửi lại GRANT đã lưu: phải kèm request
+        // (replyTopic/method) chứ không phải null.
+        val (decision, request) = gate.onHello(
+            "nonce1", "pos-1", "POS", 300L, PairingMethod.CODE, "bnb_p3_x"
+        )
+        assertEquals(PairingGate.HelloDecision.ALREADY_GRANTED, decision)
+        assertNotNull(request)
+        assertEquals("bnb_p3_x", request!!.replyTopic)
+        assertEquals(PairingMethod.CODE, request.method)
+    }
+
+    @Test
+    fun `hello after reject returns rejected before with request`() {
+        val gate = gate()
+        gate.onHello("nonce1", "pos-1", "POS", 100L, PairingMethod.CODE, "bnb_p3_x")
+        gate.reject("nonce1")
+        // HELLO lặp để host gửi lại REJECT: phải kèm request đã reject.
+        val (decision, request) = gate.onHello(
+            "nonce1", "pos-1", "POS", 200L, PairingMethod.CODE, "bnb_p3_x"
+        )
+        assertEquals(PairingGate.HelloDecision.REJECTED_BEFORE, decision)
+        assertNotNull(request)
+        assertEquals("pos-1", request!!.deviceId)
+        assertEquals("bnb_p3_x", request.replyTopic)
+    }
+
+    @Test
     fun `code gate still grants multiple devices in one session`() {
         val gate = gate()
         gate.onHello("n1", "pos-1", "POS 1", 100L, PairingMethod.CODE, "bnb_p3_x")
