@@ -4084,26 +4084,12 @@
                     </LinearLayout>
 
                     <TextView
-                        android:id="@+id/txtAppVersionInfo"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Phiên bản hiện tại: 1.0"
+                        android:text="Phiên bản &amp; cập nhật: xem mục 7. Quản Lí &amp; Phiên Bản ở cuối Cài đặt."
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnCheckAppUpdate"
-                        android:layout_width="match_parent"
-                        android:layout_height="40dp"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_btn_primary"
-                        android:minHeight="0dp"
-                        android:text="🔄 Kiểm Tra &amp; Cài Đặt Bản Cập Nhật Mới"
-                        android:textAllCaps="false"
-                        android:textColor="@color/color_white"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
 
                     <!-- Hidden legacy selector buttons to preserve tests -->
                     <LinearLayout
@@ -4686,8 +4672,222 @@
                         android:textColor="@color/color_danger"
                         android:textSize="12sp" />
                 </LinearLayout>
+                </LinearLayout>
+
+                <!-- ============================================== -->
+                <!-- MỤC 7: QUẢN LÍ & PHIÊN BẢN (đợt 19)           -->
+                <!-- ============================================== -->
+                <LinearLayout
+                    android:id="@+id/headerCategoryManagement"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:gravity="center"
+                        android:text="🛠️"
+                        android:textSize="18sp" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtManagementHeaderTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-bold"
+                            android:text="7. Quản Lí &amp; Phiên Bản"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Thông tin phiên bản, thiết bị, hàng đợi, quyền &amp; cập nhật"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/iconChevronManagement"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="Expand"
+                        android:src="@drawable/ic_chevron_right"
+                        android:tint="@color/color_text_tertiary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/containerCategoryManagement"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_card_surface"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-bold"
+                            android:text="ℹ️ Thông Tin Phiên Bản"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtAppVersionInfo"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Phiên bản hiện tại: 1.0"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/txtUpdateStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="Chưa kiểm tra cập nhật."
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnCheckAppUpdate"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:text="🔄 Kiểm Tra Cập Nhật"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnDownloadUpdate"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_primary"
+                            android:minHeight="0dp"
+                            android:text="⬇️ Tải &amp; Cài Bản Mới"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_white"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+
+                        <Switch
+                            android:id="@+id/swAutoUpdateCheck"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:checked="true"
+                            android:text="Tự động kiểm tra cập nhật (mở app + hằng ngày, không tự cài)"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/txtLastUpdateCheck"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Kiểm tra lần cuối: chưa có"
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_card_surface"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-bold"
+                            android:text="📋 Trạng Thái Quản Lí"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtManagementSummary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Đang đọc trạng thái..."
+                            android:textColor="@color/color_text_secondary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnManagementDevices"
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="📱 Thiết Bị Đã Ghép / Thu Hồi / Đổi Khóa"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnManagementDelivery"
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="📨 Hàng Đợi Gửi / Lịch Sử"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnManagementPermissions"
+                            android:layout_width="match_parent"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="🔐 Quyền Còn Thiếu"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
     </ScrollView>
 
     <!-- 4. Persistent Bottom Navigation Bar (3 Tabs for 1-Hand Thumb Reach) -->

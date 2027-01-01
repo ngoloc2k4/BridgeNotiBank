@@ -56,6 +56,8 @@ import com.bridgenotibank.app.sender.DeliveryStatus
 import com.bridgenotibank.app.sender.DeliveryWorker
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import com.bridgenotibank.app.storage.CustomAppRegexConfig
+import com.bridgenotibank.app.update.AppUpdateChecker
+import com.bridgenotibank.app.update.AppUpdatePolicy
 import com.bridgenotibank.app.update.AppUpdateVerifier
 import com.bridgenotibank.app.util.CurrencyUtils
 import java.text.SimpleDateFormat
@@ -506,6 +508,34 @@ class MainActivity : Activity() {
             DeliveryWorker.scheduleNext(applicationContext)
         }
         requestNotificationPermissionIfNeeded()
+
+        // Đợt 19: lịch nền hằng ngày theo công tắc + tự kiểm tra khi mở
+        // app nếu đã qua giãn cách 6 giờ. Lỗi mạng im lặng, không popup;
+        // có bản mới thì banner trong Quản lí + thông báo im lặng một
+        // lần (AppUpdateChecker), không tự tải/cài.
+        runCatching { AppUpdateChecker.syncAutoCheckSchedule(applicationContext) }
+        Thread {
+            val ran = runCatching {
+                AppUpdateChecker.performAutoCheckIfDue(applicationContext)
+            }.getOrDefault(false)
+            if (ran) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) refreshManagementUi()
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        refreshManagementUi()
+        if (intent?.getBooleanExtra(AppUpdateChecker.EXTRA_OPEN_MANAGEMENT, false) == true) {
+            openManagementSection()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(AppUpdateChecker.EXTRA_OPEN_MANAGEMENT, false)) {
+            openManagementSection()
+        }
     }
 
     override fun onResume() {
@@ -519,6 +549,7 @@ class MainActivity : Activity() {
         refreshSenderTelemetry()
         updateNtfyStatusUi()
         refreshTtsEngineStatus()
+        refreshManagementUi()
 
         val filter = IntentFilter(BankNotificationListenerService.ACTION_NEW_TRANSACTION)
         ContextCompat.registerReceiver(
@@ -881,11 +912,8 @@ class MainActivity : Activity() {
             showModeChooserScreen()
         }
 
-        findViewById<TextView>(R.id.txtAppVersionInfo)?.text =
-            "Phiên bản hiện tại: ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})"
-        findViewById<Button>(R.id.btnCheckAppUpdate)?.setOnClickListener {
-            checkAndInstallAppUpdate()
-        }
+        // Đợt 19: khu vực Quản lí & phiên bản + tự động kiểm tra cập nhật.
+        setupManagementSection()
 
         // Permission Handlers
         btnGrantNotiSender.setOnClickListener { openNotificationListenerSettings() }
@@ -1962,7 +1990,8 @@ class MainActivity : Activity() {
             Triple(R.id.headerCategoryQuietHours, R.id.containerCategoryQuietHours, R.id.iconChevronQuietHours),
             Triple(R.id.headerCategorySync, R.id.containerCategorySync, R.id.iconChevronSync),
             Triple(R.id.headerCategoryTelegram, R.id.containerCategoryTelegram, R.id.iconChevronTelegram),
-            Triple(R.id.headerCategorySystem, R.id.containerCategorySystem, R.id.iconChevronSystem)
+            Triple(R.id.headerCategorySystem, R.id.containerCategorySystem, R.id.iconChevronSystem),
+            Triple(R.id.headerCategoryManagement, R.id.containerCategoryManagement, R.id.iconChevronManagement)
         )
 
         for ((headerId, containerId, iconId) in categories) {
@@ -4119,67 +4148,312 @@ Yêu cầu:
         )
     }
 
+    // ============================================================
+    // Đợt 19: Quản lí & phiên bản + tự động kiểm tra cập nhật
+    // ============================================================
+
+    private var updatingManagementUi = false
+
+    private fun setupManagementSection() {
+        findViewById<Button>(R.id.btnCheckAppUpdate)?.setOnClickListener {
+            checkAndInstallAppUpdate()
+        }
+        findViewById<Button>(R.id.btnDownloadUpdate)?.setOnClickListener {
+            val code = configStore.lastKnownRemoteVersionCode
+            val name = configStore.lastKnownRemoteVersionName.ifBlank { "ci-latest" }
+            val apk = configStore.lastKnownRemoteApkName
+                .ifBlank { "bridgenotibank-phase0-release.apk" }
+            if (code > BuildConfig.VERSION_CODE) {
+                downloadAndInstallApk(AppUpdateChecker.RELEASE_BASE, apk, code, name)
+            } else {
+                checkAndInstallAppUpdate()
+            }
+        }
+        findViewById<Switch>(R.id.swAutoUpdateCheck)?.setOnCheckedChangeListener { _, checked ->
+            if (updatingManagementUi) return@setOnCheckedChangeListener
+            configStore.autoUpdateCheckEnabled = checked
+            runCatching { AppUpdateChecker.syncAutoCheckSchedule(applicationContext) }
+            Toast.makeText(
+                this,
+                if (checked) {
+                    "Đã bật tự động kiểm tra cập nhật (không tự cài)"
+                } else {
+                    "Đã tắt tự động kiểm tra cập nhật; kiểm tra thủ công vẫn dùng được"
+                },
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshManagementUi()
+        }
+        findViewById<Button>(R.id.btnManagementDevices)?.setOnClickListener {
+            expandSettingsCategory(
+                R.id.containerCategorySync, R.id.iconChevronSync, R.id.txtPairedDevicesList
+            )
+        }
+        findViewById<Button>(R.id.btnManagementDelivery)?.setOnClickListener {
+            selectNavTab(NavTab.HISTORY)
+        }
+        findViewById<Button>(R.id.btnManagementPermissions)?.setOnClickListener {
+            openFirstMissingPermission()
+        }
+    }
+
+    /** Mở Cài đặt, bung khu vực Quản lí và cuộn tới đó (từ thông báo). */
+    private fun openManagementSection() {
+        selectNavTab(NavTab.SETTINGS)
+        expandSettingsCategory(
+            R.id.containerCategoryManagement,
+            R.id.iconChevronManagement,
+            R.id.headerCategoryManagement
+        )
+        refreshManagementUi()
+    }
+
+    private fun expandSettingsCategory(containerId: Int, iconId: Int, scrollToId: Int) {
+        selectNavTab(NavTab.SETTINGS)
+        findViewById<View>(containerId)?.visibility = View.VISIBLE
+        findViewById<ImageView>(iconId)?.setImageResource(R.drawable.ic_chevron_down)
+        val target = findViewById<View>(scrollToId) ?: return
+        target.post {
+            target.requestRectangleOnScreen(
+                android.graphics.Rect(0, 0, target.width, target.height), true
+            )
+        }
+    }
+
+    private fun missingPermissions(): List<Pair<String, () -> Unit>> {
+        val missing = mutableListOf<Pair<String, () -> Unit>>()
+        if (!isNotificationListenerEnabled()) {
+            missing += "đọc thông báo ngân hàng" to { openNotificationListenerSettings() }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            missing += "hiện thông báo" to {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            missing += "cửa sổ nổi" to {
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            }
+        }
+        if (!isBatteryOptimizationIgnored()) {
+            missing += "tắt tối ưu pin" to { requestIgnoreBatteryOptimization() }
+        }
+        return missing
+    }
+
+    private fun openFirstMissingPermission() {
+        val missing = missingPermissions()
+        if (missing.isEmpty()) {
+            Toast.makeText(this, "Quyền quan trọng đã đủ", Toast.LENGTH_SHORT).show()
+            expandSettingsCategory(
+                R.id.containerCategorySystem, R.id.iconChevronSystem, R.id.headerCategorySystem
+            )
+        } else {
+            missing.first().second.invoke()
+        }
+    }
+
+    /**
+     * Đổ số liệu thật vào khu vực Quản lí: phiên bản, thiết bị đã ghép,
+     * hàng đợi gửi, quyền còn thiếu, dung lượng dữ liệu, trạng thái
+     * cập nhật đã biết. Không bịa số: ngày build không có nguồn thật
+     * nên hiện ngày cài/cập nhật lần cuối từ PackageManager, ghi rõ.
+     */
+    private fun refreshManagementUi() {
+        if (!::configStore.isInitialized) return
+        val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+        val pkgInfo = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        val commit = AppUpdatePolicy.commitFromVersionName(BuildConfig.VERSION_NAME)
+        val modeLabel = when (currentMode) {
+            AppMode.SENDER -> "Sender (máy chính)"
+            AppMode.RECEIVER -> "Receiver (báo âm từ xa)"
+            AppMode.POS -> "POS thu ngân"
+            AppMode.STOPPED -> "Đã dừng"
+        }
+        findViewById<TextView>(R.id.txtAppVersionInfo)?.text = buildString {
+            append("Phiên bản: ${BuildConfig.VERSION_NAME}")
+            append("\nMã build (versionCode): ${BuildConfig.VERSION_CODE}")
+            if (commit != null) append("\nMã commit: $commit")
+            append("\nGói ứng dụng: ${BuildConfig.APPLICATION_ID}")
+            append("\nAndroid của máy: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+            append("\nChế độ hiện tại: $modeLabel")
+            append("\nGiao thức ghép đôi: v${CryptoHelper.PAIRING_PROTOCOL_VERSION}")
+            pkgInfo?.let {
+                append("\nCài/cập nhật lần cuối: ${fmt.format(Date(it.lastUpdateTime))}")
+            }
+        }
+
+        val devices = runCatching { pairedDeviceStore.allDevices() }.getOrDefault(emptyList())
+        val activeDevices = devices.filter { it.isActive }
+        val deviceLine = if (currentMode == AppMode.SENDER) {
+            if (devices.isEmpty()) {
+                "📱 Thiết bị đã ghép: chưa có"
+            } else {
+                "📱 Thiết bị đã ghép: ${devices.size} " +
+                    "(${activeDevices.size} đang nhận, " +
+                    "${devices.size - activeDevices.size} cần ghép lại)"
+            }
+        } else {
+            val paired = configStore.ntfyChannelTopic.isNotBlank() &&
+                configStore.ntfyAesKey.isNotBlank()
+            when {
+                configStore.hasLegacySharedChannel ->
+                    "📱 Ghép đôi: kênh dùng chung cũ — cần ghép lại QR/mã"
+                paired ->
+                    "📱 Ghép đôi: đã ghép khóa riêng " +
+                        "(giao thức v${configStore.pairingProtocolVersion})"
+                else -> "📱 Ghép đôi: chưa ghép với máy chính"
+            }
+        }
+        runCatching { deliveryQueue.expireOverdue(System.currentTimeMillis()) }
+        val pending = runCatching { deliveryQueue.countByStatus(DeliveryStatus.PENDING) }
+            .getOrDefault(0)
+        val failed = runCatching { deliveryQueue.countByStatus(DeliveryStatus.FAILED) }
+            .getOrDefault(0)
+        val missing = missingPermissions()
+        val dbBytes = listOf("", "-wal", "-shm").sumOf { suffix ->
+            runCatching {
+                getDatabasePath("bridgenotibank.db$suffix").length()
+            }.getOrDefault(0L)
+        }
+        findViewById<TextView>(R.id.txtManagementSummary)?.text = buildString {
+            append(deviceLine)
+            append("\n📨 Hàng đợi gửi: $pending đang chờ • $failed FAILED")
+            append(
+                if (missing.isEmpty()) {
+                    "\n🔐 Quyền quan trọng: đã đủ"
+                } else {
+                    "\n🔐 Quyền còn thiếu: " + missing.joinToString(", ") { it.first }
+                }
+            )
+            AppUpdatePolicy.formatBytes(dbBytes)?.let {
+                append("\n💾 Dữ liệu lịch sử/cấu hình: $it")
+            }
+        }
+        findViewById<Button>(R.id.btnManagementPermissions)?.text =
+            if (missing.isEmpty()) "🔐 Quyền: Đã Đủ" else "🔐 Cấp Quyền Còn Thiếu (${missing.size})"
+
+        val knownCode = configStore.lastKnownRemoteVersionCode
+        val knownName = configStore.lastKnownRemoteVersionName
+        val hasNewer = knownCode > BuildConfig.VERSION_CODE
+        val statusView = findViewById<TextView>(R.id.txtUpdateStatus)
+        if (statusView != null && !configStore.isUpdateDownloadBusy) {
+            statusView.text = when {
+                hasNewer -> {
+                    val size = AppUpdatePolicy.formatBytes(
+                        configStore.lastKnownRemoteApkSizeBytes.takeIf { it > 0L }
+                    )?.let { " ($it)" } ?: ""
+                    "🆕 Có bản mới: $knownName (Code $knownCode)$size. " +
+                        "Bấm Tải & Cài khi sẵn sàng — app không tự cài."
+                }
+                knownCode > 0 ->
+                    "✅ Đang ở phiên bản mới nhất (${BuildConfig.VERSION_NAME})."
+                else -> "Chưa kiểm tra cập nhật."
+            }
+        }
+        findViewById<Button>(R.id.btnDownloadUpdate)?.visibility =
+            if (hasNewer) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.txtManagementHeaderTitle)?.text =
+            if (hasNewer) "7. Quản Lí & Phiên Bản ●" else "7. Quản Lí & Phiên Bản"
+        if (::tabNavSettings.isInitialized) {
+            tabNavSettings.text = if (hasNewer) "Cài Đặt ●" else "Cài Đặt"
+        }
+        val lastCheck = configStore.lastUpdateCheckMs
+        findViewById<TextView>(R.id.txtLastUpdateCheck)?.text =
+            if (lastCheck > 0L) {
+                "Kiểm tra lần cuối: ${fmt.format(Date(lastCheck))}" +
+                    if (configStore.autoUpdateCheckEnabled) {
+                        " • tự kiểm tra khi mở app (tối thiểu 6 giờ/lần) + hằng ngày"
+                    } else {
+                        " • tự kiểm tra đang tắt"
+                    }
+            } else {
+                "Kiểm tra lần cuối: chưa có"
+            }
+        updatingManagementUi = true
+        findViewById<Switch>(R.id.swAutoUpdateCheck)?.isChecked =
+            configStore.autoUpdateCheckEnabled
+        updatingManagementUi = false
+    }
+
+    /**
+     * Kiểm tra cập nhật thủ công: hiện trạng thái đang kiểm tra, kết quả
+     * rõ ba trường hợp (mới nhất / có bản mới kèm dung lượng / lỗi mạng
+     * thử lại được). Chỉ tải/cài khi Lộc bấm, qua luồng SHA-256 đợt 6.
+     */
     private fun checkAndInstallAppUpdate() {
         val btn = findViewById<Button>(R.id.btnCheckAppUpdate)
+        val statusView = findViewById<TextView>(R.id.txtUpdateStatus)
         btn?.isEnabled = false
         btn?.text = "⏳ Đang kiểm tra bản cập nhật..."
+        statusView?.text = "⏳ Đang kiểm tra bản cập nhật trên GitHub Releases..."
 
         Thread {
-            try {
-                // Đợt 2: repo public, check update thẳng GitHub Releases,
-                // không qua Worker nữa.
-                val releaseBase =
-                    "https://github.com/ngoloc2k4/BridgeNotiBank/releases/download/ci-latest"
-                val conn = (java.net.URL("$releaseBase/version.json")
-                    .openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 10_000
-                    instanceFollowRedirects = true
-                }
-                if (conn.responseCode !in 200..299) {
-                    throw IllegalStateException("GitHub trả mã ${conn.responseCode}")
-                }
-                val json = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
-                val remoteCode = json.optInt("versionCode", 0)
-                val remoteName = json.optString("versionName", "ci-latest")
-                // Đợt 6: apkName từ version.json phải là basename .apk an
-                // toàn mới được ghép URL; sai định dạng thì lỗi rõ, không tải.
-                val apkName = AppUpdateVerifier.validApkName(
-                    json.optString("apkName", "bridgenotibank-phase0-release.apk")
-                ) ?: throw IllegalStateException(
-                    "version.json có apkName không hợp lệ, đã chặn cập nhật"
-                )
-
-                runOnUiThread {
-                    btn?.isEnabled = true
-                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-
-                    if (remoteCode > BuildConfig.VERSION_CODE) {
-                        AlertDialog.Builder(this)
-                            .setTitle("🆕 Có bản cập nhật mới!")
-                            .setMessage("Hiện tại: ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})\nMới nhất: $remoteName (Code $remoteCode)\n\nTải và cài đặt ngay?")
-                            .setPositiveButton("Tải & Cài Đặt") { _, _ ->
-                                downloadAndInstallApk(
-                                    releaseBase, apkName, remoteCode, remoteName
-                                )
+            val result = AppUpdateChecker.performCheck(applicationContext)
+            runOnUiThread {
+                btn?.isEnabled = true
+                btn?.text = "🔄 Kiểm Tra Cập Nhật"
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (result) {
+                    is AppUpdateChecker.CheckResult.Success -> {
+                        val remote = result.remote
+                        refreshManagementUi()
+                        when (AppUpdatePolicy.compare(remote, BuildConfig.VERSION_CODE)) {
+                            AppUpdatePolicy.Comparison.NEWER -> {
+                                val size = AppUpdatePolicy.formatBytes(remote.apkSizeBytes)
+                                    ?.let { "\nDung lượng APK: $it" } ?: ""
+                                AlertDialog.Builder(this)
+                                    .setTitle("🆕 Có bản cập nhật mới!")
+                                    .setMessage(
+                                        "Hiện tại: ${BuildConfig.VERSION_NAME} " +
+                                            "(Code ${BuildConfig.VERSION_CODE})" +
+                                            "\nMới nhất: ${remote.versionName} " +
+                                            "(Code ${remote.versionCode})$size" +
+                                            "\n\nTải và cài đặt ngay?"
+                                    )
+                                    .setPositiveButton("Tải & Cài Đặt") { _, _ ->
+                                        downloadAndInstallApk(
+                                            AppUpdateChecker.RELEASE_BASE,
+                                            remote.apkName,
+                                            remote.versionCode,
+                                            remote.versionName
+                                        )
+                                    }
+                                    .setNegativeButton("Để Sau", null)
+                                    .show()
                             }
-                            .setNegativeButton("Để Sau", null)
-                            .show()
-                    } else {
+                            else -> Toast.makeText(
+                                this,
+                                "✅ Đang ở phiên bản mới nhất (${BuildConfig.VERSION_NAME})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    is AppUpdateChecker.CheckResult.Failure -> {
+                        statusView?.text =
+                            "⚠️ Không kiểm tra được cập nhật: ${result.message}. " +
+                                "Kiểm tra mạng rồi bấm Kiểm Tra Cập Nhật để thử lại."
+                        refreshManagementUi()
+                        // refreshManagementUi ghi lại trạng thái đã biết; giữ
+                        // thông báo lỗi của lần kiểm tra này ở trên cùng.
+                        statusView?.text =
+                            "⚠️ Không kiểm tra được cập nhật: ${result.message}. " +
+                                "Kiểm tra mạng rồi bấm Kiểm Tra Cập Nhật để thử lại."
                         Toast.makeText(
                             this,
-                            "✅ Đang ở phiên bản mới nhất (${BuildConfig.VERSION_NAME})",
-                            Toast.LENGTH_SHORT
+                            "Không kiểm tra được cập nhật: ${result.message}",
+                            Toast.LENGTH_LONG
                         ).show()
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    btn?.isEnabled = true
-                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this, "Không kiểm tra được cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -4202,8 +4476,15 @@ Yêu cầu:
         versionName: String
     ) {
         val btn = findViewById<Button>(R.id.btnCheckAppUpdate)
+        val downloadBtn = findViewById<Button>(R.id.btnDownloadUpdate)
+        val statusView = findViewById<TextView>(R.id.txtUpdateStatus)
         btn?.isEnabled = false
+        downloadBtn?.isEnabled = false
         btn?.text = "⬇️ Đang tải bản cập nhật ($versionName)..."
+        statusView?.text =
+            "⬇️ Đang tải $versionName và kiểm SHA-256 trước khi mở trình cài đặt..."
+        // Đợt 19: cờ đang tải/cài để tự kiểm tra không chạy chồng.
+        configStore.updateDownloadStartedMs = System.currentTimeMillis()
 
         Thread {
             val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
@@ -4269,9 +4550,13 @@ Yêu cầu:
                     "${BuildConfig.APPLICATION_ID}.fileprovider",
                     apkFile
                 )
+                configStore.updateDownloadStartedMs = 0L
                 runOnUiThread {
                     btn?.isEnabled = true
-                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
+                    downloadBtn?.isEnabled = true
+                    btn?.text = "🔄 Kiểm Tra Cập Nhật"
+                    statusView?.text =
+                        "✅ Đã tải và kiểm SHA-256 xong, đang mở trình cài đặt $versionName."
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     val installIntent = Intent(Intent.ACTION_VIEW).apply {
                         setDataAndType(apkUri, "application/vnd.android.package-archive")
@@ -4283,9 +4568,13 @@ Yêu cầu:
                 // Fail-closed: không để lại file tải dở/sai checksum cho
                 // lần sau hay đường cài nào khác nhặt lên.
                 runCatching { if (apkFile.exists()) apkFile.delete() }
+                configStore.updateDownloadStartedMs = 0L
                 runOnUiThread {
                     btn?.isEnabled = true
-                    btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
+                    downloadBtn?.isEnabled = true
+                    btn?.text = "🔄 Kiểm Tra Cập Nhật"
+                    statusView?.text =
+                        "⚠️ Lỗi tải bản cập nhật: ${e.message}. Bấm Tải & Cài để thử lại."
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(this, "Lỗi tải bản cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
                     }
