@@ -69,7 +69,8 @@ class TtsPendingQueue(
  * [REINIT_THROTTLE_MS]; speakDirect trả false khi câu chỉ được xếp
  * hàng (chưa đọc) để caller không báo "đã đọc" sai.
  */
-class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
+// Đợt 24: open để test coordinator lấy player qua provider.
+open class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
 
     private val appContext = context.applicationContext
     private val isReady = AtomicBoolean(false)
@@ -168,7 +169,7 @@ class ReceiverTtsPlayer(context: Context) : TextToSpeech.OnInitListener {
      * Speaks incoming credit event if Receiver mode is still active and generation matches.
      * Đợt 13: mẫu câu custom + song ngữ theo cài đặt, như phía Sender.
      */
-    fun speakCredit(
+    open fun speakCredit(
         bankLabel: String,
         amountMinor: Long,
         memo: String? = null,

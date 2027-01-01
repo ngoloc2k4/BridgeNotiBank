@@ -63,6 +63,9 @@ class NtfyReceiverService : Service() {
     // không chờ backoff như lỗi thật.
     private val intentionalReconnect = AtomicBoolean(false)
     @Volatile private var lastNetworkKey: String? = null
+    // Đợt 24: throttle cảnh báo decrypt fail (đồng hồ tường chỉ để
+    // giãn cách thông báo, lệch giờ không gây hại tiền).
+    @Volatile private var lastDecryptWarnMs: Long = 0L
     private val notifHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val refreshNotifRunnable = object : Runnable {
         override fun run() {
@@ -77,7 +80,10 @@ class NtfyReceiverService : Service() {
         super.onCreate()
         configStore = AppConfigStore(this)
         dbHelper = BridgeDatabaseHelper(this)
-        configStore.syncRuntimeConfigToDb(dbHelper)
+        // Đợt 24: DB lỗi thoáng qua lúc tạo service không được giết
+        // service nhận tiền; cấu hình sẽ đồng bộ lại ở tin đầu tiên.
+        runCatching { configStore.syncRuntimeConfigToDb(dbHelper) }
+            .onFailure { Log.w(TAG, "syncRuntimeConfigToDb onCreate failed: ${it.message}") }
         inboxRepo = InboxRepository(dbHelper)
         quietHoursScheduler = QuietHoursScheduler(dbHelper)
         audioPlayer = TingTingAudioPlayer()
@@ -92,7 +98,9 @@ class NtfyReceiverService : Service() {
             quietHoursScheduler = quietHoursScheduler,
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
-            ttsPlayer = ttsPlayer,
+            // Đợt 24: provider lấy player hiện tại — tạo service ở POS
+            // (ttsPlayer null) rồi đổi sang Receiver vẫn đọc TTS.
+            ttsPlayerProvider = { ensureTtsPlayer() },
             modeProvider = { configStore.activeMode },
             notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
             silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) },
@@ -107,17 +115,31 @@ class NtfyReceiverService : Service() {
             overlayController = overlayController,
             notificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = false) },
             silentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = true) },
-            headsUpSilentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) }
+            headsUpSilentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) },
+            // Đợt 24: tắt Cửa Sổ Nổi thì banner POS cũng tắt.
+            overlayEnabledProvider = { configStore.overlayEnabled }
         )
 
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildRecentSummaryNotification())
     }
 
+    /** Tạo TTS player lười khi cần, dùng chung POS + Receiver. */
+    private fun ensureTtsPlayer(): ReceiverTtsPlayer {
+        var player = ttsPlayer
+        if (player == null) {
+            player = ReceiverTtsPlayer(this)
+            ttsPlayer = player
+        }
+        return player
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopListening()
-            stopSelf()
+            // Đợt 24: stopSelf(startId) — lệnh start mới hơn đã xếp
+            // hàng (đổi mode nhanh) không bị lệnh dừng cũ giết.
+            stopSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -125,7 +147,7 @@ class NtfyReceiverService : Service() {
         if (configStore.activeMode != AppMode.RECEIVER && configStore.activeMode != AppMode.POS) {
             Log.i(TAG, "Refusing to start ntfy receiver in mode ${configStore.activeMode}")
             stopListening()
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
 
@@ -159,6 +181,20 @@ class NtfyReceiverService : Service() {
                 return
             }
 
+            // Đợt 24: validate khóa AES-256 đúng 32 byte NGAY lúc start.
+            // Base64Compat.decode không ném lỗi với chuỗi rác, khóa hỏng
+            // trước đây lọt vào stream rồi mọi tin decrypt fail bị tiến
+            // cursor im lặng — mất tiền không dấu vết. Nay dừng rõ ràng
+            // + thông báo nhìn thấy để ghép lại.
+            val keyBytes = Base64Compat.decode(aesKeyBase64)
+            if (!DecryptFailurePolicy.isValidKey(keyBytes)) {
+                Log.e(TAG, "Stored AES key invalid (${keyBytes.size} bytes), refusing to listen")
+                isRunning.set(false)
+                updateNotification("Khóa ghép đôi không hợp lệ — cần ghép lại")
+                postDecryptFailureNotification(invalidKey = true)
+                return
+            }
+
             activeTopic = channelTopic
             activeKey = aesKeyBase64
             activeServerUrl = serverUrl
@@ -171,20 +207,21 @@ class NtfyReceiverService : Service() {
             listenerThread = Thread({
                 try {
                     var backoffMs = NetworkReconnectPolicy.INITIAL_BACKOFF_MS
-                    val keyBytes = try {
-                        Base64Compat.decode(aesKeyBase64)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Invalid AES key in storage", e)
-                        return@Thread
-                    }
 
                     while (isRunning.get() && generation == streamGeneration) {
                         // Mode đổi giữa chừng sang SENDER/STOPPED thì dừng nhận.
                         val mode = configStore.activeMode
                         if (mode != AppMode.RECEIVER && mode != AppMode.POS) {
                             Log.i(TAG, "Mode changed to $mode, stopping ntfy receiver")
-                            stopListening()
-                            stopSelf()
+                            // Đợt 24: chỉ dừng nếu generation này còn là
+                            // stream hiện tại. Đổi mode đi-về nhanh: thread
+                            // cũ thức dậy sau khi stream mới đã chạy mà
+                            // stopListening/stopSelf vô điều kiện sẽ giết
+                            // stream mới.
+                            if (generation == streamGeneration) {
+                                stopListening()
+                                stopSelf()
+                            }
                             break
                         }
                         // Đợt 8: gia hạn WakeLock mỗi vòng reconnect — mất
@@ -324,6 +361,15 @@ class NtfyReceiverService : Service() {
             JSONObject(plainText)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decrypt incoming transaction: ${e.message}")
+            // Đợt 24: không im lặng nữa — khóa lệch/hỏng làm mọi giao
+            // dịch mất chuông, người dùng phải thấy cảnh báo (throttle
+            // 10 phút) để kiểm tra ghép đôi/Telegram. Cursor vẫn tiến
+            // qua tin hỏng để không poison replay.
+            val nowMs = System.currentTimeMillis()
+            if (DecryptFailurePolicy.shouldWarn(lastDecryptWarnMs, nowMs)) {
+                lastDecryptWarnMs = nowMs
+                postDecryptFailureNotification(invalidKey = false)
+            }
             advanceCursor(msg, generation, topic)
             return true
         }
@@ -363,7 +409,11 @@ class NtfyReceiverService : Service() {
                 persistedAt = System.currentTimeMillis()
             )
 
-            configStore.syncRuntimeConfigToDb(dbHelper)
+            // Đợt 24: đồng bộ cấu hình là bước phụ — DB lỗi thoáng qua
+            // không được ném ra làm tin tốt thành dead-letter/replay
+            // Duplicate mất chuông.
+            runCatching { configStore.syncRuntimeConfigToDb(dbHelper) }
+                .onFailure { Log.w(TAG, "syncRuntimeConfigToDb failed: ${it.message}") }
             var isDuplicate = false
             // Đợt 15: phân loại tin muộn theo giờ server đã sửa lệch
             // đồng hồ máy nhận (offset từ open/keepalive). Tin replay
@@ -377,14 +427,11 @@ class NtfyReceiverService : Service() {
                 Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
                 val alerted = res is com.bridgenotibank.app.pos.PosEventResult.Alerted
                 if (alerted && configStore.ttsEnabled) {
-                    if (ttsPlayer == null) {
-                        ttsPlayer = ReceiverTtsPlayer(this)
-                    }
                     // Đợt 13: mẫu câu custom + song ngữ trong player.
                     // Đợt 14: bọc runCatching — TTS lỗi không được ném ra
                     // làm tin đã persist thành Duplicate mất chuông khi replay.
                     runCatching {
-                        ttsPlayer?.speakDirect(
+                        ensureTtsPlayer().speakDirect(
                             bankLabel = bank,
                             amountMinor = amountMinor,
                             memo = memo,
@@ -395,20 +442,8 @@ class NtfyReceiverService : Service() {
                 }
                 alerted
             } else {
-                if (ttsPlayer == null) {
-                    ttsPlayer = ReceiverTtsPlayer(this)
-                    receiverCoordinator = ReceiverCoordinator(
-                        inboxRepo = inboxRepo,
-                        quietHoursScheduler = quietHoursScheduler,
-                        dbHelper = dbHelper,
-                        audioPlayer = audioPlayer,
-                        ttsPlayer = ttsPlayer,
-                        modeProvider = { configStore.activeMode },
-                        notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
-                        silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) },
-                        headsUpSilentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) }
-                    )
-                }
+                // Đợt 24: coordinator lấy TTS qua provider nên không cần
+                // tạo lại khi player mới xuất hiện sau POS.
                 val res = receiverCoordinator?.processEvent(inboxEvent, lateCheckNowMs = lateCheckNowMs)
                 isDuplicate = res is com.bridgenotibank.app.receiver.ReceiverEventResult.Duplicate
                 Log.i(TAG, "RECEIVER processEvent(eventId=$eventId) -> $res")
@@ -442,6 +477,12 @@ class NtfyReceiverService : Service() {
             }
 
             runCatching { updateRecentSummaryNotification() }
+            // Đợt 24: prune inbox ngay trong service (tối đa 1 lần/ngày
+            // theo InboxPrunePolicy). Trước đây chỉ prune khi mở UI:
+            // máy POS chạy nền nhiều tháng không mở app thì inbox phình
+            // vô hạn.
+            runCatching { pruneInboxIfDue() }
+                .onFailure { Log.w(TAG, "Inbox prune in service failed: ${it.message}") }
 
             if (!isDuplicate) {
                 // Broadcast so MainActivity UI reflects transaction instantly
@@ -509,6 +550,70 @@ class NtfyReceiverService : Service() {
 
     private fun normalizedServerUrl(raw: String): String =
         raw.trim().trimEnd('/').ifBlank { NtfyClient.DEFAULT_SERVER_URL }
+
+    /** Prune lịch sử inbox 30 ngày, cùng policy/guard nhảy giờ với UI. */
+    private fun pruneInboxIfDue() {
+        val nowMs = configStore.trustedNowMs()
+        if (!com.bridgenotibank.app.inbox.InboxPrunePolicy.isDue(
+                configStore.lastInboxPruneMs, nowMs
+            )
+        ) {
+            return
+        }
+        val deleted = inboxRepo.pruneOlderThan(
+            com.bridgenotibank.app.inbox.InboxPrunePolicy.cutoffMs(
+                configStore.lastInboxPruneMs, nowMs
+            )
+        )
+        configStore.lastInboxPruneMs =
+            com.bridgenotibank.app.inbox.InboxPrunePolicy.trustedNowMs(
+                configStore.lastInboxPruneMs, nowMs
+            )
+        if (deleted > 0) {
+            Log.i(TAG, "Pruned $deleted inbox events older than 30 days (service)")
+        }
+    }
+
+    /**
+     * Đợt 24: cảnh báo hiển thị được nhưng im lặng khi không giải mã
+     * được giao dịch/khóa lưu hỏng — dấu hiệu khóa lệch sau ghép lại
+     * hoặc thu hồi. Không có cảnh báo này, tiền về mất chuông lặng lẽ.
+     */
+    private fun postDecryptFailureNotification(invalidKey: Boolean) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    DEAD_LETTER_CHANNEL_ID,
+                    "Lỗi nhận giao dịch",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Báo khi có giao dịch không xử lý được trên máy nhận"
+                    setSound(null, null)
+                }
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.createNotificationChannel(channel)
+            }
+            val detail = if (invalidKey) {
+                "Khóa ghép đôi lưu trên máy này không hợp lệ nên app đã " +
+                    "dừng nhận giao dịch. Hãy ghép lại với máy chính."
+            } else {
+                "Có giao dịch không giải mã được trên máy này — khóa có " +
+                    "thể đã lệch sau khi ghép lại/thu hồi. Hãy kiểm tra " +
+                    "ghép đôi và Telegram, ghép lại nếu cần."
+            }
+            val notif = NotificationCompat.Builder(this, DEAD_LETTER_CHANNEL_ID)
+                .setSmallIcon(com.bridgenotibank.app.R.drawable.ic_bell)
+                .setContentTitle("BridgeNotiBank: không giải mã được giao dịch")
+                .setContentText(detail)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .build()
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(DECRYPT_FAILURE_NOTIFICATION_ID, notif)
+        }.onFailure { Log.w(TAG, "Decrypt-failure notification failed: ${it.message}") }
+    }
 
     /**
      * Đợt 14: thông báo dead-letter hiển thị được nhưng im lặng (không
@@ -593,7 +698,9 @@ class NtfyReceiverService : Service() {
         synchronized(wakeLockGuard) {
             // Đợt 17: đã stop thì không hồi sinh WakeLock nữa.
             if (!isRunning.get()) return
-            val now = System.currentTimeMillis()
+            // Đợt 24: đồng hồ đơn điệu — chỉnh giờ tường lùi không làm
+            // gia hạn bị coi là chưa tới hạn rồi WakeLock hết hạn thật.
+            val now = android.os.SystemClock.elapsedRealtime()
             if (!force && !WakeLockPolicy.shouldRenew(wakeLockLastRenewMs, now)) return
             runCatching {
                 val lock = wakeLock ?: run {
@@ -769,6 +876,7 @@ class NtfyReceiverService : Service() {
         private const val NOTIFICATION_ID = 7771
         private const val DEAD_LETTER_CHANNEL_ID = "bridgenotibank_dead_letter_v1"
         private const val DEAD_LETTER_NOTIFICATION_ID = 7772
+        private const val DECRYPT_FAILURE_NOTIFICATION_ID = 7773
 
         const val ACTION_START = "com.bridgenotibank.app.sync.START_NTFY_RECEIVER"
         const val ACTION_STOP = "com.bridgenotibank.app.sync.STOP_NTFY_RECEIVER"

@@ -27,7 +27,11 @@ class ReceiverCoordinator(
     private val quietHoursScheduler: QuietHoursScheduler,
     private val dbHelper: BridgeDatabaseHelper,
     private val audioPlayer: TingTingAudioPlayer,
-    private val ttsPlayer: ReceiverTtsPlayer? = null,
+    // Đợt 24: provider thay vì chụp giá trị lúc tạo. Service tạo ở POS
+    // thì ttsPlayer lúc đó null; POS nhận tin tạo player sau, đổi sang
+    // Receiver coordinator vẫn giữ null cũ -> TTS chết lặng tới khi
+    // service restart. Provider lấy player hiện tại mỗi giao dịch.
+    private val ttsPlayerProvider: () -> ReceiverTtsPlayer? = { null },
     private val modeProvider: () -> AppMode = { AppMode.RECEIVER },
     private val notificationPoster: ((InboxEvent) -> Unit)? = null,
     private val silentNotificationPoster: ((InboxEvent) -> Unit)? = null,
@@ -104,7 +108,7 @@ class ReceiverCoordinator(
         }
 
         var ttsSpoken = false
-        val player = ttsPlayer
+        val player = runCatching { ttsPlayerProvider() }.getOrNull()
         if (ttsEnabled && player != null) {
             ttsSpoken = runCatching {
                 // Đợt 13: mẫu câu custom + song ngữ trong player.

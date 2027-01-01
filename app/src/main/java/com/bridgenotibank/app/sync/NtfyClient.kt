@@ -53,7 +53,53 @@ class NtfyStreamHandle {
     }
 }
 
+/**
+ * Đợt 24: đọc dòng stream có trần độ dài. BufferedReader.readLine()
+ * không trần: một dòng khổng lồ (server lỗi/bị chiếm, topic bị spam)
+ * nạp hết vào RAM -> OOM giết service nhận tiền. Dòng vượt trần bị
+ * bỏ qua (tiêu thụ tới hết dòng, không giữ trong bộ nhớ) và stream đi
+ * tiếp; tin giao dịch thật chỉ vài KB nên trần này không chạm tin thật.
+ * Trả null khi hết stream, chuỗi rỗng cho dòng quá dài (caller bỏ qua
+ * như dòng trống; tin sau tiến cursor qua nó).
+ */
+class BoundedLineReader(
+    private val reader: java.io.Reader,
+    private val maxChars: Int = NtfyClient.MAX_STREAM_LINE_CHARS
+) {
+    var oversizedLines: Int = 0
+        private set
+
+    fun readLine(): String? {
+        val sb = StringBuilder()
+        var oversized = false
+        while (true) {
+            val ch = reader.read()
+            if (ch == -1) {
+                return when {
+                    oversized -> { oversizedLines++; "" }
+                    sb.isEmpty() -> null
+                    else -> sb.toString().trimEnd('\r')
+                }
+            }
+            if (ch == '\n'.code) {
+                if (oversized) { oversizedLines++; return "" }
+                return sb.toString().trimEnd('\r')
+            }
+            if (!oversized) {
+                if (sb.length >= maxChars) {
+                    oversized = true
+                    sb.setLength(0)
+                } else {
+                    sb.append(ch.toChar())
+                }
+            }
+        }
+    }
+}
+
 object NtfyClient {
+    /** Trần một dòng JSON stream ntfy (tin thật vài KB). */
+    const val MAX_STREAM_LINE_CHARS: Int = 64 * 1024
     const val DEFAULT_SERVER_URL = "https://ntfy.sh"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val STREAM_READ_TIMEOUT_MS = 90_000 // ntfy sends keepalive every ~45s
@@ -184,7 +230,11 @@ object NtfyClient {
 
             val inputStream = conn.inputStream
             handle?.attach(conn, inputStream)
-            val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
+            // Đợt 24: dòng có trần độ dài, dòng khổng lồ bị bỏ qua
+            // thay vì nạp hết vào RAM làm OOM service.
+            val reader = BoundedLineReader(
+                BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
+            )
             while (!isCancelled() && !Thread.currentThread().isInterrupted) {
                 val line = try {
                     reader.readLine()

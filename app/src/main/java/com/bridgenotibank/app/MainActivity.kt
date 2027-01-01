@@ -1438,7 +1438,13 @@ class MainActivity : Activity() {
     }
 
     private fun openMessengerPopupFromRealData(autoExpand: Boolean) {
-        val latest = runCatching { inboxRepository.getRecentEvents(1).firstOrNull() }.getOrNull()
+        // Đợt 24: popup từ dữ liệu thật không lấy tin mẫu DEMO mới nhất.
+        val latest = runCatching {
+            inboxRepository.getRecentEvents(20).firstOrNull { ev ->
+                ev.senderId != "DEMO-STATION" && ev.sourcePackage != "com.bank.demo" &&
+                    !com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(ev.eventId)
+            }
+        }.getOrNull()
         overlayController.showMessengerChatHead(
             amountMinor = latest?.amountMinor ?: 0L,
             bankLabel = latest?.bankLabel ?: "BridgeNotiBank",
@@ -4186,15 +4192,12 @@ Yêu cầu:
             checkAndInstallAppUpdate()
         }
         findViewById<Button>(R.id.btnDownloadUpdate)?.setOnClickListener {
-            val code = configStore.lastKnownRemoteVersionCode
-            val name = configStore.lastKnownRemoteVersionName.ifBlank { "ci-latest" }
-            val apk = configStore.lastKnownRemoteApkName
-                .ifBlank { "bridgenotibank-phase0-release.apk" }
-            if (code > BuildConfig.VERSION_CODE) {
-                downloadAndInstallApk(AppUpdateChecker.RELEASE_BASE, apk, code, name)
-            } else {
-                checkAndInstallAppUpdate()
-            }
+            // Đợt 24: kiểm tra TƯƠI trước khi tải. Trước đây nút này
+            // tải theo versionCode/apkName đã lưu: ci-latest đã ra bản
+            // mới hơn thì APK tải về không khớp code đã lưu, bị chặn
+            // cài, bấm Tải lại vẫn dùng số cũ -> vòng lặp chết. Nay
+            // check lại version.json rồi tải đúng bản mới nhất.
+            downloadUpdateAfterFreshCheck()
         }
         findViewById<Switch>(R.id.swAutoUpdateCheck)?.setOnCheckedChangeListener { _, checked ->
             if (updatingManagementUi) return@setOnCheckedChangeListener
@@ -4496,6 +4499,58 @@ Yêu cầu:
      * lỗi nhìn thấy, không mở installer. Nút cập nhật được khôi phục ở
      * mọi đường ra.
      */
+    /**
+     * Đợt 24: nút Tải & Cài kiểm tra tươi trước khi tải (xem listener
+     * btnDownloadUpdate). Check lỗi thì báo rõ và dừng — không tải theo
+     * số đã lưu cũ. Không còn bản mới hơn thì làm mới UI + báo.
+     */
+    private fun downloadUpdateAfterFreshCheck() {
+        val downloadBtn = findViewById<Button>(R.id.btnDownloadUpdate)
+        val statusView = findViewById<TextView>(R.id.txtUpdateStatus)
+        downloadBtn?.isEnabled = false
+        statusView?.text = "⏳ Đang kiểm tra bản cập nhật mới nhất trước khi tải..."
+        Thread {
+            val result = AppUpdateChecker.performCheck(applicationContext)
+            runOnUiThread {
+                downloadBtn?.isEnabled = true
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (result) {
+                    is AppUpdateChecker.CheckResult.Success -> {
+                        val remote = result.remote
+                        refreshManagementUi()
+                        if (AppUpdatePolicy.compare(
+                                remote, BuildConfig.VERSION_CODE
+                            ) == AppUpdatePolicy.Comparison.NEWER
+                        ) {
+                            downloadAndInstallApk(
+                                AppUpdateChecker.RELEASE_BASE,
+                                remote.apkName,
+                                remote.versionCode,
+                                remote.versionName
+                            )
+                        } else {
+                            Toast.makeText(
+                                this,
+                                "✅ Đang ở phiên bản mới nhất (${BuildConfig.VERSION_NAME})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    is AppUpdateChecker.CheckResult.Failure -> {
+                        statusView?.text =
+                            "⚠️ Không kiểm tra được cập nhật: ${result.message}. " +
+                                "Kiểm tra mạng rồi bấm Tải & Cài để thử lại."
+                        Toast.makeText(
+                            this,
+                            "Không kiểm tra được cập nhật: ${result.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun downloadAndInstallApk(
         releaseBase: String,
         apkName: String,

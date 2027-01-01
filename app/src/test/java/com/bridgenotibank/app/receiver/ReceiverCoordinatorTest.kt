@@ -43,7 +43,7 @@ class ReceiverCoordinatorTest {
             quietHoursScheduler = quietHours,
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
-            ttsPlayer = null,
+            ttsPlayerProvider = { null },
             notificationPoster = { notifiedCount++ }
         )
     }
@@ -154,7 +154,7 @@ class ReceiverCoordinatorTest {
         var loud = 0; var headsUpSilent = 0
         val c = ReceiverCoordinator(
             inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
-            dbHelper = dbHelper, audioPlayer = audioPlayer, ttsPlayer = null,
+            dbHelper = dbHelper, audioPlayer = audioPlayer, ttsPlayerProvider = { null },
             notificationPoster = { loud++ },
             headsUpSilentNotificationPoster = { headsUpSilent++ }
         )
@@ -167,5 +167,48 @@ class ReceiverCoordinatorTest {
         assertTrue(c.processEvent(makeEvent(302, observedAt = now), nowMs = now + 2000L)
             is ReceiverEventResult.Alerted)
         assertEquals(1, loud); assertEquals(1, headsUpSilent)
+    }
+
+    // Đợt 24: TTS lấy qua provider mỗi giao dịch — player xuất hiện
+    // sau khi coordinator đã tạo (POS -> Receiver) vẫn đọc được.
+    @Test
+    fun `tts player from provider appearing later still speaks`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        dbHelper.setReceiverTtsEnabled(true)
+        var spoken = 0
+        val fakePlayer = object : ReceiverTtsPlayer(context) {
+            override fun speakCredit(
+                bankLabel: String,
+                amountMinor: Long,
+                memo: String?,
+                timeMs: Long,
+                modeProvider: () -> AppMode,
+                useAlarmStream: Boolean
+            ): Boolean {
+                spoken++
+                return true
+            }
+        }
+        var currentPlayer: ReceiverTtsPlayer? = null
+        val c = ReceiverCoordinator(
+            inboxRepo = inboxRepo,
+            quietHoursScheduler = quietHours,
+            dbHelper = dbHelper,
+            audioPlayer = audioPlayer,
+            ttsPlayerProvider = { currentPlayer },
+            notificationPoster = { },
+            headsUpSilentNotificationPoster = { }
+        )
+        val now = 1700000000000L
+        val r1 = c.processEvent(makeEvent(501, observedAt = now), nowMs = now + 1000L)
+        assertTrue(r1 is ReceiverEventResult.Alerted)
+        assertFalse((r1 as ReceiverEventResult.Alerted).ttsSpoken)
+        assertEquals(0, spoken)
+
+        // Player được tạo sau (như POS nhận tin rồi đổi sang Receiver).
+        currentPlayer = fakePlayer
+        val r2 = c.processEvent(makeEvent(502, observedAt = now), nowMs = now + 2000L)
+        assertTrue((r2 as ReceiverEventResult.Alerted).ttsSpoken)
+        assertEquals(1, spoken)
     }
 }

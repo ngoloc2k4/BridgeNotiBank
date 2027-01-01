@@ -33,7 +33,11 @@ class PosCoordinator(
     private val silentNotificationFallback: ((InboxEvent) -> Unit)? = null,
     // Đợt 18: bản heads-up im lặng khi TingTing/TTS đã là nguồn tiếng,
     // tránh chuông hệ thống + TingTing kêu đôi mỗi giao dịch.
-    private val headsUpSilentNotificationFallback: ((InboxEvent) -> Unit)? = null
+    private val headsUpSilentNotificationFallback: ((InboxEvent) -> Unit)? = null,
+    // Đợt 24: tắt "Cửa Sổ Nổi" thì banner Tier-1 POS cũng phải tắt.
+    // Trước đây coordinator không biết overlayEnabled nên banner vẫn
+    // hiện mỗi giao dịch dù người dùng đã tắt cửa sổ nổi.
+    private val overlayEnabledProvider: () -> Boolean = { true }
 ) {
     companion object {
         const val HISTORY_LIMIT = 50
@@ -105,7 +109,8 @@ class PosCoordinator(
 
         var bannerShown = false
         val controller = overlayController
-        if (controller != null && controller.canDrawOverlays()) {
+        val overlayEnabled = runCatching { overlayEnabledProvider() }.getOrDefault(true)
+        if (overlayEnabled && controller != null && controller.canDrawOverlays()) {
             runCatching {
                 controller.showOrReplaceBanner(event)
                 bannerShown = true
