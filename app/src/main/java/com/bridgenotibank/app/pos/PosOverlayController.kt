@@ -97,12 +97,24 @@ class PosOverlayController(
         // mở chi tiết giao dịch cũ, popup hiện số tiền/memo của lần
         // trước. Timer cũng riêng từng instance nên removeCallbacks
         // không hủy được timer của controller kia — banner/popup bị
-        // đóng sớm bởi timer cũ. Nay state ở companion, timer đăng ký
-        // theo token trên handler dùng chung để hủy chéo được.
+        // đóng sớm bởi timer cũ. Nay state + runnable timer ở companion
+        // trên handler dùng chung để hủy chéo được.
         private val sharedMainHandler = Handler(Looper.getMainLooper())
-        private val TIER1_DISMISS_TOKEN = Any()
-        private val HIDE_SNIPPET_TOKEN = Any()
-        private val AUTO_COLLAPSE_TOKEN = Any()
+        // Runnable timer dùng chung (postDelayed kèm token cần API 28,
+        // minSdk 24): controller nào hẹn giờ thì nhận làm chủ timer,
+        // controller kia removeCallbacks đúng runnable này là hủy được.
+        private var timerOwner: PosOverlayController? = null
+        private val sharedDismissTier1Runnable = Runnable {
+            timerOwner?.removeTier1Banner()
+        }
+        private val sharedHideSnippetRunnable = Runnable {
+            sharedMessengerBubbleView
+                ?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)
+                ?.visibility = View.GONE
+        }
+        private val sharedAutoCollapseRunnable = Runnable {
+            timerOwner?.collapseMessengerChatWindow()
+        }
         private var sharedLastAmountMinor: Long = 0L
         private var sharedLastBankLabel: String = "BridgeNotiBank"
         private var sharedLastMemo: String = "Chưa có giao dịch nào"
@@ -163,17 +175,17 @@ class PosOverlayController(
     private var isChatWindowExpanded: Boolean
         get() = sharedIsChatWindowExpanded
         set(value) { sharedIsChatWindowExpanded = value }
-    private val hideSnippetRunnable = Runnable {
-        messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
-    }
-    private val autoCollapseRunnable = Runnable {
-        collapseMessengerChatWindow()
+    private val hideSnippetRunnable = sharedHideSnippetRunnable
+    private val autoCollapseRunnable = sharedAutoCollapseRunnable
+
+    private fun claimTimers() {
+        timerOwner = this
     }
     private var activeEvent: InboxEvent?
         get() = sharedActiveEvent
         set(value) { sharedActiveEvent = value }
 
-    private val dismissTier1Runnable = Runnable { removeTier1Banner() }
+    private val dismissTier1Runnable = sharedDismissTier1Runnable
 
     init {
         createNotificationChannel()
@@ -204,7 +216,7 @@ class PosOverlayController(
             val titleText = "${event.bankLabel}  $formatted"
             val subText = "#${event.serverSequence} • ${event.accountMasked} • Chạm để xem chi tiết"
 
-            mainHandler.removeCallbacksAndMessages(TIER1_DISMISS_TOKEN)
+            mainHandler.removeCallbacks(dismissTier1Runnable)
 
             // Đợt 9: view ma (non-null nhưng không gắn) tự lành: bỏ qua,
             // tạo banner mới thay vì hot-replace vào view không hiện.
@@ -218,7 +230,8 @@ class PosOverlayController(
                 // Hot-replace content in place without creating new window
                 tier1Title?.text = titleText
                 tier1Subtitle?.text = subText
-                mainHandler.postDelayed(dismissTier1Runnable, TIER1_DISMISS_TOKEN, BANNER_TIMEOUT_MS)
+                claimTimers()
+                mainHandler.postDelayed(dismissTier1Runnable, BANNER_TIMEOUT_MS)
                 return@post
             }
 
@@ -247,7 +260,7 @@ class PosOverlayController(
             container.addView(titleView)
             container.addView(subtitleView)
             container.setOnClickListener {
-                mainHandler.removeCallbacksAndMessages(TIER1_DISMISS_TOKEN)
+                mainHandler.removeCallbacks(dismissTier1Runnable)
                 removeTier1Banner()
                 activeEvent?.let { ev -> showTier2DetailCard(ev) }
             }
@@ -271,7 +284,8 @@ class PosOverlayController(
                     tier1Title = titleView
                     tier1Subtitle = subtitleView
                     tier1View = container
-                    mainHandler.postDelayed(dismissTier1Runnable, TIER1_DISMISS_TOKEN, BANNER_TIMEOUT_MS)
+                    claimTimers()
+                    mainHandler.postDelayed(dismissTier1Runnable, BANNER_TIMEOUT_MS)
                 },
                 onFailed = {
                     tier1View = null
@@ -285,7 +299,7 @@ class PosOverlayController(
 
     fun removeTier1Banner() {
         mainHandler.post {
-            mainHandler.removeCallbacksAndMessages(TIER1_DISMISS_TOKEN)
+            mainHandler.removeCallbacks(dismissTier1Runnable)
             tier1View?.let { view ->
                 runCatching { windowManager.removeView(view) }
             }
@@ -503,8 +517,9 @@ class PosOverlayController(
                     txtAmount?.text = "+$formatted"
                     txtBankMemo?.text = "$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
                     snippetCard?.visibility = View.VISIBLE
-                    mainHandler.removeCallbacksAndMessages(HIDE_SNIPPET_TOKEN)
-                    mainHandler.postDelayed(hideSnippetRunnable, HIDE_SNIPPET_TOKEN, AUTO_COLLAPSE_MS)
+                    mainHandler.removeCallbacks(hideSnippetRunnable)
+                    claimTimers()
+                    mainHandler.postDelayed(hideSnippetRunnable, AUTO_COLLAPSE_MS)
                 } else {
                     snippetCard?.visibility = View.GONE
                 }
@@ -654,7 +669,7 @@ class PosOverlayController(
         }
 
         mainHandler.post {
-            mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             ensureMessengerBubbleView()
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.txtBubbleBadge)?.visibility = View.GONE
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
@@ -742,7 +757,8 @@ class PosOverlayController(
             // thì lần giao dịch sau expand lại từ đầu.
             isChatWindowExpanded = messengerChatWindowView != null
             if (isChatWindowExpanded && autoCollapseMs > 0L) {
-                mainHandler.postDelayed(autoCollapseRunnable, AUTO_COLLAPSE_TOKEN, autoCollapseMs)
+                claimTimers()
+                mainHandler.postDelayed(autoCollapseRunnable, autoCollapseMs)
             }
         }
     }
@@ -761,7 +777,7 @@ class PosOverlayController(
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     // Cancel auto-collapse while the user is interacting/moving the popup
-                    mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
+                    mainHandler.removeCallbacks(autoCollapseRunnable)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -794,7 +810,7 @@ class PosOverlayController(
 
     fun collapseMessengerChatWindow() {
         mainHandler.post {
-            mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             messengerChatWindowView?.let { v ->
                 runCatching { windowManager.removeView(v) }
             }
@@ -805,14 +821,14 @@ class PosOverlayController(
 
     fun removeMessengerOverlay() {
         mainHandler.post {
-            mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
+            mainHandler.removeCallbacks(autoCollapseRunnable)
             collapseMessengerChatWindow()
             messengerBubbleView?.let { b ->
                 runCatching { windowManager.removeView(b) }
             }
             messengerBubbleView = null
             bubbleLayoutParams = null
-            mainHandler.removeCallbacksAndMessages(HIDE_SNIPPET_TOKEN)
+            mainHandler.removeCallbacks(hideSnippetRunnable)
         }
     }
 
