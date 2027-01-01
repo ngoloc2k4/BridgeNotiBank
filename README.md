@@ -33,8 +33,13 @@ Cầu nối thông báo tiền vào (`credit`) từ **Sender** tới **Receiver/
   30 phút; receiver lấy bù từ cache ntfy bằng `since=lastSyncId`, cursor chỉ
   tiến sau khi persist. Quá hạn hiện FAILED trên dashboard, không mất im lặng.
 - **Bảo mật lưu trữ**: secret mã hóa bằng Android Keystore, lỗi Keystore thì
-  không lưu plaintext; raw thông báo xóa sau 7 ngày, lịch sử inbox giữ 30 ngày.
-- **Cập nhật**: app đọc `version.json` từ GitHub Releases `ci-latest`.
+  không lưu plaintext; raw thông báo xóa sau 7 ngày, lịch sử inbox giữ 30 ngày,
+  hàng đợi giao hàng giữ dòng SENT 7 ngày và FAILED 30 ngày rồi tự dọn
+  (PENDING không bị dọn theo lịch này).
+- **Cập nhật**: app đọc `version.json` từ GitHub Releases `ci-latest`, chỉ
+  nhận `apkName` là tên file `.apk` an toàn, tải kèm file `.sha256` và kiểm
+  SHA-256 của APK theo kiểu fail-closed (thiếu/sai checksum, sai package
+  hoặc không mới hơn bản đang cài thì xóa file đã tải, không mở installer).
 
 ## Build
 

@@ -56,6 +56,7 @@ import com.bridgenotibank.app.sender.DeliveryStatus
 import com.bridgenotibank.app.sender.DeliveryWorker
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import com.bridgenotibank.app.storage.CustomAppRegexConfig
+import com.bridgenotibank.app.update.AppUpdateVerifier
 import com.bridgenotibank.app.util.CurrencyUtils
 import java.text.SimpleDateFormat
 import android.app.TimePickerDialog
@@ -463,10 +464,28 @@ class MainActivity : Activity() {
         }
 
         // Đợt 3: prune raw thông báo quá 7 ngày ở nền, không chặn UI.
+        // Đợt 6: cạnh đó prune delivery_queue (SENT 7 ngày, FAILED 30
+        // ngày, PENDING không đụng). Lỗi từng prune chỉ log, không chặn
+        // prune còn lại hay UI/giao dịch.
         Thread {
             runCatching {
                 dbHelper.pruneRawNotificationsOlderThan(
                     System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+                )
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Raw prune failed: ${it.message}")
+            }
+            runCatching {
+                deliveryQueue.pruneTerminal(System.currentTimeMillis())
+            }.onSuccess { deleted ->
+                if (deleted > 0) {
+                    android.util.Log.i(
+                        "MainActivity", "Pruned $deleted old delivery_queue rows"
+                    )
+                }
+            }.onFailure {
+                android.util.Log.w(
+                    "MainActivity", "Delivery queue prune failed: ${it.message}"
                 )
             }
         }.apply { isDaemon = true }.start()
@@ -3926,20 +3945,27 @@ Yêu cầu:
                 val json = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
                 val remoteCode = json.optInt("versionCode", 0)
                 val remoteName = json.optString("versionName", "ci-latest")
-                val apkName = json.optString("apkName", "bridgenotibank-phase0-release.apk")
-                val apkUrl = "$releaseBase/$apkName"
+                // Đợt 6: apkName từ version.json phải là basename .apk an
+                // toàn mới được ghép URL; sai định dạng thì lỗi rõ, không tải.
+                val apkName = AppUpdateVerifier.validApkName(
+                    json.optString("apkName", "bridgenotibank-phase0-release.apk")
+                ) ?: throw IllegalStateException(
+                    "version.json có apkName không hợp lệ, đã chặn cập nhật"
+                )
 
                 runOnUiThread {
                     btn?.isEnabled = true
                     btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
                     if (isFinishing || isDestroyed) return@runOnUiThread
 
-                    if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
+                    if (remoteCode > BuildConfig.VERSION_CODE) {
                         AlertDialog.Builder(this)
                             .setTitle("🆕 Có bản cập nhật mới!")
                             .setMessage("Hiện tại: ${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})\nMới nhất: $remoteName (Code $remoteCode)\n\nTải và cài đặt ngay?")
                             .setPositiveButton("Tải & Cài Đặt") { _, _ ->
-                                downloadAndInstallApk(apkUrl, remoteName)
+                                downloadAndInstallApk(
+                                    releaseBase, apkName, remoteCode, remoteName
+                                )
                             }
                             .setNegativeButton("Để Sau", null)
                             .show()
@@ -3963,28 +3989,84 @@ Yêu cầu:
         }.start()
     }
 
-    private fun downloadAndInstallApk(apkUrl: String, versionName: String) {
+    /**
+     * Đợt 6: tải + kiểm chứng fail-closed rồi mới mở installer.
+     * Thứ tự: tải `<apkName>.sha256` cùng release ci-latest và parse
+     * đúng 64 hex -> tải APK -> SHA-256 phải khớp -> APK archive phải
+     * đúng applicationId và versionCode mới hơn bản đang cài (khớp
+     * version.json). Thiếu/sai bất kỳ bước nào: xóa file đã tải, báo
+     * lỗi nhìn thấy, không mở installer. Nút cập nhật được khôi phục ở
+     * mọi đường ra.
+     */
+    private fun downloadAndInstallApk(
+        releaseBase: String,
+        apkName: String,
+        remoteCode: Int,
+        versionName: String
+    ) {
         val btn = findViewById<Button>(R.id.btnCheckAppUpdate)
         btn?.isEnabled = false
         btn?.text = "⬇️ Đang tải bản cập nhật ($versionName)..."
 
         Thread {
+            val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
+            val apkFile = java.io.File(updatesDir, "bridgenotibank-update.apk")
             try {
-                val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-                val apkFile = java.io.File(updatesDir, "bridgenotibank-update.apk")
-                val conn = (java.net.URL(apkUrl).openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 60_000
-                    instanceFollowRedirects = true
+                // apkName đã validate ở bước kiểm tra; validate lại ở đây
+                // để hàm này tự an toàn dù được gọi từ đường khác.
+                val safeApkName = AppUpdateVerifier.validApkName(apkName)
+                    ?: throw IllegalStateException(
+                        "Tên file APK không hợp lệ, đã chặn cập nhật"
+                    )
+
+                val expectedHash = AppUpdateVerifier.parseSha256File(
+                    downloadUpdateText("$releaseBase/$safeApkName.sha256")
+                ) ?: throw IllegalStateException(
+                    "Không đọc được checksum SHA-256 của bản cập nhật, đã chặn cài đặt"
+                )
+
+                downloadUpdateFile("$releaseBase/$safeApkName", apkFile)
+
+                val actualHash = apkFile.inputStream().use {
+                    AppUpdateVerifier.sha256Hex(it)
                 }
-                if (conn.responseCode !in 200..299) {
-                    throw IllegalStateException("Tải APK thất bại (HTTP ${conn.responseCode})")
+                if (!AppUpdateVerifier.hashesMatch(expectedHash, actualHash)) {
+                    throw IllegalStateException(
+                        "Checksum SHA-256 không khớp, đã chặn cài đặt"
+                    )
                 }
-                conn.inputStream.use { input ->
-                    apkFile.outputStream().use { output ->
-                        input.copyTo(output)
+
+                val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageArchiveInfo(
+                        apkFile.absolutePath,
+                        PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                }
+                val archiveVersionCode = archiveInfo?.let { info ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        info.longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION")
+                        info.versionCode.toLong()
                     }
                 }
+                when (val decision = AppUpdateVerifier.decideArchive(
+                    archivePackageName = archiveInfo?.packageName,
+                    archiveVersionCode = archiveVersionCode,
+                    expectedPackageName = BuildConfig.APPLICATION_ID,
+                    installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                    remoteVersionCode = remoteCode.toLong()
+                )) {
+                    is AppUpdateVerifier.ArchiveDecision.Reject ->
+                        throw IllegalStateException(
+                            "APK cập nhật không hợp lệ: ${decision.reason}, đã chặn cài đặt"
+                        )
+                    AppUpdateVerifier.ArchiveDecision.Accept -> Unit
+                }
+
                 val apkUri = androidx.core.content.FileProvider.getUriForFile(
                     this,
                     "${BuildConfig.APPLICATION_ID}.fileprovider",
@@ -4001,6 +4083,9 @@ Yêu cầu:
                     startActivity(installIntent)
                 }
             } catch (e: Exception) {
+                // Fail-closed: không để lại file tải dở/sai checksum cho
+                // lần sau hay đường cài nào khác nhặt lên.
+                runCatching { if (apkFile.exists()) apkFile.delete() }
                 runOnUiThread {
                     btn?.isEnabled = true
                     btn?.text = "🔄 Kiểm Tra & Cài Đặt Bản Cập Nhật Mới"
@@ -4010,5 +4095,37 @@ Yêu cầu:
                 }
             }
         }.start()
+    }
+
+    /** Tải text nhỏ (file .sha256) từ release; HTTP lỗi là lỗi rõ. */
+    private fun downloadUpdateText(url: String): String {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+        }
+        if (conn.responseCode !in 200..299) {
+            throw IllegalStateException(
+                "Tải checksum SHA-256 thất bại (HTTP ${conn.responseCode})"
+            )
+        }
+        return conn.inputStream.bufferedReader().use { it.readText() }
+    }
+
+    /** Tải APK xuống [dest]; HTTP lỗi là lỗi rõ, file dở do caller xóa. */
+    private fun downloadUpdateFile(url: String, dest: java.io.File) {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+        }
+        if (conn.responseCode !in 200..299) {
+            throw IllegalStateException("Tải APK thất bại (HTTP ${conn.responseCode})")
+        }
+        conn.inputStream.use { input ->
+            dest.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
     }
 }

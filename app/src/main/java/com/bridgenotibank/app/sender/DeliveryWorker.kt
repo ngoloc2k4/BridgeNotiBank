@@ -50,6 +50,13 @@ class DeliveryWorker(
         )
         val summary = flusher.flush(System.currentTimeMillis()) { !isStopped }
         Log.i(TAG, "Delivery flush: sent=${summary.sent} retry=${summary.retried} failed=${summary.failed}")
+        // Đợt 6: retention SENT 7 ngày / FAILED 30 ngày ở nền sau flush;
+        // lỗi prune chỉ log, không chặn hẹn flush tiếp theo hay giao dịch.
+        runCatching { repository.pruneTerminal(System.currentTimeMillis()) }
+            .onSuccess { deleted ->
+                if (deleted > 0) Log.i(TAG, "Pruned $deleted old delivery_queue rows")
+            }
+            .onFailure { Log.w(TAG, "Delivery queue prune failed: ${it.message}") }
         // Hẹn lần flush tiếp theo đúng next_attempt_at sớm nhất còn lại.
         scheduleNext(applicationContext, repository)
         Result.success()
