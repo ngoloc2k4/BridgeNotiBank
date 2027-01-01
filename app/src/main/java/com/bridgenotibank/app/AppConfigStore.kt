@@ -208,6 +208,57 @@ class AppConfigStore(
         get() = prefs.getLong(KEY_LAST_INBOX_PRUNE_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_INBOX_PRUNE_MS, value).apply()
 
+    /**
+     * Đợt 19: tự động kiểm tra cập nhật. Mặc định BẬT (kể cả nâng cấp
+     * từ bản cũ chưa có khóa này); tắt thì hủy lịch nền, kiểm tra thủ
+     * công vẫn dùng được. Tự kiểm tra không bao giờ tự tải/tự cài.
+     */
+    var autoUpdateCheckEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_UPDATE_CHECK, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_UPDATE_CHECK, value).apply()
+
+    /** Lần kiểm tra cập nhật gần nhất (kể cả lần lỗi), 0 = chưa từng. */
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
+
+    /** Bản remote mới nhất đã biết từ lần kiểm tra thành công gần nhất. */
+    var lastKnownRemoteVersionCode: Int
+        get() = prefs.getInt(KEY_KNOWN_REMOTE_CODE, 0)
+        set(value) = prefs.edit().putInt(KEY_KNOWN_REMOTE_CODE, value).apply()
+
+    var lastKnownRemoteVersionName: String
+        get() = prefs.getString(KEY_KNOWN_REMOTE_NAME, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_KNOWN_REMOTE_NAME, value).apply()
+
+    var lastKnownRemoteApkName: String
+        get() = prefs.getString(KEY_KNOWN_REMOTE_APK, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_KNOWN_REMOTE_APK, value).apply()
+
+    var lastKnownRemoteApkSizeBytes: Long
+        get() = prefs.getLong(KEY_KNOWN_REMOTE_APK_SIZE, 0L)
+        set(value) = prefs.edit().putLong(KEY_KNOWN_REMOTE_APK_SIZE, value).apply()
+
+    /** Phiên bản mới nhất đã nhắc bằng thông báo hệ thống (một lần/bản). */
+    var lastNotifiedUpdateVersionCode: Int
+        get() = prefs.getInt(KEY_NOTIFIED_UPDATE_CODE, 0)
+        set(value) = prefs.edit().putInt(KEY_NOTIFIED_UPDATE_CODE, value).apply()
+
+    /**
+     * Đang tải/cài cập nhật từ lúc nào (0 = không). Tự kiểm tra bỏ qua
+     * khi cờ này còn mới; cờ cũ quá 30 phút coi như sót lại sau crash.
+     */
+    var updateDownloadStartedMs: Long
+        get() = prefs.getLong(KEY_UPDATE_DOWNLOAD_STARTED_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_UPDATE_DOWNLOAD_STARTED_MS, value).apply()
+
+    val isUpdateDownloadBusy: Boolean
+        get() {
+            val started = updateDownloadStartedMs
+            return started > 0L &&
+                System.currentTimeMillis() - started in 0 until 30L * 60 * 1000
+        }
+
     fun syncRuntimeConfigToDb(dbHelper: com.bridgenotibank.app.storage.BridgeDatabaseHelper) {
         dbHelper.saveMode(activeMode)
         dbHelper.setTingTingEnabled(AppMode.SENDER, tingtingEnabled)
@@ -401,6 +452,14 @@ class AppConfigStore(
         private const val KEY_NTFY_PROCESSING_FAILURES = "ntfy_processing_failures"
         private const val KEY_LAST_INBOX_PRUNE_MS = "last_inbox_prune_ms"
         private const val KEY_PAIRING_PROTOCOL_VERSION = "pairing_protocol_version"
+        private const val KEY_AUTO_UPDATE_CHECK = "auto_update_check_enabled"
+        private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+        private const val KEY_KNOWN_REMOTE_CODE = "known_remote_version_code"
+        private const val KEY_KNOWN_REMOTE_NAME = "known_remote_version_name"
+        private const val KEY_KNOWN_REMOTE_APK = "known_remote_apk_name"
+        private const val KEY_KNOWN_REMOTE_APK_SIZE = "known_remote_apk_size"
+        private const val KEY_NOTIFIED_UPDATE_CODE = "notified_update_version_code"
+        private const val KEY_UPDATE_DOWNLOAD_STARTED_MS = "update_download_started_ms"
     }
 }
 
