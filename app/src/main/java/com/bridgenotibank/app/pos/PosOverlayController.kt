@@ -61,7 +61,8 @@ object OverlayAttach {
  * - Tier 2: Tap-to-open Floating Detail Card with "Đóng" and "Lịch sử 50 GD" view.
  * - Fallback: High-priority System Notification if overlay permission is missing.
  */
-class PosOverlayController(
+// Đợt 24: open để test cổng overlayEnabled của PosCoordinator.
+open class PosOverlayController(
     private val context: Context,
     private val inboxRepo: InboxRepository? = null
 ) {
@@ -123,6 +124,12 @@ class PosOverlayController(
         private var sharedLastReplayAudio: (() -> Unit)? = null
         private var sharedIsChatWindowExpanded: Boolean = false
         private var sharedActiveEvent: InboxEvent? = null
+        // Đợt 24: tin mẫu DEMO phải mang nhãn trên bubble/popup/banner,
+        // không hiện như tiền thật; state dùng chung như các last* khác.
+        private var sharedLastIsDemo: Boolean = false
+        // Đợt 24: đếm tin im lặng cho thông báo tóm tắt gộp.
+        private var sharedSilentCount: Int = 0
+        private var sharedLastSilentMs: Long = 0L
     }
 
     private val mainHandler = sharedMainHandler
@@ -175,6 +182,9 @@ class PosOverlayController(
     private var isChatWindowExpanded: Boolean
         get() = sharedIsChatWindowExpanded
         set(value) { sharedIsChatWindowExpanded = value }
+    private var lastIsDemo: Boolean
+        get() = sharedLastIsDemo
+        set(value) { sharedLastIsDemo = value }
     private val hideSnippetRunnable = sharedHideSnippetRunnable
     private val autoCollapseRunnable = sharedAutoCollapseRunnable
 
@@ -191,9 +201,9 @@ class PosOverlayController(
         createNotificationChannel()
     }
 
-    fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
+    open fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
-    fun showOrReplaceBanner(event: InboxEvent) {
+    open fun showOrReplaceBanner(event: InboxEvent) {
         if (!canDrawOverlays()) {
             // Coordinator đã post notification + chuông rồi; đây chỉ là
             // bản cập nhật cùng notifId, không kêu lại.
@@ -213,7 +223,9 @@ class PosOverlayController(
                 event.currency,
                 event.scale
             )
-            val titleText = "${event.bankLabel}  $formatted"
+            // Đợt 24: banner tin mẫu mang nhãn [DEMO] như lịch sử.
+            val demoPrefix = if (isDemoEvent(event)) "[DEMO] " else ""
+            val titleText = "$demoPrefix${event.bankLabel}  $formatted"
             val subText = "#${event.serverSequence} • ${event.accountMasked} • Chạm để xem chi tiết"
 
             mainHandler.removeCallbacks(dismissTier1Runnable)
@@ -449,13 +461,25 @@ class PosOverlayController(
      * and expandable floating chat window.
      */
     private fun syncFromLatestRealEvent() {
-        val latest = runCatching { inboxRepo?.getRecentEvents(1)?.firstOrNull() }.getOrNull() ?: return
+        // Đợt 24: chỉ đồng bộ tin THẬT mới nhất. Trước đây lấy tin mới
+        // nhất bất kể demo: gửi thử xong bubble hiện số tiền mẫu như
+        // tiền thật và che mất giao dịch thật trước đó.
+        val latest = runCatching {
+            inboxRepo?.getRecentEvents(20)?.firstOrNull { !isDemoEvent(it) }
+        }.getOrNull() ?: return
         lastAmountMinor = latest.amountMinor
         lastBankLabel = latest.bankLabel
         lastMemo = latest.memo?.takeIf { it.isNotBlank() } ?: "Chuyển khoản thanh toán"
         lastTxId = latest.eventId
         lastObservedAt = latest.observedAt
+        lastIsDemo = false
     }
+
+    /** Tin mẫu: senderId DEMO, eventId TEST- hoặc gói demo cũ. */
+    private fun isDemoEvent(event: InboxEvent): Boolean =
+        event.senderId == com.bridgenotibank.app.inbox.TestEventPolicy.DEMO_SENDER_ID ||
+            event.sourcePackage == "com.bank.demo" ||
+            com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(event.eventId)
 
     fun showNewTransactionPopup(
         event: InboxEvent,
@@ -470,7 +494,8 @@ class PosOverlayController(
             observedAt = event.observedAt,
             autoExpand = true,
             autoCollapseMs = AUTO_COLLAPSE_MS,
-            onReplayAudio = onReplayAudio
+            onReplayAudio = onReplayAudio,
+            isDemo = isDemoEvent(event)
         )
     }
 
@@ -482,7 +507,8 @@ class PosOverlayController(
         observedAt: Long = lastObservedAt,
         autoExpand: Boolean = false,
         autoCollapseMs: Long = 0L,
-        onReplayAudio: (() -> Unit)? = null
+        onReplayAudio: (() -> Unit)? = null,
+        isDemo: Boolean = false
     ) {
         if (!canDrawOverlays()) return
 
@@ -493,6 +519,7 @@ class PosOverlayController(
             lastBankLabel = bankLabel
             lastMemo = memo
             lastTxId = txId
+            lastIsDemo = isDemo
             if (observedAt > 0L) lastObservedAt = observedAt
         }
         if (onReplayAudio != null) {
@@ -501,6 +528,9 @@ class PosOverlayController(
 
         mainHandler.post {
             ensureMessengerBubbleView()
+            // Đợt 24: xoay màn hình xong bubble có thể nằm ngoài mép
+            // mới; kẹp lại trong màn hình mỗi lần hiện.
+            clampBubbleIntoScreen()
 
             // Update bubble badge & mini preview snippet
             messengerBubbleView?.let { root ->
@@ -514,8 +544,10 @@ class PosOverlayController(
 
                 if (lastAmountMinor > 0L) {
                     val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(lastAmountMinor)
-                    txtAmount?.text = "+$formatted"
-                    txtBankMemo?.text = "$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
+                    // Đợt 24: snippet bubble tin mẫu ghi rõ [DEMO].
+                    val demoPrefix = if (lastIsDemo) "[DEMO] " else ""
+                    txtAmount?.text = "$demoPrefix+$formatted"
+                    txtBankMemo?.text = "$demoPrefix$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
                     snippetCard?.visibility = View.VISIBLE
                     mainHandler.removeCallbacks(hideSnippetRunnable)
                     claimTimers()
@@ -612,9 +644,30 @@ class PosOverlayController(
                     if (Math.hypot(dx.toDouble(), dy.toDouble()) > 10) {
                         isDragging = true
                     }
-                    params.x = (initialX + dx).toInt()
-                    params.y = (initialY + dy).toInt()
+                    // Đợt 24: kẹp trong màn hình, không kéo mất bubble
+                    // ra ngoài mép không chạm lại được.
+                    val metrics = context.resources.displayMetrics
+                    params.x = OverlayClampPolicy.clamp(
+                        (initialX + dx).toInt(), metrics.widthPixels - dp(64)
+                    )
+                    params.y = OverlayClampPolicy.clamp(
+                        (initialY + dy).toInt(), metrics.heightPixels - dp(64)
+                    )
                     runCatching { windowManager.updateViewLayout(bubbleRoot, params) }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // Đợt 24: hệ thống hủy cử chỉ (cuộc gọi, vuốt hệ
+                    // thống) — snap như thả tay nhưng không mở popup.
+                    if (isDragging) {
+                        val screenWidth = context.resources.displayMetrics.widthPixels
+                        val snapLeft = dp(8)
+                        val snapRight = screenWidth - dp(74)
+                        val centerX = params.x + dp(30)
+                        params.x = if (centerX < screenWidth / 2) snapLeft else snapRight
+                        runCatching { windowManager.updateViewLayout(bubbleRoot, params) }
+                    }
+                    isDragging = false
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -634,6 +687,20 @@ class PosOverlayController(
                 }
                 else -> false
             }
+        }
+    }
+
+    /** Đợt 24: kẹp bubble đang hiện vào trong màn hình hiện tại. */
+    private fun clampBubbleIntoScreen() {
+        val root = messengerBubbleView ?: return
+        val params = bubbleLayoutParams ?: return
+        val metrics = context.resources.displayMetrics
+        val clampedX = OverlayClampPolicy.clamp(params.x, metrics.widthPixels - dp(64))
+        val clampedY = OverlayClampPolicy.clamp(params.y, metrics.heightPixels - dp(64))
+        if (clampedX != params.x || clampedY != params.y) {
+            params.x = clampedX
+            params.y = clampedY
+            runCatching { windowManager.updateViewLayout(root, params) }
         }
     }
 
@@ -697,8 +764,15 @@ class PosOverlayController(
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.TOP or Gravity.START
-                    x = savedPopupX ?: defaultX
-                    y = savedPopupY ?: defaultY
+                    // Đợt 24: tọa độ lưu từ chiều màn hình cũ có thể
+                    // nằm ngoài màn hình hiện tại sau khi xoay.
+                    val metrics = context.resources.displayMetrics
+                    x = OverlayClampPolicy.clamp(
+                        savedPopupX ?: defaultX, metrics.widthPixels - popupWidth
+                    )
+                    y = OverlayClampPolicy.clamp(
+                        savedPopupY ?: defaultY, metrics.heightPixels - dp(120)
+                    )
                 }
                 setupPopupDragListener(windowRoot, params)
 
@@ -735,11 +809,13 @@ class PosOverlayController(
             }
 
             messengerChatWindowView?.let { v ->
-                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtChatHeaderTitle)?.text = "$bankLabel Thu Ngân"
+                // Đợt 24: popup tin mẫu ghi rõ [DEMO] ở tiêu đề + số tiền.
+                val demoPrefix = if (lastIsDemo) "[DEMO] " else ""
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtChatHeaderTitle)?.text = "$demoPrefix$bankLabel Thu Ngân"
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtIncomingMsgAvatar)?.text = bankLabel.take(3).uppercase()
 
                 val formatted = if (amountMinor > 0L) {
-                    "+${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}"
+                    "${if (lastIsDemo) "[DEMO] " else ""}+${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}"
                 } else {
                     "0 đ"
                 }
@@ -789,6 +865,12 @@ class PosOverlayController(
                     savedPopupX = params.x
                     savedPopupY = params.y
                     runCatching { windowManager.updateViewLayout(windowRoot, params) }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // Đợt 24: cử chỉ bị hủy — giữ vị trí đã kẹp, lưu lại.
+                    savedPopupX = params.x
+                    savedPopupY = params.y
                     true
                 }
                 else -> false
@@ -963,9 +1045,37 @@ class PosOverlayController(
             event.currency,
             event.scale
         )
-        val title = "${event.bankLabel}: $formatted"
-        val body = event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
-        val notifId = notificationIdForEvent(event.eventId)
+        // Đợt 24: thông báo tin mẫu ghi rõ [DEMO], không như tiền thật.
+        val demoPrefix = if (isDemoEvent(event)) "[DEMO] " else ""
+        // Đợt 24: tin im lặng (muộn/giờ yên lặng) gộp vào một thông
+        // báo tóm tắt duy nhất thay vì mỗi tin một thông báo — replay
+        // cũ sau reconnect không còn lũ thông báo trong khay.
+        val silentCount = if (silent) {
+            val nowMs = System.currentTimeMillis()
+            sharedSilentCount = SilentNotificationPolicy.nextCount(
+                sharedSilentCount, sharedLastSilentMs, nowMs
+            )
+            sharedLastSilentMs = nowMs
+            sharedSilentCount
+        } else {
+            0
+        }
+        val title = if (silent) {
+            SilentNotificationPolicy.summaryTitle(silentCount)
+        } else {
+            "$demoPrefix${event.bankLabel}: $formatted"
+        }
+        val body = if (silent) {
+            "Mới nhất: $demoPrefix${event.bankLabel} $formatted. " +
+                "Mở app xem lịch sử đầy đủ."
+        } else {
+            event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
+        }
+        val notifId = if (silent) {
+            SilentNotificationPolicy.SUMMARY_NOTIFICATION_ID
+        } else {
+            notificationIdForEvent(event.eventId)
+        }
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

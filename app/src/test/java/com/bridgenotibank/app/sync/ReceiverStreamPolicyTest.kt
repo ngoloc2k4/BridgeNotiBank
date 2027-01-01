@@ -160,4 +160,24 @@ class ReceiverStreamPolicyTest {
         )
     }
 
+
+    // Đợt 24: khóa phải đúng 32 byte, cảnh báo decrypt fail throttle.
+    @Test
+    fun `khoa aes256 dung 32 byte moi hop le`() {
+        assertTrue(DecryptFailurePolicy.isValidKey(ByteArray(32)))
+        assertFalse(DecryptFailurePolicy.isValidKey(ByteArray(0)))
+        assertFalse(DecryptFailurePolicy.isValidKey(ByteArray(16)))
+        assertFalse(DecryptFailurePolicy.isValidKey(ByteArray(33)))
+    }
+
+    @Test
+    fun `canh bao decrypt fail throttle 10 phut`() {
+        assertTrue(DecryptFailurePolicy.shouldWarn(0L, 1_000L))
+        assertFalse(
+            DecryptFailurePolicy.shouldWarn(1_000L, 1_000L + DecryptFailurePolicy.WARN_INTERVAL_MS - 1)
+        )
+        assertTrue(
+            DecryptFailurePolicy.shouldWarn(1_000L, 1_000L + DecryptFailurePolicy.WARN_INTERVAL_MS)
+        )
+    }
 }

@@ -168,3 +168,26 @@ object NetworkReconnectPolicy {
             currentBackoffMs to (currentBackoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
         }
 }
+
+/**
+ * Đợt 24: giải mã thất bại không được im lặng. Trước đây tin decrypt
+ * fail (khóa lệch sau ghép lại/thu hồi, khóa lưu hỏng) bị tiến cursor
+ * qua lặng lẽ: mọi giao dịch thật mất không chuông, không dấu vết nào
+ * trên máy nhận ngoài log. Nay cảnh báo hiển thị được (im lặng, không
+ * chuông) nhưng throttle để replay/topic lạ không thành lũ thông báo.
+ * Cursor vẫn tiến qua tin hỏng để không poison replay.
+ */
+object DecryptFailurePolicy {
+
+    /** Khóa AES-256 hợp lệ đúng 32 byte; Base64Compat.decode không ném
+     *  lỗi với chuỗi rác nên phải kiểm độ dài tường minh lúc start. */
+    const val AES_256_KEY_BYTES = 32
+
+    fun isValidKey(keyBytes: ByteArray): Boolean = keyBytes.size == AES_256_KEY_BYTES
+
+    /** Tối đa một cảnh báo mỗi 10 phút cho chuỗi decrypt fail liên tục. */
+    const val WARN_INTERVAL_MS: Long = 10 * 60 * 1000L
+
+    fun shouldWarn(lastWarnMs: Long, nowMs: Long): Boolean =
+        lastWarnMs <= 0L || nowMs - lastWarnMs >= WARN_INTERVAL_MS
+}

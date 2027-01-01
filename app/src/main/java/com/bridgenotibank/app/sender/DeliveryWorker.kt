@@ -69,6 +69,9 @@ class DeliveryWorker(
         } finally {
             // Hẹn lần flush tiếp theo đúng next_attempt_at sớm nhất.
             scheduleNext(applicationContext, repository)
+            // Đợt 24: đóng helper của lượt worker này — trước đây mỗi
+            // lượt flush để lại một SQLiteOpenHelper không đóng.
+            runCatching { dbHelper.close() }
         }
         Result.success()
     }
@@ -83,8 +86,13 @@ class DeliveryWorker(
          * khi chưa có mạng để UI nhìn thấy.
          */
         fun scheduleNext(context: Context) {
-            val repository = DeliveryQueueRepository(BridgeDatabaseHelper(context))
-            scheduleNext(context, repository)
+            // Đợt 24: helper tạo tại đây phải đóng sau khi hẹn xong.
+            val helper = BridgeDatabaseHelper(context)
+            try {
+                scheduleNext(context, DeliveryQueueRepository(helper))
+            } finally {
+                runCatching { helper.close() }
+            }
         }
 
         internal fun scheduleNext(context: Context, repository: DeliveryQueueRepository) {

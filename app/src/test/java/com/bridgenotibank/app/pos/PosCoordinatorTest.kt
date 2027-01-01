@@ -178,4 +178,34 @@ class PosCoordinatorTest {
         assertEquals(1, loud)
         assertEquals(1, headsUpSilent)
     }
+
+    // Đợt 24: tắt Cửa Sổ Nổi thì banner Tier-1 không hiện; bật thì hiện.
+    @Test
+    fun `overlay disabled suppresses pos banner`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var bannerCount = 0
+        val fakeOverlay = object : PosOverlayController(context, inboxRepo) {
+            override fun canDrawOverlays(): Boolean = true
+            override fun showOrReplaceBanner(event: InboxEvent) { bannerCount++ }
+        }
+        var overlayEnabled = false
+        val c = PosCoordinator(
+            inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
+            dbHelper = dbHelper, audioPlayer = audioPlayer,
+            overlayController = fakeOverlay,
+            notificationFallback = { },
+            headsUpSilentNotificationFallback = { },
+            overlayEnabledProvider = { overlayEnabled }
+        )
+        val now = 1700000000000L
+        val r1 = c.processEvent(makeEvent(401, observedAt = now), nowMs = now + 1000L)
+        assertTrue(r1 is PosEventResult.Alerted)
+        assertFalse((r1 as PosEventResult.Alerted).bannerShown)
+        assertEquals(0, bannerCount)
+
+        overlayEnabled = true
+        val r2 = c.processEvent(makeEvent(402, observedAt = now), nowMs = now + 2000L)
+        assertTrue((r2 as PosEventResult.Alerted).bannerShown)
+        assertEquals(1, bannerCount)
+    }
 }

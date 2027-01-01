@@ -120,4 +120,26 @@ class NtfyClientTest {
         assertEquals("Chuyen tien an trua", receiverTxObj.getString("memo"))
         assertEquals("VCB123456", receiverTxObj.getString("txId"))
     }
+
+    // Đợt 24: dòng stream quá dài bị bỏ qua, dòng sau vẫn đọc được.
+    @Test
+    fun `bounded line reader bo dong qua dai giu dong sau`() {
+        val input = "short\n" + "x".repeat(100) + "\nafter\r\nlast-no-newline"
+        val reader = BoundedLineReader(java.io.StringReader(input), maxChars = 16)
+        assertEquals("short", reader.readLine())
+        assertEquals("", reader.readLine())
+        assertEquals(1, reader.oversizedLines)
+        assertEquals("after", reader.readLine())
+        assertEquals("last-no-newline", reader.readLine())
+        assertNull(reader.readLine())
+    }
+
+    @Test
+    fun `bounded line reader dong dung tran van doc duoc`() {
+        val reader = BoundedLineReader(
+            java.io.StringReader("a".repeat(16) + "\n"), maxChars = 16
+        )
+        assertEquals("a".repeat(16), reader.readLine())
+        assertEquals(0, reader.oversizedLines)
+    }
 }
