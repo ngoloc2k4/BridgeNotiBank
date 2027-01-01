@@ -1061,7 +1061,18 @@ class MainActivity : Activity() {
             configStore.ntfyServerUrl = serverUrl
             val displayUrl = if (serverUrl.isBlank()) NtfyClient.DEFAULT_SERVER_URL else serverUrl
             updateNtfyStatusUi()
-            Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
+            // Đợt 17: http:// vẫn lưu được (server LAN tự host) nhưng
+            // cảnh báo rõ thay vì chấp nhận im lặng.
+            if (com.bridgenotibank.app.sync.NtfyServerUrlPolicy.isInsecureHttp(displayUrl)) {
+                Toast.makeText(
+                    this,
+                    "Đã lưu máy chủ ntfy: $displayUrl\n⚠️ " +
+                        com.bridgenotibank.app.sync.NtfyServerUrlPolicy.INSECURE_HTTP_WARNING,
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
+            }
         }
 
         // Receiver Pairing Controls
@@ -1102,7 +1113,18 @@ class MainActivity : Activity() {
                 NtfyReceiverService.startService(this)
             }
             updateNtfyStatusUi()
-            Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
+            // Đợt 17: http:// vẫn lưu được (server LAN tự host) nhưng
+            // cảnh báo rõ thay vì chấp nhận im lặng.
+            if (com.bridgenotibank.app.sync.NtfyServerUrlPolicy.isInsecureHttp(displayUrl)) {
+                Toast.makeText(
+                    this,
+                    "Đã lưu máy chủ ntfy: $displayUrl\n⚠️ " +
+                        com.bridgenotibank.app.sync.NtfyServerUrlPolicy.INSECURE_HTTP_WARNING,
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(this, "Đã lưu máy chủ ntfy: $displayUrl", Toast.LENGTH_SHORT).show()
+            }
         }
 
         btnPosGoToPairing.setOnClickListener {
@@ -2923,7 +2945,9 @@ Yêu cầu:
         if (com.bridgenotibank.app.inbox.InboxPrunePolicy.isDue(configStore.lastInboxPruneMs, nowMs)) {
             runCatching {
                 val deleted = inboxRepository.pruneOlderThan(
-                    com.bridgenotibank.app.inbox.InboxPrunePolicy.cutoffMs(nowMs)
+                    com.bridgenotibank.app.inbox.InboxPrunePolicy.cutoffMs(
+                        configStore.lastInboxPruneMs, nowMs
+                    )
                 )
                 configStore.lastInboxPruneMs = nowMs
                 if (deleted > 0) {
@@ -3463,7 +3487,8 @@ Yêu cầu:
             txtSenderChannelDetails.text =
                 "📡 Đang phát riêng cho ${activeDevices.size} máy đã ghép (mỗi máy một kênh + khóa riêng)" +
                     "\n🔒 Chuẩn bảo mật: AES-256-GCM (Khóa riêng 256-bit từng máy)" +
-                    "\n🌐 Máy chủ truyền tin: $currentServerUrl" + legacyWarning
+                    "\n🌐 Máy chủ truyền tin: $currentServerUrl" + legacyWarning +
+                    com.bridgenotibank.app.sync.NtfyServerUrlPolicy.warningLine(currentServerUrl)
         }
         if (::txtSenderPairingChannelInfo.isInitialized) {
             txtSenderPairingChannelInfo.text =
@@ -3531,7 +3556,8 @@ Yêu cầu:
                             "\n🔒 Mã hóa: AES-256-GCM (khóa riêng đã lưu)" +
                             "\n🌐 Máy chủ ntfy: $currentServerUrl" +
                             "\n⚡ Dịch vụ nền: NtfyReceiverService đang nhận dữ liệu" +
-                            legacyWarning
+                            legacyWarning +
+                            com.bridgenotibank.app.sync.NtfyServerUrlPolicy.warningLine(currentServerUrl)
                 }
             } else {
                 cardReceiverPairedStatus.visibility = View.GONE

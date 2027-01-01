@@ -145,4 +145,24 @@ class OtpGateTest {
             assertTrue("OTP/mã kèm số trong memo vẫn phải chặn: '$sample'", OtpGate.isOtpOrAuth(sample))
         }
     }
+
+    // Đợt 17: footer CTA "đăng nhập ứng dụng để xem chi tiết" không
+    // giết credit, cảnh báo đăng nhập thật vẫn chặn.
+    @Test
+    fun `bank app cta footer does not block credit but login alert still blocked`() {
+        assertFalse(OtpGate.isOtpOrAuth(
+            "TK +500.000 VND. ND: ban hang. Vui long dang nhap ung dung de xem chi tiet giao dich."
+        ))
+        assertFalse(OtpGate.isOtpOrAuth(
+            "TK +500.000 VND. ND: ban hang. Đăng nhập ứng dụng để xem chi tiết."
+        ))
+        assertFalse(OtpGate.isOtpOrAuth(
+            "Account +500,000 VND. Log in to the app to view details."
+        ))
+        assertTrue(OtpGate.isOtpOrAuth("Dang nhap thanh cong tren thiet bi moi."))
+        assertTrue(OtpGate.isOtpOrAuth("Yeu cau dang nhap de xac nhan giao dich."))
+        assertTrue(OtpGate.isOtpOrAuth(
+            "Dang nhap thanh cong. Vui long dang nhap ung dung de xem chi tiet."
+        ))
+    }
 }

@@ -193,4 +193,38 @@ class InboxRepositoryTest {
         assertFalse(InboxPrunePolicy.isDue(now, now + 60_000L))
         assertTrue(InboxPrunePolicy.isDue(now, now + InboxPrunePolicy.INTERVAL_MS))
     }
+
+    // Đợt 17: server_sequence phía nhận chỉ tới giây (msg.time*1000)
+    // nên nhiều GD cùng giây bị hòa; prune POS phải giữ GD persist
+    // mới nhất, không xóa tùy tiện theo thứ tự SQLite trả.
+    @Test
+    fun `prune keeps newest persisted among same server sequence`() {
+        val seq = 1700000000000L
+        repo.persistEvent(createEvent(seq, eventId = "cu").copy(persistedAt = seq + 100))
+        repo.persistEvent(createEvent(seq, eventId = "moi").copy(persistedAt = seq + 900))
+        repo.persistEvent(createEvent(seq, eventId = "giua").copy(persistedAt = seq + 500))
+        assertEquals(
+            listOf("moi", "giua", "cu"),
+            repo.getEvents("device-1", limit = 10).map { it.eventId }
+        )
+        assertEquals(2, repo.pruneToHistoryLimit("device-1", maxEntries = 1))
+        assertEquals(listOf("moi"), repo.getEvents("device-1", limit = 10).map { it.eventId })
+    }
+
+    // Đợt 17: đồng hồ nhảy xa không xóa sạch lịch sử trong một lần.
+    @Test
+    fun `inbox prune cutoff guards wall clock jump`() {
+        val day = 24L * 60 * 60 * 1000
+        val last = 1700000000000L
+        // Nhảy +1 năm: cutoff chỉ tiến tối đa 45 ngày từ lần prune trước.
+        assertEquals(
+            last + 45 * day - 30 * day,
+            InboxPrunePolicy.cutoffMs(last, last + 365 * day)
+        )
+        // Nhảy bình thường / chưa prune lần nào: như cũ.
+        assertEquals(last + 2 * day - 30 * day, InboxPrunePolicy.cutoffMs(last, last + 2 * day))
+        assertEquals(last - 30 * day, InboxPrunePolicy.cutoffMs(0L, last))
+        // Giờ lùi: không prune thêm gì ngoài mốc lần trước.
+        assertEquals(last - 30 * day, InboxPrunePolicy.cutoffMs(last, last - 10 * day))
+    }
 }

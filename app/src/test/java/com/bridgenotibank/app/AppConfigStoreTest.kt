@@ -107,4 +107,34 @@ class AppConfigStoreTest {
         assertEquals("pos-cu-abc123", AppConfigStore(context, FakeCipher()).deviceId)
     }
 
+
+    // Đợt 17: lỗi secret tự xóa khi hồi phục đúng loại; lỗi lưu không
+    // bị xóa chỉ vì đọc giá trị cũ thành công.
+    @Test
+    fun `secret error clears on recovery of same kind only`() {
+        val cipher = FakeCipher(failEncrypt = true)
+        val store = AppConfigStore(context, cipher)
+        assertNull(store.encryptSecretForStorage("khoa-rieng"))
+        assertNotNull(store.lastSecretError)
+        cipher.failEncrypt = false
+        assertNotNull(store.encryptSecretForStorage("khoa-rieng"))
+        assertNull("Mã hóa lại được thì lỗi lưu cũ phải xóa", store.lastSecretError)
+
+        // Lỗi giải mã: sửa dữ liệu hỏng rồi đọc lại được thì xóa.
+        context.getSharedPreferences("bridgenotibank_app_config", Context.MODE_PRIVATE)
+            .edit().putString("ntfy_aes_key", "enc:v1:hong").commit()
+        assertEquals("", store.ntfyAesKey)
+        assertNotNull(store.lastSecretError)
+        assertTrue(store.saveNtfyAesKey("khoa-moi"))
+        assertEquals("khoa-moi", store.ntfyAesKey)
+        assertNull(store.lastSecretError)
+
+        // Lỗi lưu token mới: đọc token cũ ổn không được xóa cảnh báo.
+        assertTrue(store.saveTelegramBotToken("token-cu"))
+        cipher.failEncrypt = true
+        assertFalse(store.saveTelegramBotToken("token-moi"))
+        assertNotNull(store.lastSecretError)
+        assertEquals("token-cu", store.telegramBotToken)
+        assertNotNull("Đọc giá trị cũ không xóa lỗi lưu", store.lastSecretError)
+    }
 }

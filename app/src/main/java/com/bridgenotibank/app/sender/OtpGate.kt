@@ -105,6 +105,18 @@ object OtpGate {
         """(?i)\b(?:kh[oô]ng\s+(?:cung\s+c[aấ]p|chia\s+s[eẻ]|ti[eế]t\s+l[oộ])|tuy[eệ]t\s+[đd][oố]i\s+kh[oô]ng|do\s+not\s+share|never\s+share)\b[^.\n]*"""
     )
 
+    /**
+     * Đợt 17: footer CTA của ngân hàng ("Vui lòng đăng nhập ứng dụng để
+     * xem chi tiết giao dịch", "Log in to the app to view details") đi
+     * kèm biến động số dư thật — tầng yếu bắt "đăng nhập" giết credit.
+     * Chỉ cắt đúng cụm CTA có "ứng dụng/app" + "để xem/kiểm tra": cảnh
+     * báo thật ("đăng nhập thành công", "yêu cầu đăng nhập", "thiết bị
+     * mới đăng nhập") không khớp mẫu này nên vẫn bị chặn như cũ.
+     */
+    private val CTA_TAIL_REGEX = Regex(
+        """(?i)\b(?:[đd][aă]ng\s+nh[aậ]p\s+(?:v[aà]o\s+)?(?:[uứ]ng\s+d[uụ]ng|app)|log\s*in\s+to\s+(?:the\s+)?app|sign\s*in\s+to\s+(?:the\s+)?app)\s+(?:[đd][eể]|to)\s+(?:xem|ki[eể]m\s+tra|view|check|see)\b[^.\n]*"""
+    )
+
     private val BARE_DIGITS_OTP_REGEX = Regex("""^\s*\d{4,8}\s*$""")
 
     sealed class Verdict {
@@ -133,7 +145,9 @@ object OtpGate {
         }
 
         // Tầng yếu: bỏ đoạn memo + đuôi câu khuyến cáo rồi mới xét.
-        val weakScanText = ADVISORY_TAIL_REGEX.replace(MemoSegment.strip(text), " ")
+        val weakScanText = CTA_TAIL_REGEX.replace(
+            ADVISORY_TAIL_REGEX.replace(MemoSegment.strip(text), " "), " "
+        )
         for (pattern in WEAK_PATTERNS) {
             if (pattern.containsMatchIn(weakScanText)) {
                 return Verdict.Rejected("OTP_OR_AUTH_DETECTED")

@@ -233,6 +233,9 @@ class AppConfigStore(
             lastSecretError = "Không lưu được dữ liệu bảo mật (Keystore lỗi), vui lòng thử lại."
             return null
         }
+        // Đợt 17: mã hóa thành công = Keystore đã hồi phục, xóa lỗi cũ
+        // để UI không treo cảnh báo mãi sau khi đã ghép/lưu lại được.
+        clearSaveErrorIfSet()
         return "$ENC_PREFIX$encrypted"
     }
 
@@ -243,6 +246,8 @@ class AppConfigStore(
         val decrypted = secretCipher.decrypt(stored.removePrefix(ENC_PREFIX))
         if (decrypted == null) {
             lastSecretError = "Không giải mã được dữ liệu bảo mật đã lưu, vui lòng ghép lại thiết bị."
+        } else {
+            clearDecryptErrorIfSet()
         }
         return decrypted
     }
@@ -295,7 +300,30 @@ class AppConfigStore(
             lastSecretError = "Không giải mã được dữ liệu bảo mật đã lưu, vui lòng nhập lại thông tin kết nối."
             return ""
         }
+        clearDecryptErrorIfSet()
         return decrypted
+    }
+
+    /**
+     * Đợt 17: mã hóa thành công chỉ xóa lỗi LƯU cũ ("Không lưu được...").
+     * Lỗi giải mã dữ liệu cũ vẫn giữ vì secret cũ có thể vẫn hỏng dù
+     * Keystore đã mã hóa lại được.
+     */
+    private fun clearSaveErrorIfSet() {
+        if (lastSecretError?.startsWith("Không lưu") == true) {
+            lastSecretError = null
+        }
+    }
+
+    /**
+     * Đợt 17: giải mã thành công chỉ xóa lỗi GIẢI MÃ cũ. Lỗi LƯU (token
+     * mới không lưu được) phải giữ nguyên dù đọc giá trị cũ vẫn ổn, nếu
+     * không người dùng tưởng đã lưu xong.
+     */
+    private fun clearDecryptErrorIfSet() {
+        if (lastSecretError?.startsWith("Không giải mã") == true) {
+            lastSecretError = null
+        }
     }
 
     /**
