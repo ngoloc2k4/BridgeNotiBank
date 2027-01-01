@@ -63,7 +63,7 @@ class NtfyClientTest {
         // Receiver generates nonce
         val nonce = "9a8b7c6d5e4f3a2b"
         val helloMsg = PairingProtocol.helloMessage(nonce, "pos-1", "POS 1")
-        assertTrue(helloMsg.startsWith("HELLO:v3:"))
+        assertTrue(helloMsg.startsWith("HELLO:v4:"))
 
         // Host receives HELLO, derives pairKey
         val hostPairKey = CryptoHelper.derivePairKey(pairingCode, nonce)
@@ -85,7 +85,7 @@ class NtfyClientTest {
         val receiverPairKey = CryptoHelper.derivePairKey(pairingCode, nonce)
         assertEquals(hostPairKey.toList(), receiverPairKey.toList())
 
-        val extractedCipher = grantMsg.removePrefix(PairingProtocol.PREFIX_GRANT_V3).trim()
+        val extractedCipher = grantMsg.removePrefix(PairingProtocol.PREFIX_GRANT_V4).trim()
         val decryptedJson = CryptoHelper.decrypt(extractedCipher, receiverPairKey)
         val decryptedObj = JSONObject(decryptedJson)
 
@@ -95,7 +95,7 @@ class NtfyClientTest {
 
         // Receiver sends ACK
         val ackMsg = PairingProtocol.ackMessage(nonce)
-        assertEquals("ACK:v3:9a8b7c6d5e4f3a2b", ackMsg)
+        assertEquals("ACK:v4:9a8b7c6d5e4f3a2b", ackMsg)
 
         // Now Sender sends an encrypted transaction over persistentChannel
         val txPayload = JSONObject().apply {

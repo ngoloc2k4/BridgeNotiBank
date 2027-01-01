@@ -207,4 +207,125 @@ class DeliveryQueueTest {
         assertEquals(DeliveryStatus.SENT, row.status)
         assertEquals(2, row.attempts)
     }
+
+    // ------------------------------------------------------------------
+    // Đợt 5: fan-out ntfy theo từng thiết bị.
+    // ------------------------------------------------------------------
+
+    private fun fanOutItems(
+        eventId: String = "NT-fan",
+        createdAt: Long = 1_000_000L,
+        deviceIds: List<String> = listOf("pos-1", "pos-2"),
+        telegram: Boolean = true
+    ) = DeliveryFanOut.itemsFor(
+        eventId = eventId,
+        createdAt = createdAt,
+        bankLabel = "MB Bank",
+        amountMinor = 150_000L,
+        memo = "BAN HANG",
+        txId = "MB123",
+        timestampMs = createdAt,
+        sourcePackage = "com.mbmobile",
+        ntfyDeviceIds = deviceIds,
+        telegramEnabled = telegram
+    )
+
+    @Test
+    fun `fan out creates one ntfy row per device plus one telegram row`() {
+        val items = fanOutItems(deviceIds = listOf("pos-1", "pos-2", "pos-1", " "))
+        assertEquals(3, items.size)
+        assertEquals(
+            listOf("pos-1", "pos-2"),
+            items.filter { it.channel == DeliveryChannel.NTFY }.map { it.deviceId }
+        )
+        assertEquals(
+            listOf(""),
+            items.filter { it.channel == DeliveryChannel.TELEGRAM }.map { it.deviceId }
+        )
+        // Không có máy nào ghép thì chỉ còn Telegram.
+        assertEquals(1, fanOutItems(deviceIds = emptyList()).size)
+        assertEquals(0, fanOutItems(deviceIds = emptyList(), telegram = false).size)
+    }
+
+    @Test
+    fun `one device failing does not block other device or telegram`() {
+        val created = 1_000_000L
+        fanOutItems(createdAt = created).forEach { repo.enqueue(it) }
+        assertEquals(3, repo.countByStatus(DeliveryStatus.PENDING))
+        // Enqueue lại cùng giao dịch bị bỏ qua từng dòng.
+        fanOutItems(createdAt = created).forEach { assertFalse(repo.enqueue(it)) }
+
+        val ntfySender = ChannelSender { item ->
+            if (item.deviceId == "pos-1") {
+                DeliveryResult.Retryable("máy pos-1 mất mạng")
+            } else {
+                DeliveryResult.Success
+            }
+        }
+        val summary = flusher(ntfy = ntfySender).flush(nowMs = created)
+
+        assertEquals(2, summary.sent)
+        assertEquals(1, summary.retried)
+        assertEquals(
+            DeliveryStatus.PENDING,
+            repo.find("NT-fan", DeliveryChannel.NTFY, "pos-1")?.status
+        )
+        assertEquals(
+            DeliveryStatus.SENT,
+            repo.find("NT-fan", DeliveryChannel.NTFY, "pos-2")?.status
+        )
+        assertEquals(
+            DeliveryStatus.SENT,
+            repo.find("NT-fan", DeliveryChannel.TELEGRAM)?.status
+        )
+
+        // pos-1 thử lại theo lịch riêng và thành công, không gửi lại pos-2.
+        val sentDevices = mutableListOf<String>()
+        val okSender = ChannelSender { item ->
+            sentDevices.add(item.deviceId)
+            DeliveryResult.Success
+        }
+        flusher(ntfy = okSender).flush(nowMs = created + 30_000L)
+        assertEquals(listOf("pos-1"), sentDevices)
+        assertEquals(
+            DeliveryStatus.SENT,
+            repo.find("NT-fan", DeliveryChannel.NTFY, "pos-1")?.status
+        )
+    }
+
+    @Test
+    fun `revoking a device cancels only its pending rows`() {
+        val created = 1_000_000L
+        fanOutItems(createdAt = created).forEach { repo.enqueue(it) }
+
+        assertEquals(1, repo.cancelPendingForDevice("pos-1"))
+
+        val cancelled = repo.find("NT-fan", DeliveryChannel.NTFY, "pos-1")!!
+        assertEquals(DeliveryStatus.FAILED, cancelled.status)
+        assertTrue(cancelled.lastError!!.contains("thu hồi"))
+        assertEquals(
+            DeliveryStatus.PENDING,
+            repo.find("NT-fan", DeliveryChannel.NTFY, "pos-2")?.status
+        )
+        assertEquals(
+            DeliveryStatus.PENDING,
+            repo.find("NT-fan", DeliveryChannel.TELEGRAM)?.status
+        )
+    }
+
+    @Test
+    fun `failed state is tracked per device`() {
+        val created = 1_000_000L
+        fanOutItems(createdAt = created, telegram = false).forEach { repo.enqueue(it) }
+        val sender = ChannelSender { item ->
+            if (item.deviceId == "pos-2") {
+                DeliveryResult.Permanent("Thiết bị đã bị thu hồi")
+            } else {
+                DeliveryResult.Success
+            }
+        }
+        flusher(ntfy = sender).flush(nowMs = created)
+        assertEquals(1, repo.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.FAILED))
+        assertEquals(1, repo.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.SENT))
+    }
 }

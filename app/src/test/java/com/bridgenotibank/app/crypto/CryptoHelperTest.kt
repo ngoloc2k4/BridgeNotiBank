@@ -108,7 +108,7 @@ class CryptoHelperTest {
             CryptoHelper.derivePairTopic("A7B9K2M4"),
             CryptoHelper.deriveLegacyPairTopic("A7B9K2M4")
         )
-        assertEquals(3, CryptoHelper.PAIRING_PROTOCOL_VERSION)
+        assertEquals(4, CryptoHelper.PAIRING_PROTOCOL_VERSION)
     }
 
     @Test
