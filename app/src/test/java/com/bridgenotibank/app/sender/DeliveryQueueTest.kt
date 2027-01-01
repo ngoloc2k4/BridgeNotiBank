@@ -156,6 +156,50 @@ class DeliveryQueueTest {
     }
 
     @Test
+    fun `flush retry schedule counts from send finish not flush start`() {
+        // Đợt 10: gửi mất 20 giây rồi lỗi — hẹn lại phải tính từ lúc
+        // gửi xong, không phải từ lúc bắt đầu flush (hẹn ở quá khứ
+        // làm mất backoff, thử lại ngay).
+        val created = 1_000_000L
+        repo.enqueue(item(createdAt = created))
+        var fakeNow = created
+        val slowFailing = ChannelSender {
+            fakeNow += 20_000L
+            DeliveryResult.Retryable("mất mạng")
+        }
+
+        flusher(ntfy = slowFailing).flush(nowMs = created, clock = { fakeNow })
+
+        val row = repo.find("NT-1", DeliveryChannel.NTFY)!!
+        assertEquals(created + 20_000L + 30_000L, row.nextAttemptAt)
+    }
+
+    @Test
+    fun `flush does not send item that expires mid flush`() {
+        // Đợt 10: dòng thứ hai hết cửa sổ 30 phút trong lúc dòng đầu
+        // đang gửi — giờ tươi ở vòng sau phải chặn nó thành FAILED,
+        // không gửi tin cũ quá hạn.
+        val created = 1_000_000L
+        repo.enqueue(item(eventId = "NT-first", createdAt = created))
+        repo.enqueue(item(eventId = "NT-second", createdAt = created))
+        repo.markRetry("NT-second", DeliveryChannel.NTFY, 1, nextAttemptAt = created + 1_000L, error = "x")
+        var fakeNow = created + 1_000L
+        var sends = 0
+        val slowSender = ChannelSender {
+            sends++
+            fakeNow += 31 * 60_000L
+            DeliveryResult.Success
+        }
+
+        val summary = flusher(ntfy = slowSender).flush(nowMs = created + 1_000L, clock = { fakeNow })
+
+        assertEquals(1, sends)
+        assertEquals(1, summary.sent)
+        assertEquals(1, summary.failed)
+        assertEquals(DeliveryStatus.FAILED, repo.find("NT-second", DeliveryChannel.NTFY)?.status)
+    }
+
+    @Test
     fun `http classification per channel`() {
         assertTrue(
             DeliveryRetryPolicy.classifyHttp(DeliveryChannel.TELEGRAM, 401, "x")

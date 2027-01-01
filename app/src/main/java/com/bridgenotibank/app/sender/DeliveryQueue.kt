@@ -331,6 +331,15 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
 /**
  * Flush các dòng đến hạn qua sender theo kênh. Tách khỏi WorkManager để
  * test bằng fake sender + đồng hồ giả.
+ *
+ * Đợt 10: đồng hồ lấy giờ tươi qua [clock] ở mỗi vòng thay vì dùng
+ * nguyên nowMs lúc bắt đầu flush. Flush tối đa 50 dòng, mỗi lần gửi
+ * mạng có thể mất vài giây: giờ cố định làm (a) lịch retry tính từ
+ * lúc bắt đầu nên hẹn lại có thể đã ở quá khứ khi flush xong — mất
+ * backoff, thử lại ngay; (b) dòng hết cửa sổ 30 phút giữa flush vẫn
+ * được gửi; (c) lease claim tính từ giờ cũ. Mặc định clock trả
+ * nowMs truyền vào (test đồng hồ giả không đổi), worker truyền đồng
+ * hồ thật.
  */
 class DeliveryFlusher(
     private val repository: DeliveryQueueRepository,
@@ -338,18 +347,23 @@ class DeliveryFlusher(
 ) {
     data class Summary(val sent: Int, val retried: Int, val failed: Int)
 
-    fun flush(nowMs: Long, shouldContinue: () -> Boolean = { true }): Summary {
+    fun flush(
+        nowMs: Long,
+        shouldContinue: () -> Boolean = { true },
+        clock: () -> Long = { nowMs }
+    ): Summary {
         var sent = 0
         var retried = 0
-        var failed = repository.expireOverdue(nowMs)
+        var failed = repository.expireOverdue(clock())
         // Đợt 8: claim từng dòng ngay trước khi gửi (không claim cả lô),
         // tối đa 50 dòng mỗi lượt như giới hạn dueItems trước đây. Hai
         // flush chồng nhau không gửi trùng một dòng nhờ lease claim.
         repeat(50) {
             if (!shouldContinue()) return Summary(sent, retried, failed)
-            val item = repository.claimNextDue(nowMs)
+            val claimNowMs = clock()
+            val item = repository.claimNextDue(claimNowMs)
                 ?: return Summary(sent, retried, failed)
-            if (DeliveryRetryPolicy.isExpired(item, nowMs)) {
+            if (DeliveryRetryPolicy.isExpired(item, claimNowMs)) {
                 repository.markFailed(item.eventId, item.channel, item.attempts, "Quá cửa sổ gửi lại 30 phút", item.deviceId)
                 failed++
                 return@repeat
@@ -373,7 +387,7 @@ class DeliveryFlusher(
                 }
                 is DeliveryResult.Retryable -> {
                     val attempted = item.copy(attempts = attempts)
-                    val next = DeliveryRetryPolicy.nextAttemptAt(attempted, nowMs, result.retryAfterMs)
+                    val next = DeliveryRetryPolicy.nextAttemptAt(attempted, clock(), result.retryAfterMs)
                     if (next == null) {
                         repository.markFailed(item.eventId, item.channel, attempts, result.error, item.deviceId)
                         failed++

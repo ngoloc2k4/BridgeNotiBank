@@ -48,7 +48,7 @@ class DeliveryWorker(
                 DeliveryChannel.TELEGRAM to TelegramChannelSender(config)
             )
         )
-        val summary = flusher.flush(System.currentTimeMillis()) { !isStopped }
+        val summary = flusher.flush(System.currentTimeMillis(), shouldContinue = { !isStopped }, clock = System::currentTimeMillis)
         Log.i(TAG, "Delivery flush: sent=${summary.sent} retry=${summary.retried} failed=${summary.failed}")
         // Đợt 6: retention SENT 7 ngày / FAILED 30 ngày ở nền sau flush;
         // lỗi prune chỉ log, không chặn hẹn flush tiếp theo hay giao dịch.
