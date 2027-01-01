@@ -2949,7 +2949,13 @@ Yêu cầu:
                         configStore.lastInboxPruneMs, nowMs
                     )
                 )
-                configStore.lastInboxPruneMs = nowMs
+                // Đợt 18: lưu mốc đã chặn nhảy giờ, không lưu nowMs thô —
+                // đồng hồ nhảy +1 năm rồi đúng lại không làm prune
+                // ngừng chạy cả năm.
+                configStore.lastInboxPruneMs =
+                    com.bridgenotibank.app.inbox.InboxPrunePolicy.trustedNowMs(
+                        configStore.lastInboxPruneMs, nowMs
+                    )
                 if (deleted > 0) {
                     android.util.Log.i("MainActivity", "Pruned $deleted inbox events older than 30 days")
                 }
@@ -2965,7 +2971,10 @@ Yêu cầu:
         for (event in storedEvents) {
             val timeStr = timeFormat.format(Date(event.observedAt))
             val relativeStr = getRelativeTimeSpan(event.observedAt)
-            val isDemo = event.senderId == "DEMO-STATION" || event.sourcePackage == "com.bank.demo"
+            // Đợt 18: TEST- là tin mẫu (kể cả dòng cũ đã lưu trước đợt này).
+            val isDemo = event.senderId == "DEMO-STATION" ||
+                event.sourcePackage == "com.bank.demo" ||
+                com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(event.eventId)
             realTransactions.add(
                 UiTransaction(
                     id = event.eventId,

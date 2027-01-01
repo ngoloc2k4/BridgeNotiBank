@@ -238,6 +238,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             SELECT COUNT(*) FROM inbox
             WHERE observed_at >= ?
               AND sender_id != 'DEMO-STATION'
+              AND event_id NOT LIKE 'TEST-%'
               AND source_package != 'com.bank.demo'
             """.trimIndent(),
             arrayOf(startMs.toString())

@@ -30,7 +30,9 @@ class ReceiverCoordinator(
     private val ttsPlayer: ReceiverTtsPlayer? = null,
     private val modeProvider: () -> AppMode = { AppMode.RECEIVER },
     private val notificationPoster: ((InboxEvent) -> Unit)? = null,
-    private val silentNotificationPoster: ((InboxEvent) -> Unit)? = null
+    private val silentNotificationPoster: ((InboxEvent) -> Unit)? = null,
+    // Đợt 18: heads-up im lặng khi TingTing/TTS đã là nguồn tiếng.
+    private val headsUpSilentNotificationPoster: ((InboxEvent) -> Unit)? = null
 ) {
 
     companion object {
@@ -78,11 +80,20 @@ class ReceiverCoordinator(
             return ReceiverEventResult.Silenced(event.eventId, SilenceReason.QUIET_HOURS)
         }
 
-        // 5. Post notification FIRST so audio/TTS errors never block the alert bar
-        runCatching { notificationPoster?.invoke(event) }
+        // 5. Post notification FIRST so audio/TTS errors never block the alert bar.
+        // Đợt 18: TingTing/TTS bật thì notification im lặng (vẫn heads-up).
+        val tingEnabled = runCatching { dbHelper.isTingTingEnabled(AppMode.RECEIVER) }.getOrDefault(true)
+        val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false)
+        runCatching {
+            if ((tingEnabled || ttsEnabled) && headsUpSilentNotificationPoster != null) {
+                headsUpSilentNotificationPoster.invoke(event)
+            } else {
+                notificationPoster?.invoke(event)
+            }
+        }
 
         var audioPlayed = false
-        if (runCatching { dbHelper.isTingTingEnabled(AppMode.RECEIVER) }.getOrDefault(true)) {
+        if (tingEnabled) {
             audioPlayed = runCatching {
                 audioPlayer.playForMode(
                     mode = AppMode.RECEIVER,
@@ -94,7 +105,7 @@ class ReceiverCoordinator(
 
         var ttsSpoken = false
         val player = ttsPlayer
-        if (runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false) && player != null) {
+        if (ttsEnabled && player != null) {
             ttsSpoken = runCatching {
                 // Đợt 13: mẫu câu custom + song ngữ trong player.
                 player.speakCredit(
