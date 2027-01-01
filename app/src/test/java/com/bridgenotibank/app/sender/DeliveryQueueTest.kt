@@ -11,6 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -369,5 +372,88 @@ class DeliveryQueueTest {
 
         // Prune lại ngay không xóa thêm gì.
         assertEquals(0, repo.pruneTerminal(now))
+    }
+
+    // ------------------------------------------------------------------
+    // Đợt 8: lease claim chống gửi trùng khi flush chồng nhau.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `claim leases row until lease expires`() {
+        val created = 1_000_000L
+        repo.enqueue(item(createdAt = created))
+
+        val claimed = repo.claimNextDue(created)
+        assertNotNull(claimed)
+        assertEquals(created + 120_000L, claimed!!.nextAttemptAt)
+        assertEquals(created + 120_000L, repo.find("NT-1", DeliveryChannel.NTFY)?.nextAttemptAt)
+
+        // Đang trong lease: claim nữa cùng thời điểm không lấy được.
+        assertNull(repo.claimNextDue(created))
+        assertNull(repo.claimNextDue(created + 119_999L))
+
+        // Lease hết hạn (worker cũ chết giữa chừng): claim lại được.
+        val reclaimed = repo.claimNextDue(created + 120_000L)
+        assertNotNull(reclaimed)
+        assertEquals("NT-1", reclaimed!!.eventId)
+        assertEquals(created + 240_000L, reclaimed.nextAttemptAt)
+    }
+
+    @Test
+    fun `concurrent flush sends exactly once`() {
+        val created = 1_000_000L
+        repo.enqueue(item(channel = DeliveryChannel.TELEGRAM, createdAt = created))
+
+        val sends = AtomicInteger(0)
+        val senderEntered = CountDownLatch(1)
+        val releaseSender = CountDownLatch(1)
+        val blocking = ChannelSender {
+            sends.incrementAndGet()
+            senderEntered.countDown()
+            // Worker cũ bị REPLACE hủy nhưng HTTP đang block vẫn chạy tiếp.
+            releaseSender.await(10, TimeUnit.SECONDS)
+            DeliveryResult.Success
+        }
+
+        var firstSummary: DeliveryFlusher.Summary? = null
+        val first = Thread { firstSummary = flusher(telegram = blocking).flush(nowMs = created) }
+        first.start()
+        assertTrue(senderEntered.await(10, TimeUnit.SECONDS))
+
+        // Flush thứ hai chồng lên trong lúc sender đầu đang block:
+        // dòng đã bị lease nên không gửi trùng, flush xong ngay.
+        var secondSummary: DeliveryFlusher.Summary? = null
+        val second = Thread { secondSummary = flusher(telegram = blocking).flush(nowMs = created) }
+        second.start()
+        second.join(10_000L)
+        assertFalse(second.isAlive)
+        assertEquals(1, sends.get())
+        assertEquals(0, secondSummary!!.sent)
+
+        releaseSender.countDown()
+        first.join(10_000L)
+        assertFalse(first.isAlive)
+        assertEquals(1, sends.get())
+        assertEquals(1, firstSummary!!.sent)
+        assertEquals(DeliveryStatus.SENT, repo.find("NT-1", DeliveryChannel.TELEGRAM)?.status)
+    }
+
+    @Test
+    fun `mark does not overwrite terminal state`() {
+        val created = 1_000_000L
+        fanOutItems(createdAt = created).forEach { repo.enqueue(it) }
+        // Thu hồi thiết bị trong lúc đang gửi: dòng chốt FAILED.
+        assertEquals(1, repo.cancelPendingForDevice("pos-1"))
+
+        // Sender báo thành công muộn không được ghi đè FAILED thành SENT.
+        repo.markSent("NT-fan", DeliveryChannel.NTFY, attempts = 1, deviceId = "pos-1")
+        repo.markRetry(
+            "NT-fan", DeliveryChannel.NTFY, attempts = 1,
+            nextAttemptAt = created + 30_000L, error = "x", deviceId = "pos-1"
+        )
+        assertEquals(
+            DeliveryStatus.FAILED,
+            repo.find("NT-fan", DeliveryChannel.NTFY, "pos-1")?.status
+        )
     }
 }

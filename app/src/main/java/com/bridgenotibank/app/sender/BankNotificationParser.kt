@@ -1,6 +1,7 @@
 package com.bridgenotibank.app.sender
 
 import com.bridgenotibank.app.util.CurrencyUtils
+import java.security.MessageDigest
 
 /**
  * Definition of a banking or e-wallet application for notification listening.
@@ -17,7 +18,14 @@ data class ParsedNotification(
     val bankLabel: String,
     val memo: String,
     val txId: String,
-    val occurredAt: Long = System.currentTimeMillis()
+    val occurredAt: Long = System.currentTimeMillis(),
+    /**
+     * Đợt 8: vân tay toàn bộ nội dung thông báo, chỉ tính khi memo phải
+     * dùng mặc định "Chuyển khoản thanh toán" (memo trích được thì rỗng).
+     * Dedupe lớp (c) hash kèm vân tay này để hai giao dịch thật cùng số
+     * tiền + memo mặc định nhưng nội dung khác nhau không bị nuốt.
+     */
+    val contentFingerprint: String = ""
 )
 
 object BankNotificationParser {
@@ -135,11 +143,34 @@ object BankNotificationParser {
         Regex("""(?:tu|từ|from)\s+([A-Za-z0-9\s]+?)(?:den|đến|toi|tới|vao|vào|\.|\|)""", RegexOption.IGNORE_CASE)
     )
 
+    // Đợt 8: nhãn mã GD phải đứng riêng theo ranh giới chữ — "Ref" trong
+    // "Reference", "GD" trong "SGD123456" không phải nhãn. Ứng viên còn
+    // phải chứa ít nhất 1 chữ số (xem extractTxId) để "Ref chuyen tien"
+    // không bắt "chuyen" làm mã.
     private val TX_ID_PATTERNS = listOf(
-        Regex("""(?:Ma GD|Mã GD|GD|FT|Ref|Trace)[:\s#]*([A-Za-z0-9]{6,24})""", RegexOption.IGNORE_CASE),
+        Regex("""(?<![\p{L}])(?:Ma GD|Mã GD|GD|FT|Ref|Trace)(?![\p{L}])[:\s#]*([A-Za-z0-9]{6,24})""", RegexOption.IGNORE_CASE),
         Regex("""\b(FT[0-9A-Za-z]{10,20})\b"""),
         Regex("""\b(MB[0-9A-Za-z]{8,18})\b""")
     )
+
+    /** Mã GD thật đầu tiên theo thứ tự pattern; ứng viên không có chữ số bị bỏ. */
+    private fun extractTxId(fullContent: String): String {
+        for (pattern in TX_ID_PATTERNS) {
+            for (match in pattern.findAll(fullContent)) {
+                val candidate = match.groupValues.getOrNull(1)?.trim().orEmpty()
+                if (candidate.any { it.isDigit() }) return candidate
+            }
+        }
+        return ""
+    }
+
+    /** Vân tay nội dung cho dedupe khi memo mặc định (xem [ParsedNotification.contentFingerprint]). */
+    private fun contentFingerprint(fullContent: String): String {
+        val normalized = fullContent.lowercase().replace(Regex("\\s+"), " ").trim()
+        return MessageDigest.getInstance("SHA-256")
+            .digest(normalized.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
 
     fun resolveBankLabel(packageName: String, title: String): String {
         val found = DEFAULT_BANK_APPS.find { it.packageName.equals(packageName, ignoreCase = true) }
@@ -166,7 +197,7 @@ object BankNotificationParser {
 
     const val DEFAULT_AMOUNT_REGEX = """[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?"""
     const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)"""
-    const val DEFAULT_TXID_REGEX = """(?:Ma GD|Mã GD|GD|FT|Ref|Trace)[:\s#]*([A-Za-z0-9]{6,24})"""
+    const val DEFAULT_TXID_REGEX = """(?<![\p{L}])(?:Ma GD|Mã GD|GD|FT|Ref|Trace)(?![\p{L}])[:\s#]*([A-Za-z0-9]{6,24})"""
 
     /**
      * Parses notification text to check if it's an incoming credit transaction.
@@ -222,12 +253,20 @@ object BankNotificationParser {
 
                 if (parsedAmount != null && parsedAmount >= 1_000L) {
                     val memoMatch = memoRegex.find(fullContent)
-                    val extractedMemo = if (memoMatch != null && memoMatch.groupValues.size > 1) {
+                    val rawMemo = if (memoMatch != null && memoMatch.groupValues.size > 1) {
                         memoMatch.groupValues[1].trim()
                     } else if (memoMatch != null) {
                         memoMatch.value.trim()
                     } else {
-                        "Chuyển khoản thanh toán"
+                        ""
+                    }
+                    // Đợt 8: memo phải dùng mặc định thì kèm vân tay nội
+                    // dung cho dedupe, như đường parse mặc định.
+                    val extractedMemo = rawMemo.ifBlank { "Chuyển khoản thanh toán" }
+                    val fingerprint = if (rawMemo.isBlank()) {
+                        contentFingerprint(fullContent)
+                    } else {
+                        ""
                     }
 
                     val txMatch = txIdRegex.find(fullContent)
@@ -245,7 +284,8 @@ object BankNotificationParser {
                         amountMinor = parsedAmount,
                         bankLabel = resolveBankLabel(packageName, title),
                         memo = extractedMemo,
-                        txId = extractedTxId
+                        txId = extractedTxId,
+                        contentFingerprint = fingerprint
                     )
                 } else {
                     null
@@ -283,26 +323,23 @@ object BankNotificationParser {
                 break
             }
         }
+        // Đợt 8: memo phải dùng mặc định thì kèm vân tay toàn bộ nội
+        // dung để dedupe lớp (c) phân biệt hai giao dịch thật cùng tiền.
+        val fingerprint = if (memo.isBlank()) contentFingerprint(fullContent) else ""
         if (memo.isBlank()) {
             memo = "Chuyển khoản thanh toán"
         }
 
-        // 6. Extract transaction ID
-        var txId = ""
-        for (pattern in TX_ID_PATTERNS) {
-            val match = pattern.find(fullContent)
-            if (match != null && match.groupValues.size > 1) {
-                txId = match.groupValues[1].trim()
-                break
-            }
-        }
+        // 6. Extract transaction ID (ứng viên phải chứa chữ số, đợt 8).
+        val txId = extractTxId(fullContent)
         // txId rỗng nghĩa là thông báo không có mã GD thật (dedupe lớp c).
 
         return ParsedNotification(
             amountMinor = amount,
             bankLabel = bankLabel,
             memo = memo,
-            txId = txId
+            txId = txId,
+            contentFingerprint = fingerprint
         )
     }
 

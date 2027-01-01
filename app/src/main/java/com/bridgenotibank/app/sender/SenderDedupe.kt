@@ -12,7 +12,9 @@ import java.text.Normalizer
  *  (b) có mã giao dịch thật: dedupeKey = hash(package + txId), chặn vĩnh viễn;
  *  (c) không có mã giao dịch: hash(package + số tiền + memo chuẩn hóa), chỉ chặn
  *      trong cửa sổ [CONTENT_WINDOW_MS] (5 phút) để hai giao dịch thật giống hệt
- *      nhau cách xa nhau không bị nuốt.
+ *      nhau cách xa nhau không bị nuốt. Đợt 8: memo mặc định thì hash kèm vân
+ *      tay toàn bộ nội dung thông báo, hai giao dịch cùng tiền khác nội dung
+ *      trong cửa sổ cũng không bị nuốt.
  *
  * eventId suy xác định từ dedupeKey (tiền tố NT-) và dùng chung mọi kênh.
  * Với lớp (c), lần xuất hiện sau khi hết cửa sổ được tính là occurrence mới và
@@ -35,6 +37,27 @@ object SenderDedupeKeys {
         "content:" + sha256Hex(
             "${packageName.trim().lowercase()}|$amountMinor|${normalizeMemo(memo)}"
         )
+
+    /**
+     * Đợt 8: khi memo là mặc định, parser kèm vân tay toàn bộ nội dung
+     * thông báo — hash kèm vân tay để hai giao dịch thật cùng tiền +
+     * memo mặc định nhưng nội dung khác nhau không bị lớp (c) nuốt.
+     * Vân tay rỗng (memo trích được) giữ nguyên khóa cũ.
+     */
+    fun contentKey(
+        packageName: String,
+        amountMinor: Long,
+        memo: String,
+        contentFingerprint: String
+    ): String =
+        if (contentFingerprint.isBlank()) {
+            contentKey(packageName, amountMinor, memo)
+        } else {
+            "content:" + sha256Hex(
+                "${packageName.trim().lowercase()}|$amountMinor|${normalizeMemo(memo)}" +
+                    "|${contentFingerprint.trim().lowercase()}"
+            )
+        }
 
     /** eventId xác định từ dedupeKey; occurrence > 1 chỉ dùng cho lớp (c) sau cửa sổ. */
     fun eventIdFor(dedupeKey: String, occurrence: Int = 1): String {
@@ -78,13 +101,18 @@ class SenderDedupeStore(private val dbHelper: BridgeDatabaseHelper) {
         amountMinor: Long,
         memo: String,
         txId: String,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        // Đợt 8: vân tay nội dung khi memo mặc định (rỗng nếu memo trích
+        // được). Để cuối, có default, để caller cũ không đổi.
+        contentFingerprint: String = ""
     ): DedupeClaim {
         val db = dbHelper.writableDatabase
         val notifKey = SenderDedupeKeys.notificationKey(sbnKey, postTime)
         val txKey = txId.trim().takeIf { it.isNotBlank() }
             ?.let { SenderDedupeKeys.txKey(packageName, it) }
-        val contentKey = SenderDedupeKeys.contentKey(packageName, amountMinor, memo)
+        val contentKey = SenderDedupeKeys.contentKey(
+            packageName, amountMinor, memo, contentFingerprint
+        )
 
         db.beginTransaction()
         try {

@@ -299,4 +299,95 @@ class BankNotificationParserTest {
         )
         assertEquals(150_000L, result?.amountMinor)
     }
+
+    // --- Đợt 8: txId không bắt sai nhãn dính chữ / ứng viên không chữ số ---
+
+    @Test
+    fun testTxIdLabelNeedsWordBoundary() {
+        // "Ref" trong "Reference" không phải nhãn: không ra "erence".
+        val reference = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "Bien dong so du: +500,000 VND. ND: NGUYEN VAN A chuyen tien. Reference: ABC123456789",
+            bigText = ""
+        )
+        assertEquals(500_000L, reference?.amountMinor)
+        assertEquals("", reference?.txId)
+
+        // "GD" dính trong "SGD123456" không phải nhãn mã giao dịch.
+        val sgd = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "Nhan 150.000 VND. ND: thanh toan SGD123456",
+            bigText = ""
+        )
+        assertEquals(150_000L, sgd?.amountMinor)
+        assertEquals("", sgd?.txId)
+    }
+
+    @Test
+    fun testTxIdCandidateNeedsDigit() {
+        // "Ref chuyen tien don 12": ứng viên "chuyen" không có chữ số.
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "Bien dong so du: +500,000 VND. ND: BAN HANG. Ref chuyen tien don 12",
+            bigText = ""
+        )
+        assertEquals(500_000L, result?.amountMinor)
+        assertEquals("", result?.txId)
+    }
+
+    @Test
+    fun testTxIdRealLabelsStillParse() {
+        val ref = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "Bien dong so du: +500,000 VND. ND: NGUYEN VAN A chuyen tien. Ref: VCB998877",
+            bigText = ""
+        )
+        assertEquals("VCB998877", ref?.txId)
+
+        val ft = BankNotificationParser.parseNotification(
+            packageName = "vn.com.techcombank.bb.app",
+            title = "Techcombank",
+            text = "Tai khoan 1903... cong 2.500.000 d luc 09:30. Loi nhan: THANH TOAN DON HANG 88. Ref: FT263319001",
+            bigText = ""
+        )
+        assertEquals("FT263319001", ft?.txId)
+    }
+
+    // --- Đợt 8: vân tay nội dung khi memo mặc định ---
+
+    @Test
+    fun testContentFingerprintOnlyForDefaultMemo() {
+        val noMemo = BankNotificationParser.parseNotification(
+            packageName = "com.vnpay.agribank",
+            title = "Agribank Plus",
+            text = "Agribank: +200,000VND vao TK 1500xxx luc 08:15. So du 1,200,000VND",
+            bigText = ""
+        )
+        assertEquals("Chuyển khoản thanh toán", noMemo?.memo)
+        assertEquals(64, noMemo?.contentFingerprint?.length)
+
+        // Cùng tiền, memo mặc định, nội dung khác (số dư/giờ khác):
+        // vân tay khác để dedupe không nuốt giao dịch thứ hai.
+        val otherContent = BankNotificationParser.parseNotification(
+            packageName = "com.vnpay.agribank",
+            title = "Agribank Plus",
+            text = "Agribank: +200,000VND vao TK 1500xxx luc 09:20. So du 1,400,000VND",
+            bigText = ""
+        )
+        assertNotEquals(noMemo?.contentFingerprint, otherContent?.contentFingerprint)
+
+        // Memo trích được thì không tính vân tay.
+        val withMemo = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "TK 1234567890 | GD: +1,250,000 VND | ND: BAN 12 TO PHO | Ma GD: MB12345678",
+            bigText = ""
+        )
+        assertEquals("BAN 12 TO PHO", withMemo?.memo)
+        assertEquals("", withMemo?.contentFingerprint)
+    }
 }

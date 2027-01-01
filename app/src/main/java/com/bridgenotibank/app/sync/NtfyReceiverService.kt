@@ -166,6 +166,10 @@ class NtfyReceiverService : Service() {
                             stopSelf()
                             break
                         }
+                        // Đợt 8: gia hạn WakeLock mỗi vòng reconnect — mất
+                        // mạng dài không có keepalive/message để gia hạn,
+                        // WakeLock hết hạn 3 phút sẽ đóng băng vòng nối lại.
+                        renewWakeLockIfDue()
                         try {
                             val lastSyncId = configStore.ntfyLastSyncId.takeIf { it.isNotBlank() }
                             Log.d(TAG, "Subscribing to ntfy stream (hasSince=${lastSyncId != null})...")
@@ -185,7 +189,10 @@ class NtfyReceiverService : Service() {
                                 renewWakeLockIfDue()
 
                                 if (msg.event == "message" && !msg.message.isNullOrBlank()) {
-                                    handleEncryptedMessage(msg, keyBytes)
+                                    // Đợt 8: xử lý lỗi tạm thời trả false để
+                                    // đóng stream, reconnect replay tin đó
+                                    // từ cursor cũ (xem handleEncryptedMessage).
+                                    return@subscribeJsonStream handleEncryptedMessage(msg, keyBytes)
                                 }
                                 true
                             }
@@ -217,14 +224,32 @@ class NtfyReceiverService : Service() {
         }
     }
 
-    private fun handleEncryptedMessage(msg: NtfyMessage, keyBytes: ByteArray) {
+    /**
+     * Xử lý một tin ntfy đã mã hóa. Trả true để tiếp tục stream, false
+     * để callback đóng stream (đợt 8):
+     * - Lỗi vĩnh viễn (giải mã/JSON hỏng, số tiền không hợp lệ): tiến
+     *   cursor qua tin rồi return true — replay bao nhiêu lần cũng hỏng
+     *   như nhau, giữ cursor chỉ tạo poison replay mỗi lần reconnect.
+     * - Exception trong lúc xử lý sau giải mã (lỗi tạm thời): KHÔNG
+     *   tiến cursor, return false; vòng reconnect dùng since cũ nên
+     *   server phát lại tin này, dedupe inbox bảo vệ tin đã lưu.
+     *   Exception xảy ra sau khi đã persist (overlay/broadcast) cũng
+     *   đi đường này: replay thành Duplicate rồi tiến cursor, chấp
+     *   nhận được.
+     */
+    private fun handleEncryptedMessage(msg: NtfyMessage, keyBytes: ByteArray): Boolean {
+        val cipherText = msg.message
+        if (cipherText.isNullOrBlank()) {
+            advanceCursor(msg)
+            return true
+        }
         val obj = try {
-            val cipherText = msg.message ?: return
             val plainText = CryptoHelper.decrypt(cipherText, keyBytes)
             JSONObject(plainText)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to decrypt incoming transaction: ${e.message}")
-            return
+            advanceCursor(msg)
+            return true
         }
 
         try {
@@ -233,7 +258,9 @@ class NtfyReceiverService : Service() {
             val amountMinor = obj.optLong("amountMinor", 0L)
             if (amountMinor <= 0L) {
                 Log.w(TAG, "Ignoring non-positive amountMinor ($amountMinor) for eventId=$eventId")
-                return
+                // Lỗi vĩnh viễn: tiến cursor, không replay tin hỏng này.
+                advanceCursor(msg)
+                return true
             }
             val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
             val txId = obj.optString("txId", "")
@@ -305,11 +332,10 @@ class NtfyReceiverService : Service() {
             }
 
             // Chỉ tiến cursor sau khi coordinator đã persist (kể cả trùng đã
-            // persist từ trước). Giải mã lỗi/số tiền không hợp lệ return ở trên
-            // nên không tiến cursor và không mất tin khi nối lại.
-            if (msg.id.isNotBlank()) {
-                configStore.ntfyLastSyncId = msg.id
-            }
+            // persist từ trước). Đợt 8: tin hỏng vĩnh viễn (giải mã/JSON/
+            // số tiền) cũng tiến cursor ở các nhánh trên để không poison
+            // replay; exception tạm thời ở catch dưới thì không tiến.
+            advanceCursor(msg)
 
             updateRecentSummaryNotification()
 
@@ -326,8 +352,21 @@ class NtfyReceiverService : Service() {
             }
 
             Log.d(TAG, "Processed incoming transaction (eventId=$eventId)")
+            return true
         } catch (e: Exception) {
+            // Đợt 8: lỗi tạm thời sau giải mã — không tiến cursor, đóng
+            // stream để reconnect replay tin này từ since cũ. Nếu đã
+            // persist trước khi lỗi, replay thành Duplicate rồi tiến
+            // cursor ở lượt sau.
             Log.e(TAG, "Failed to process decrypted transaction: ${e.message}", e)
+            return false
+        }
+    }
+
+    /** Tiến cursor ntfy qua tin [msg] (id rỗng thì giữ nguyên cursor). */
+    private fun advanceCursor(msg: NtfyMessage) {
+        if (msg.id.isNotBlank()) {
+            configStore.ntfyLastSyncId = msg.id
         }
     }
 
