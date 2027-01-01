@@ -482,6 +482,38 @@ class DeliveryQueueTest {
         assertEquals(DeliveryStatus.SENT, repo.find("NT-1", DeliveryChannel.TELEGRAM)?.status)
     }
 
+    // Đợt 12: cửa sổ retry phải đủ 30 phút thật — lịch mặc định cộng
+    // dồn tới phút 15,5 rồi hẹn 15 phút nữa vượt deadline; trước đây
+    // dòng FAILED ngay ở phút ~15,5. Nay kẹp về đúng deadline.
+    @Test
+    fun `retry window clamps last attempt to deadline`() {
+        val created = 1_000_000L
+        val item = item(createdAt = created).copy(attempts = 6)
+        val at155 = created + 15 * 60_000L + 30_000L
+        assertEquals(
+            created + DeliveryRetryPolicy.WINDOW_MS,
+            DeliveryRetryPolicy.nextAttemptAt(item, at155)
+        )
+        // Đã qua deadline thì FAILED như cũ.
+        assertNull(
+            DeliveryRetryPolicy.nextAttemptAt(
+                item, created + DeliveryRetryPolicy.WINDOW_MS + 1L
+            )
+        )
+        // retryAfter của server (429) quá deadline: không kẹp sớm hơn
+        // lệnh server, FAILED như cũ.
+        assertNull(
+            DeliveryRetryPolicy.nextAttemptAt(item, at155, retryAfterMs = 20 * 60_000L)
+        )
+        // retryAfter ngắn hơn lịch mặc định không đổi lịch.
+        assertEquals(
+            created + 25 * 60_000L,
+            DeliveryRetryPolicy.nextAttemptAt(
+                item, created + 10 * 60_000L, retryAfterMs = 60_000L
+            )
+        )
+    }
+
     @Test
     fun `mark does not overwrite terminal state`() {
         val created = 1_000_000L

@@ -74,26 +74,29 @@ object BankNotificationParser {
         """([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,}\s*(?:VND|VNĐ|đ|d)\b)"""
 
     // Cụm credit mạnh: điều kiện duy nhất để được dùng fallback số tiền trong text.
+    // Đợt 12: bỏ "vào tài khoản/vào tk" — chuyển tiền ĐI cũng ghi "chuyển
+    // 500.000 vào tài khoản X thành công", cụm này mơ hồ chiều. Tiền vào
+    // thật vẫn có "tiền vào/ghi có/nhận tiền" hoặc động từ + số tiền.
     private val STRONG_CREDIT_REGEX = Regex(
-        """(?<![\p{L}])(nhận tiền|nhan tien|tiền vào|tien vao|tiền về|tien ve|ghi có|ghi co|cộng tiền|cong tien|vào tài khoản|vao tai khoan|vào tk|vao tk|số dư tăng|so du tang|credit|received)(?![\p{L}])"""
+        """(?<![\p{L}])(nhận tiền|nhan tien|tiền vào|tien vao|tiền về|tien ve|ghi có|ghi co|cộng tiền|cong tien|số dư tăng|so du tang|credit|received)(?![\p{L}])"""
     )
 
     // Explicit "(+)150.000" or "+ 250,000 VND" (formatted thousands or unformatted with explicit currency unit)
     private val EXPLICIT_PLUS_REGEX = Regex(
-        """(?:\(\+\)|\+)\s*(?:([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?|([0-9]{4,})\s*(?:VND|VNĐ|đ|d)\b)""",
+        """(?:\(\+\)|\+)\s*(?:([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?(?![\p{L}])|([0-9]{4,})\s*(?:VND|VNĐ|đ|d)\b)(?!\s*(?:điểm|diem|points?|km|%))""",
         RegexOption.IGNORE_CASE
     )
 
     // "Nhan 500000 VND", "cong 2.500.000 d", "ghi co 500,000 VND", "nhận được +150.000đ"
     private val CREDIT_VERB_AMOUNT_REGEX = Regex(
-        """(?<![\p{L}])(?:nhận|nhan|cộng|cong|ghi có|ghi co|credit|received|vào|vao)(?![\p{L}])\s*(?:được|duoc)?\s*(?:\(\+\)|\+)?\s*$AMOUNT_GROUP\s*(?:VND|VNĐ|đ|d)?""",
+        """(?<![\p{L}])(?:nhận|nhan|cộng|cong|ghi có|ghi co|credit|received|vào|vao)(?![\p{L}])\s*(?:được|duoc)?\s*(?:\(\+\)|\+)?\s*$AMOUNT_GROUP\s*(?:VND|VNĐ|đ|d)?(?![\p{L}])(?!\s*(?:điểm|diem|points?|km|%))""",
         RegexOption.IGNORE_CASE
     )
 
     // Fallback: formatted amount anywhere — chỉ dùng khi có cụm credit mạnh
     // và số đó không phải số dư (xem isBalanceLabelled).
     private val FALLBACK_AMOUNT_REGEX = Regex(
-        """([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?""",
+        """([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?(?![\p{L}])(?!\s*(?:điểm|diem|points?|km|%))""",
         RegexOption.IGNORE_CASE
     )
 
@@ -121,6 +124,8 @@ object BankNotificationParser {
             .replace("nguoi nhan", " ")
             .replace("nhận diện", " ")
             .replace("nhan dien", " ")
+            // Đợt 12: "credit card statement" không phải tín hiệu tiền vào.
+            .replace("credit card", " ")
 
     /** Số tiền nằm ngay sau nhãn số dư thì là số dư, không phải tiền vào. */
     private fun isBalanceLabelled(lowerContent: String, matchStart: Int): Boolean {
@@ -154,7 +159,7 @@ object BankNotificationParser {
     }
 
     private val MEMO_PATTERNS = listOf(
-        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.,\n|]+)""", RegexOption.IGNORE_CASE),
         Regex("""(?:tu|từ|from)\s+([A-Za-z0-9\s]+?)(?:den|đến|toi|tới|vao|vào|\.|\|)""", RegexOption.IGNORE_CASE)
     )
 
@@ -211,7 +216,7 @@ object BankNotificationParser {
     }
 
     const val DEFAULT_AMOUNT_REGEX = """[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?"""
-    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+([^.,\n|]+)"""
+    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.,\n|]+)"""
     const val DEFAULT_TXID_REGEX = """(?<![\p{L}])(?:Ma GD|Mã GD|GD|FT|Ref|Trace)(?![\p{L}])[:\s#]*([A-Za-z0-9]{6,24})"""
 
     /**
@@ -227,10 +232,18 @@ object BankNotificationParser {
     ): ParsedNotification? {
         val fullContent = "$title\n$text\n$bigText".trim()
         val lowerContent = fullContent.lowercase()
-        val signalContent = stripFalseCreditPhrases(lowerContent)
+        // Đợt 12: tín hiệu credit/số tiền/mã GD chỉ quét NGOÀI đoạn memo.
+        // Memo là chữ người gửi tự viết: chuyển tiền đi ghi ND "tien ve
+        // roi" / "nhan 500.000 VND tien hang" trước đây báo thành tiền
+        // về (sai cả chiều lẫn số tiền), mã kiểu FT... trong memo bị
+        // nhận làm mã GD thật rồi dedupe chặn giao dịch thật sau. Blank
+        // giữ nguyên độ dài nên offset nhãn số dư không lệch. Memo vẫn
+        // trích từ toàn văn ở dưới.
+        val scanContent = MemoSegment.blank(fullContent)
+        val signalContent = stripFalseCreditPhrases(MemoSegment.blank(lowerContent))
 
-        val explicitAmount = explicitCreditAmount(fullContent)
-        val verbAmount = CREDIT_VERB_AMOUNT_REGEX.findAll(fullContent)
+        val explicitAmount = explicitCreditAmount(scanContent)
+        val verbAmount = CREDIT_VERB_AMOUNT_REGEX.findAll(scanContent)
             .firstNotNullOfOrNull { match ->
                 if (isBalanceLabelled(lowerContent, match.range.first)) null
                 else amountFromMatch(match)
@@ -290,15 +303,18 @@ object BankNotificationParser {
                     }
 
                     val txMatch = txIdRegex.find(fullContent)
-                    val extractedTxId = if (txMatch != null && txMatch.groupValues.size > 1) {
+                    val rawTxId = if (txMatch != null && txMatch.groupValues.size > 1) {
                         txMatch.groupValues[1].trim()
                     } else if (txMatch != null) {
                         txMatch.value.trim()
                     } else {
-                        // Không có mã GD thật thì để rỗng: dedupe lớp (c) xử lý,
-                        // không sinh mã giả theo thời gian.
                         ""
                     }
+                    // Đợt 12: như đường mặc định (đợt 8), mã GD phải chứa
+                    // chữ số — "Ref chuyen tien" trích "chuyen" làm mã thì
+                    // dedupe lớp (b) nuốt vĩnh viễn mọi credit sau có cùng
+                    // cụm. Không đạt thì để rỗng cho dedupe lớp (c) xử lý.
+                    val extractedTxId = rawTxId.takeIf { id -> id.any { it.isDigit() } } ?: ""
 
                     ParsedNotification(
                         amountMinor = parsedAmount,
@@ -321,11 +337,22 @@ object BankNotificationParser {
         //    cuối cùng mới fallback số tiền trong text khi có cụm credit mạnh
         //    và số đó không mang nhãn số dư.
         val fallbackAmount = if (hasStrongCredit) {
-            FALLBACK_AMOUNT_REGEX.findAll(fullContent)
-                .firstNotNullOfOrNull { match ->
-                    if (isBalanceLabelled(lowerContent, match.range.first)) null
-                    else amountFromMatch(match)
+            // Đợt 12: ứng viên dính chữ số ngay phía trước là mảnh của số
+            // điện thoại/tài khoản dài hơn ("0901.234.567" chứa mảnh
+            // "901.234.567") — bỏ. Trong các ứng viên còn lại, ưu tiên số
+            // có đơn vị tiền đi kèm thay vì số format-nghìn đầu tiên bất kỳ.
+            val candidates = FALLBACK_AMOUNT_REGEX.findAll(scanContent)
+                .filter { match ->
+                    match.range.first == 0 || !scanContent[match.range.first - 1].isDigit()
                 }
+                .filter { match -> !isBalanceLabelled(lowerContent, match.range.first) }
+                .mapNotNull { match ->
+                    amountFromMatch(match)?.let { amount ->
+                        amount to (match.value.trimEnd().lastOrNull()?.isLetter() == true)
+                    }
+                }
+                .toList()
+            (candidates.firstOrNull { it.second } ?: candidates.firstOrNull())?.first
         } else {
             null
         }
@@ -351,7 +378,7 @@ object BankNotificationParser {
         }
 
         // 6. Extract transaction ID (ứng viên phải chứa chữ số, đợt 8).
-        val txId = extractTxId(fullContent)
+        val txId = extractTxId(scanContent)
         // txId rỗng nghĩa là thông báo không có mã GD thật (dedupe lớp c).
 
         return ParsedNotification(

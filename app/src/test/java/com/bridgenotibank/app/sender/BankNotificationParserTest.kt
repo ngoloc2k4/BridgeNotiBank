@@ -430,6 +430,108 @@ class BankNotificationParserTest {
         assertNull("Thanh toán trừ tiền ngoài memo vẫn phải bị chặn", debit2)
     }
 
+    // Đợt 12: tín hiệu credit trong memo (chữ người gửi tự viết) không
+    // được biến chuyển tiền đi thành tiền về.
+    @Test
+    fun testCreditSignalInMemoDoesNotFakeCredit() {
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.VCB",
+                title = "VCB Digibank",
+                text = "Chuyen khoan 200.000 VND thanh cong. ND: tien ve roi nhe",
+                bigText = ""
+            )
+        )
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.VCB",
+                title = "VCB Digibank",
+                text = "Chuyen khoan 200.000 VND thanh cong. ND: nhan 500.000 VND tien hang",
+                bigText = ""
+            )
+        )
+        // Mã kiểu FT... trong memo không phải mã GD thật.
+        val credit = BankNotificationParser.parseNotification(
+            packageName = "com.mbmobile",
+            title = "MBBank",
+            text = "TK 1234567890 | GD: +500,000 VND | ND: FT1234567890 thanh toan",
+            bigText = ""
+        )
+        assertNotNull(credit)
+        assertEquals("", credit?.txId)
+    }
+
+    // Đợt 12: cụm mơ hồ chiều / sao kê thẻ / điểm khuyến mãi không báo giả.
+    @Test
+    fun testAmbiguousPhrasesDoNotFakeCredit() {
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.VCB",
+                title = "VCB Digibank",
+                text = "Da chuyen 500.000 VND vao tai khoan NGUYEN VAN A thanh cong. So du: 1.000.000 VND",
+                bigText = ""
+            )
+        )
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.VCB",
+                title = "VCB Digibank",
+                text = "Credit card statement: 5.000.000 VND due 15/01",
+                bigText = ""
+            )
+        )
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.mservice.momopay",
+                title = "MoMo",
+                text = "Nhan ngay +500.000 diem khi mo the",
+                bigText = ""
+            )
+        )
+        assertNull(
+            BankNotificationParser.parseNotification(
+                packageName = "com.mservice.momopay",
+                title = "MoMo",
+                text = "Bạn được cộng +500.000 điểm thưởng",
+                bigText = ""
+            )
+        )
+    }
+
+    // Đợt 12: fallback không bắt mảnh số điện thoại, ưu tiên số có đơn vị.
+    @Test
+    fun testFallbackSkipsPhoneFragment() {
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.VCB",
+            title = "VCB Digibank",
+            text = "Tien vao tai khoan. Lien he 0901.234.567. So tien: 500.000 VND",
+            bigText = ""
+        )
+        assertNotNull(result)
+        assertEquals(500_000L, result?.amountMinor)
+    }
+
+    // Đợt 12: txId đường custom cũng phải chứa chữ số như đường mặc định.
+    @Test
+    fun testCustomTxIdWithoutDigitIsDropped() {
+        val customConfig = com.bridgenotibank.app.storage.CustomAppRegexConfig(
+            packageName = "com.custom.bank",
+            amountRegex = """tien ve\s*:\s*([0-9.]+)""",
+            memoRegex = "",
+            txIdRegex = ""
+        )
+        val result = BankNotificationParser.parseNotification(
+            packageName = "com.custom.bank",
+            title = "Custom Bank",
+            text = "Tien ve: 500.000 Ref chuyen tien",
+            bigText = "",
+            customConfig = customConfig
+        )
+        assertNotNull(result)
+        assertEquals(500_000L, result?.amountMinor)
+        assertEquals("", result?.txId)
+    }
+
     // Đợt 9: TEXT_LINES chỉ làm fallback khi bigText trống.
     @Test
     fun testNotificationTextFallback() {

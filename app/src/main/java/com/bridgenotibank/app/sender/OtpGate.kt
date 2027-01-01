@@ -15,12 +15,21 @@ package com.bridgenotibank.app.sender
 object MemoSegment {
 
     private val MEMO_SEGMENT_REGEX = Regex(
-        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content)[:\s]+[^.,\n|]*""",
+        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+[^.,\n|]*""",
         RegexOption.IGNORE_CASE
     )
 
     /** Text bỏ đoạn memo (thay bằng khoảng trắng để không dính từ hai phía). */
     fun strip(text: String): String = MEMO_SEGMENT_REGEX.replace(text, " ")
+
+    /**
+     * Đợt 12: như [strip] nhưng thay đoạn memo bằng khoảng trắng CÙNG
+     * ĐỘ DÀI, để offset của phần còn lại không lệch — parser quét tín
+     * hiệu credit/số tiền trên text này mà vẫn so nhãn số dư theo vị
+     * trí gốc được.
+     */
+    fun blank(text: String): String =
+        MEMO_SEGMENT_REGEX.replace(text) { match -> " ".repeat(match.value.length) }
 }
 
 /**
