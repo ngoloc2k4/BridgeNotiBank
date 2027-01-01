@@ -13,8 +13,9 @@ Cầu nối thông báo tiền vào (`credit`) từ **Sender** tới **Receiver/
 ```text
 [App ngân hàng] -> NotificationListener (chỉ mode SENDER)
   -> OtpGate fail-closed -> Parser credit fail-closed -> chống trùng 3 lớp
-  -> Hàng đợi giao hàng (retry 30 phút, trạng thái riêng từng kênh)
-       |- ntfy (payload mã hóa AES-256-GCM, cache bật cho giao dịch thật)
+  -> Hàng đợi giao hàng (retry 30 phút, trạng thái riêng từng kênh/từng máy)
+       |- ntfy fan-out: mỗi máy đã ghép một topic + khóa AES-256-GCM riêng
+       |    (cache bật cho giao dịch thật)
        |    -> Receiver/POS giữ stream bằng foreground service (push riêng)
        |    -> persist inbox trước khi báo, dedupe theo eventId
        '- Telegram Bot (bản ghi bền + thông báo điện thoại)
@@ -22,8 +23,12 @@ Cầu nối thông báo tiền vào (`credit`) từ **Sender** tới **Receiver/
 
 - **3 mode độc quyền**: SENDER đọc thông báo và forward; RECEIVER/POS chỉ nhận,
   không đọc/forward thông báo ngân hàng trên chính máy đó.
-- **Ghép đôi ntfy**: mã 8 ký tự, máy chính xác nhận thiết bị mới cấp khóa,
-  KDF PBKDF2, sổ thiết bị đã ghép, thu hồi = xoay kênh + khóa.
+- **Ghép đôi ntfy v4**: quét QR (bí mật ngẫu nhiên 256-bit, HKDF, mỗi QR chỉ
+  dùng cho 1 máy) hoặc nhập mã 8 ký tự dự phòng (PBKDF2). Máy chính xác nhận
+  thiết bị mới cấp **topic + khóa riêng cho chính máy đó**; sổ thiết bị hiện
+  trạng thái từng máy, thu hồi/đổi khóa một máy không ảnh hưởng máy còn lại.
+  Máy bản cũ/kênh dùng chung cũ phải cập nhật và ghép lại, không được cấp
+  khóa âm thầm.
 - **Không mất khi chập mạng ngắn**: sender retry theo một lịch duy nhất trong
   30 phút; receiver lấy bù từ cache ntfy bằng `since=lastSyncId`, cursor chỉ
   tiến sau khi persist. Quá hạn hiện FAILED trên dashboard, không mất im lặng.
