@@ -80,7 +80,9 @@ object DeliveryRetryPolicy {
      */
     fun nextAttemptAt(item: DeliveryItem, nowMs: Long, retryAfterMs: Long? = null): Long? {
         val deadline = deadline(item.createdAt)
-        if (nowMs > deadline) return null
+        // >= chứ không >: thử đúng ở deadline mà fail thì FAILED, hẹn
+        // tiếp về chính deadline sẽ thành vòng lặp thử lại vô hạn.
+        if (nowMs >= deadline) return null
         // Đợt 12: lịch mặc định 30s/1m/2m/4m/8m/15m cộng dồn tới phút
         // 15,5 rồi hẹn tiếp phút 30,5 — trước đây vượt deadline nên dòng
         // FAILED ngay ở phút ~15,5, cửa sổ "30 phút" thực tế chỉ còn nửa.

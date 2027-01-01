@@ -106,11 +106,19 @@ class DeliveryQueueTest {
         repo.enqueue(item(createdAt = created))
         val failing = ChannelSender { DeliveryResult.Retryable("mất mạng") }
 
-        // Thử ở 29:50: lần hẹn tiếp theo (+30s) vượt cửa sổ -> FAILED ngay.
-        val summary = flusher(ntfy = failing).flush(nowMs = created + 29 * 60_000L + 50_000L)
+        // Đợt 12: thử ở 29:50 fail -> còn một lần thử cuối đúng deadline
+        // 30:00 (kẹp lịch), chưa FAILED.
+        var summary = flusher(ntfy = failing).flush(nowMs = created + 29 * 60_000L + 50_000L)
+        assertEquals(0, summary.failed)
+        var row = repo.find("NT-1", DeliveryChannel.NTFY)!!
+        assertEquals(DeliveryStatus.PENDING, row.status)
+        assertEquals(created + DeliveryRetryPolicy.WINDOW_MS, row.nextAttemptAt)
 
+        // Thử cuối ở đúng 30:00 vẫn fail -> FAILED, không hẹn vòng lặp.
+        summary = flusher(ntfy = failing).flush(nowMs = created + DeliveryRetryPolicy.WINDOW_MS)
         assertEquals(1, summary.failed)
-        assertEquals(DeliveryStatus.FAILED, repo.find("NT-1", DeliveryChannel.NTFY)?.status)
+        row = repo.find("NT-1", DeliveryChannel.NTFY)!!
+        assertEquals(DeliveryStatus.FAILED, row.status)
     }
 
     @Test
