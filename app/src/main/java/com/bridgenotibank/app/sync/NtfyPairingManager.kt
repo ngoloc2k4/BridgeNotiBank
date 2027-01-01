@@ -699,17 +699,30 @@ object NtfyPairingManager {
                             }
                             try {
                                 val obj = JSONObject(plainJson)
-                                val protocolVersion = obj.optInt("protocolVersion", 0)
-                                if (protocolVersion < CryptoHelper.PAIRING_PROTOCOL_VERSION) {
-                                    failOnce(
-                                        "Máy chính đang dùng bản cũ chưa có khóa riêng từng máy. " +
-                                            "Hãy cập nhật app trên máy chính lên bản mới nhất rồi ghép lại."
-                                    )
+                                // Đợt 15: validate GRANT thuần TRƯỚC khi
+                                // ACK/lưu/báo thành công. GRANT hỏng
+                                // (protocol >4, topic/khóa/serverUrl
+                                // rỗng/sai, mã máy không khớp) thì báo
+                                // lỗi rõ, không ACK, không lưu, không
+                                // báo thành công giả.
+                                val validated = GrantValidator.validate(
+                                    protocolVersion = obj.optInt("protocolVersion", 0),
+                                    channelTopic = obj.optString("channelTopic"),
+                                    aesKeyBase64 = obj.optString("aesKey"),
+                                    serverUrl = obj.optString("serverUrl"),
+                                    grantDeviceId = obj.optString("deviceId"),
+                                    expectedDeviceId = deviceId,
+                                    fallbackServerUrl = effectiveBaseUrl
+                                )
+                                if (validated is GrantValidator.Result.Error) {
+                                    Log.w(TAG, "GRANT v4 rejected by validation")
+                                    failOnce(validated.message)
                                     return@subscribeJsonStream false
                                 }
-                                val channelTopic = obj.getString("channelTopic")
-                                val aesKeyBase64 = obj.getString("aesKey")
-                                val srvUrl = obj.optString("serverUrl", effectiveBaseUrl)
+                                val grant = (validated as GrantValidator.Result.Ok).grant
+                                val channelTopic = grant.channelTopic
+                                val aesKeyBase64 = grant.aesKeyBase64
+                                val srvUrl = grant.serverUrl
                                 // Đợt 7: ACK kiểm Result + retry giãn
                                 // cách trên thread nền, không chặn stream
                                 // hay onSuccess. Host chỉ nhận ACK đầu

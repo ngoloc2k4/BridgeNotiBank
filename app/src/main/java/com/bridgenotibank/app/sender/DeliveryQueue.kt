@@ -117,17 +117,26 @@ object DeliveryRetryPolicy {
 
 class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
 
-    /** Enqueue một dòng; trùng (event_id, channel, device_id) bị bỏ qua. Trả true nếu thêm mới. */
+    /**
+     * Enqueue một dòng; trùng (event_id, channel, device_id) bị bỏ qua.
+     * Trả true nếu thêm mới. Đợt 15: tôn trọng status/lastError của item
+     * để dòng FAILED "không có đích" ghi thẳng trạng thái cuối hiển thị
+     * được, thay vì bị ép thành PENDING rồi worker mới đánh FAILED.
+     */
     @Synchronized
     fun enqueue(item: DeliveryItem): Boolean {
         val values = ContentValues().apply {
             put("event_id", item.eventId)
             put("channel", item.channel.name)
             put("device_id", item.deviceId)
-            put("status", DeliveryStatus.PENDING.name)
-            put("attempts", 0)
-            put("next_attempt_at", item.createdAt)
+            put("status", item.status.name)
+            put("attempts", item.attempts)
+            put(
+                "next_attempt_at",
+                if (item.nextAttemptAt > 0L) item.nextAttemptAt else item.createdAt
+            )
             put("created_at", item.createdAt)
+            put("last_error", item.lastError)
             put("bank_label", item.bankLabel)
             put("amount_minor", item.amountMinor)
             put("memo", item.memo)
@@ -421,6 +430,19 @@ class DeliveryFlusher(
  */
 object DeliveryFanOut {
 
+    const val ERROR_NO_NTFY_DESTINATION =
+        "Kênh ntfy đang bật nhưng chưa ghép máy nhận nào: giao dịch không tới được POS/Receiver"
+    const val ERROR_NO_TELEGRAM_DESTINATION =
+        "Kênh Telegram đang bật nhưng thiếu Bot Token hoặc Chat ID: giao dịch không gửi được Telegram"
+
+    /**
+     * [telegramEnabled] = Telegram sẵn sàng gửi thật (đã có token/chat).
+     * Đợt 15 (mục 8): [ntfyChannelEnabled]/[telegramChannelEnabled] là cờ
+     * kênh đang bật; kênh bật mà không có đích nào thì tạo dòng FAILED
+     * hiển lý do ngay trong cùng transaction claim, thay vì claim commit
+     * rồi mất im lặng phía POS/Telegram. Kênh tắt hẳn thì không tạo
+     * dòng nào (tắt là chủ ý, không phải lỗi). Dedupe/claim không đổi.
+     */
     fun itemsFor(
         eventId: String,
         createdAt: Long,
@@ -431,7 +453,9 @@ object DeliveryFanOut {
         timestampMs: Long,
         sourcePackage: String,
         ntfyDeviceIds: List<String>,
-        telegramEnabled: Boolean
+        telegramEnabled: Boolean,
+        ntfyChannelEnabled: Boolean = false,
+        telegramChannelEnabled: Boolean = false
     ): List<DeliveryItem> {
         fun base(channel: DeliveryChannel, deviceId: String) = DeliveryItem(
             eventId = eventId,
@@ -446,11 +470,28 @@ object DeliveryFanOut {
             sourcePackage = sourcePackage
         )
         val items = mutableListOf<DeliveryItem>()
-        for (deviceId in ntfyDeviceIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+        val distinctDeviceIds =
+            ntfyDeviceIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        for (deviceId in distinctDeviceIds) {
             items.add(base(DeliveryChannel.NTFY, deviceId))
+        }
+        if (distinctDeviceIds.isEmpty() && ntfyChannelEnabled) {
+            items.add(
+                base(DeliveryChannel.NTFY, "").copy(
+                    status = DeliveryStatus.FAILED,
+                    lastError = ERROR_NO_NTFY_DESTINATION
+                )
+            )
         }
         if (telegramEnabled) {
             items.add(base(DeliveryChannel.TELEGRAM, ""))
+        } else if (telegramChannelEnabled) {
+            items.add(
+                base(DeliveryChannel.TELEGRAM, "").copy(
+                    status = DeliveryStatus.FAILED,
+                    lastError = ERROR_NO_TELEGRAM_DESTINATION
+                )
+            )
         }
         return items
     }

@@ -540,4 +540,68 @@ class DeliveryQueueTest {
             repo.find("NT-fan", DeliveryChannel.NTFY, "pos-1")?.status
         )
     }
+
+    // Đợt 15 mục 8: kênh bật mà không đích -> FAILED hiển lý do.
+    @Test
+    fun `ntfy bat chua ghep may nao tao dong FAILED hien ly do`() {
+        val items = DeliveryFanOut.itemsFor(
+            eventId = "NT-nodest", createdAt = 1_000_000L, bankLabel = "MB Bank",
+            amountMinor = 150_000L, memo = "BAN HANG", txId = "MB123",
+            timestampMs = 1_000_000L, sourcePackage = "com.mbmobile",
+            ntfyDeviceIds = emptyList(), telegramEnabled = false,
+            ntfyChannelEnabled = true, telegramChannelEnabled = false
+        )
+        assertEquals(1, items.size)
+        assertEquals(DeliveryStatus.FAILED, items[0].status)
+        assertEquals(DeliveryFanOut.ERROR_NO_NTFY_DESTINATION, items[0].lastError)
+        // Ghi thẳng FAILED vào DB, worker không claim gửi dòng này.
+        assertTrue(repo.enqueue(items[0]))
+        val row = repo.find("NT-nodest", DeliveryChannel.NTFY)!!
+        assertEquals(DeliveryStatus.FAILED, row.status)
+        assertEquals(DeliveryFanOut.ERROR_NO_NTFY_DESTINATION, row.lastError)
+        assertNull(repo.claimNextDue(2_000_000L))
+        assertEquals(1, repo.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.FAILED))
+    }
+
+    @Test
+    fun `telegram bat thieu token tao FAILED ca hai thieu hai dong`() {
+        val items = DeliveryFanOut.itemsFor(
+            eventId = "NT-nodest2", createdAt = 1_000_000L, bankLabel = "MB Bank",
+            amountMinor = 150_000L, memo = null, txId = "",
+            timestampMs = 1_000_000L, sourcePackage = "com.mbmobile",
+            ntfyDeviceIds = emptyList(), telegramEnabled = false,
+            ntfyChannelEnabled = true, telegramChannelEnabled = true
+        )
+        assertEquals(2, items.size)
+        assertTrue(items.all { it.status == DeliveryStatus.FAILED })
+        assertEquals(
+            DeliveryFanOut.ERROR_NO_TELEGRAM_DESTINATION,
+            items.first { it.channel == DeliveryChannel.TELEGRAM }.lastError
+        )
+    }
+
+    @Test
+    fun `kenh tat han khong tao dong FAILED va co dich thi gui binh thuong`() {
+        // Cả hai kênh tắt: chủ ý tắt, không dòng nào.
+        assertEquals(
+            0,
+            DeliveryFanOut.itemsFor(
+                eventId = "NT-off", createdAt = 1_000_000L, bankLabel = "MB",
+                amountMinor = 1L, memo = null, txId = "", timestampMs = 1_000_000L,
+                sourcePackage = "com.mbmobile", ntfyDeviceIds = emptyList(),
+                telegramEnabled = false
+            ).size
+        )
+        // Có máy ghép + Telegram sẵn sàng: chỉ dòng PENDING như cũ.
+        val ok = DeliveryFanOut.itemsFor(
+            eventId = "NT-ok", createdAt = 1_000_000L, bankLabel = "MB",
+            amountMinor = 1L, memo = null, txId = "", timestampMs = 1_000_000L,
+            sourcePackage = "com.mbmobile", ntfyDeviceIds = listOf("pos-1"),
+            telegramEnabled = true, ntfyChannelEnabled = true,
+            telegramChannelEnabled = true
+        )
+        assertEquals(2, ok.size)
+        assertTrue(ok.all { it.status == DeliveryStatus.PENDING && it.lastError == null })
+    }
+
 }

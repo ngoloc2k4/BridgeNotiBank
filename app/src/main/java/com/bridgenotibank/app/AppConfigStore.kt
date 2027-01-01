@@ -55,7 +55,7 @@ class AppConfigStore(
             return if (!saved.isNullOrBlank()) {
                 saved
             } else {
-                val def = "pos-${Build.MODEL.replace(" ", "-").lowercase()}-${UUID.randomUUID().toString().take(6)}"
+                val def = newDeviceId(Build.MODEL, UUID.randomUUID().toString())
                 prefs.edit().putString(KEY_DEVICE_ID, def).apply()
                 def
             }
@@ -320,6 +320,20 @@ class AppConfigStore(
 
     companion object {
         private const val TAG = "AppConfigStore"
+
+        /**
+         * Đợt 15 (mục 10): mã máy mới sinh suffix 12 ký tự hex (48-bit)
+         * thay vì 6 ký tự (24-bit, dễ trùng/giả). Chỉ áp dụng khi máy
+         * chưa có mã: mã đã lưu của máy đã ghép giữ nguyên, không phải
+         * ghép lại. Thuần để test.
+         */
+        fun newDeviceId(model: String, uuid: String): String {
+            val suffix = uuid.replace("-", "").lowercase()
+                .filter { it in '0'..'9' || it in 'a'..'f' }
+                .take(12)
+                .padEnd(12, '0')
+            return "pos-${model.replace(" ", "-").lowercase()}-$suffix"
+        }
         private const val ENC_PREFIX = "enc:v1:"
         private const val KEY_SECRET_ERROR = "secret_error"
         const val DEFAULT_TELEGRAM_TEMPLATE = """🔔 <b>BIẾN ĐỘNG SỐ DƯ (+{amount})</b>

@@ -43,7 +43,11 @@ class ReceiverCoordinator(
      */
     fun processEvent(
         event: InboxEvent,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        // Đợt 15: giờ đã sửa lệch theo server ntfy, chỉ dùng để phân
+        // loại tin muộn. Quiet hours/lưu trữ vẫn theo đồng hồ máy nhận
+        // ([nowMs]) vì lịch im lặng là giờ tường người dùng đặt.
+        lateCheckNowMs: Long = nowMs
     ): ReceiverEventResult {
         // 1. Durable SQLite commit
         val isNew = inboxRepo.persistEvent(event, nowMs)
@@ -61,7 +65,7 @@ class ReceiverCoordinator(
         }
 
         // 3. Evaluate 5-minute late cutoff
-        val ageMs = nowMs - event.observedAt
+        val ageMs = lateCheckNowMs - event.observedAt
         if (ageMs > LATE_EVENT_CUTOFF_MS) {
             runCatching { silentNotificationPoster?.invoke(event) }
             return ReceiverEventResult.Silenced(event.eventId, SilenceReason.LATE_EVENT)
