@@ -328,10 +328,10 @@ class QuietHoursSchedulerTest {
         val ok = scheduler.replaceSchedules(
             mapOf(
                 AppMode.RECEIVER to listOf(
-                    QuietHoursInterval(AppMode.RECEIVER, Calendar.TUESDAY, 10 * 60, 11 * 60, true)
+                    QuietHoursInterval(mode = AppMode.RECEIVER, dayOfWeek = Calendar.TUESDAY, startMinute = 10 * 60, endMinute = 11 * 60, enabled = true)
                 ),
                 AppMode.POS to listOf(
-                    QuietHoursInterval(AppMode.POS, Calendar.TUESDAY, 9999, 11 * 60, true)
+                    QuietHoursInterval(mode = AppMode.POS, dayOfWeek = Calendar.TUESDAY, startMinute = 9999, endMinute = 11 * 60, enabled = true)
                 )
             )
         )
@@ -346,7 +346,7 @@ class QuietHoursSchedulerTest {
     fun `replaceSchedules thanh cong thay ca ba mode va chuan hoa end`() {
         val ok = scheduler.replaceSchedules(
             listOf(AppMode.SENDER, AppMode.POS, AppMode.RECEIVER).associateWith { mode ->
-                listOf(QuietHoursInterval(mode, Calendar.MONDAY, 22 * 60, 0, true))
+                listOf(QuietHoursInterval(mode = mode, dayOfWeek = Calendar.MONDAY, startMinute = 22 * 60, endMinute = 0, enabled = true))
             }
         )
         assertTrue(ok)
