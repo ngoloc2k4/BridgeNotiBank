@@ -1,6 +1,8 @@
 package com.bridgenotibank.app.update
 
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.MessageDigest
 
 /**
@@ -79,6 +81,44 @@ object AppUpdateVerifier {
             expected.toByteArray(Charsets.US_ASCII),
             actual.toByteArray(Charsets.US_ASCII)
         )
+    }
+
+    /**
+     * Đợt 16: trần kích thước tải cập nhật. APK hiện ~0,7 MB (debug
+     * ~3,4 MB); 50 MB là dư rộng mà vẫn chặn server/CDN trả file khổng
+     * lồ làm đầy bộ nhớ máy. File .sha256 chỉ ~100 byte, trần 8 KB.
+     */
+    const val MAX_APK_BYTES: Long = 50L * 1024 * 1024
+    const val MAX_CHECKSUM_BYTES: Int = 8 * 1024
+
+    /**
+     * Copy [input] sang [output] tối đa [maxBytes]; vượt trần thì ném
+     * IllegalStateException (caller xóa file dở, fail-closed như cũ).
+     * Trả số byte đã copy. Không đóng stream.
+     */
+    fun copyCapped(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException(
+                    "File cập nhật vượt trần ${maxBytes / (1024 * 1024)} MB, đã chặn tải"
+                )
+            }
+            output.write(buffer, 0, read)
+        }
+        return total
+    }
+
+    /** Đọc text tối đa [maxBytes] byte UTF-8; vượt trần thì ném lỗi. */
+    fun readTextCapped(input: InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        copyCapped(input, out, maxBytes.toLong())
+        return out.toString(Charsets.UTF_8.name())
     }
 
     sealed class ArchiveDecision {

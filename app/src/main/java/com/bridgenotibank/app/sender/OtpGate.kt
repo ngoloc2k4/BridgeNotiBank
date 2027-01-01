@@ -15,7 +15,10 @@ package com.bridgenotibank.app.sender
 object MemoSegment {
 
     private val MEMO_SEGMENT_REGEX = Regex(
-        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+[^.,\n|]*""",
+        // Đợt 16: cùng ranh giới memo với parser (phẩy trong memo được
+        // giữ, dừng trước nhãn Ma GD/Ref/Số dư sau phẩy/chấm) để phần
+        // memo sau phẩy vẫn bị blank khỏi quét tín hiệu credit/debit.
+        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+[^.\n|]*?(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)""",
         RegexOption.IGNORE_CASE
     )
 

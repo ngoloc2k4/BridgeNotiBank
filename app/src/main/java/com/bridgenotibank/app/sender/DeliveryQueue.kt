@@ -228,7 +228,16 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
         })
     }
 
-    /** Dòng PENDING quá cửa sổ 30 phút -> FAILED, kể cả khi chưa có mạng để flush. */
+    /**
+     * Dòng PENDING quá cửa sổ 30 phút -> FAILED, kể cả khi chưa có mạng
+     * để flush. Đợt 16: không đánh FAILED dòng đang trong lease gửi dở
+     * (next_attempt_at bị claim đẩy về tương lai, còn lịch retry thật
+     * luôn bị kẹp <= deadline nên quá hạn mà next_attempt_at > now chỉ
+     * có thể là lease) — trước đây expireOverdue chạy song song lúc gửi
+     * chốt FAILED, rồi markSent không ghi đè được trạng thái cuối nên
+     * tin đã gửi thành công vẫn hiện FAILED. Lease hết hạn mà chưa chốt
+     * thì lượt expire sau xử lý như thường.
+     */
     @Synchronized
     fun expireOverdue(nowMs: Long): Int {
         val values = ContentValues().apply {
@@ -237,8 +246,11 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
         }
         return dbHelper.writableDatabase.update(
             TABLE, values,
-            "status = 'PENDING' AND created_at < ?",
-            arrayOf((nowMs - DeliveryRetryPolicy.WINDOW_MS).toString())
+            "status = 'PENDING' AND created_at < ? AND next_attempt_at <= ?",
+            arrayOf(
+                (nowMs - DeliveryRetryPolicy.WINDOW_MS).toString(),
+                nowMs.toString()
+            )
         )
     }
 

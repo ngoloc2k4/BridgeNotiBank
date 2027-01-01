@@ -4271,7 +4271,9 @@ Yêu cầu:
                 "Tải checksum SHA-256 thất bại (HTTP ${conn.responseCode})"
             )
         }
-        return conn.inputStream.bufferedReader().use { it.readText() }
+        return conn.inputStream.use {
+            AppUpdateVerifier.readTextCapped(it, AppUpdateVerifier.MAX_CHECKSUM_BYTES)
+        }
     }
 
     /** Tải APK xuống [dest]; HTTP lỗi là lỗi rõ, file dở do caller xóa. */
@@ -4286,7 +4288,10 @@ Yêu cầu:
         }
         conn.inputStream.use { input ->
             dest.outputStream().use { output ->
-                input.copyTo(output)
+                // Đợt 16: trần 50 MB, vượt là lỗi rõ + caller xóa file dở.
+                AppUpdateVerifier.copyCapped(
+                    input, output, AppUpdateVerifier.MAX_APK_BYTES
+                )
             }
         }
     }
