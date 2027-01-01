@@ -106,11 +106,19 @@ class DeliveryQueueTest {
         repo.enqueue(item(createdAt = created))
         val failing = ChannelSender { DeliveryResult.Retryable("mất mạng") }
 
-        // Thử ở 29:50: lần hẹn tiếp theo (+30s) vượt cửa sổ -> FAILED ngay.
-        val summary = flusher(ntfy = failing).flush(nowMs = created + 29 * 60_000L + 50_000L)
+        // Đợt 12: thử ở 29:50 fail -> còn một lần thử cuối đúng deadline
+        // 30:00 (kẹp lịch), chưa FAILED.
+        var summary = flusher(ntfy = failing).flush(nowMs = created + 29 * 60_000L + 50_000L)
+        assertEquals(0, summary.failed)
+        var row = repo.find("NT-1", DeliveryChannel.NTFY)!!
+        assertEquals(DeliveryStatus.PENDING, row.status)
+        assertEquals(created + DeliveryRetryPolicy.WINDOW_MS, row.nextAttemptAt)
 
+        // Thử cuối ở đúng 30:00 vẫn fail -> FAILED, không hẹn vòng lặp.
+        summary = flusher(ntfy = failing).flush(nowMs = created + DeliveryRetryPolicy.WINDOW_MS)
         assertEquals(1, summary.failed)
-        assertEquals(DeliveryStatus.FAILED, repo.find("NT-1", DeliveryChannel.NTFY)?.status)
+        row = repo.find("NT-1", DeliveryChannel.NTFY)!!
+        assertEquals(DeliveryStatus.FAILED, row.status)
     }
 
     @Test
@@ -480,6 +488,38 @@ class DeliveryQueueTest {
         assertEquals(1, sends.get())
         assertEquals(1, firstSummary!!.sent)
         assertEquals(DeliveryStatus.SENT, repo.find("NT-1", DeliveryChannel.TELEGRAM)?.status)
+    }
+
+    // Đợt 12: cửa sổ retry phải đủ 30 phút thật — lịch mặc định cộng
+    // dồn tới phút 15,5 rồi hẹn 15 phút nữa vượt deadline; trước đây
+    // dòng FAILED ngay ở phút ~15,5. Nay kẹp về đúng deadline.
+    @Test
+    fun `retry window clamps last attempt to deadline`() {
+        val created = 1_000_000L
+        val item = item(createdAt = created).copy(attempts = 6)
+        val at155 = created + 15 * 60_000L + 30_000L
+        assertEquals(
+            created + DeliveryRetryPolicy.WINDOW_MS,
+            DeliveryRetryPolicy.nextAttemptAt(item, at155)
+        )
+        // Đã qua deadline thì FAILED như cũ.
+        assertNull(
+            DeliveryRetryPolicy.nextAttemptAt(
+                item, created + DeliveryRetryPolicy.WINDOW_MS + 1L
+            )
+        )
+        // retryAfter của server (429) quá deadline: không kẹp sớm hơn
+        // lệnh server, FAILED như cũ.
+        assertNull(
+            DeliveryRetryPolicy.nextAttemptAt(item, at155, retryAfterMs = 20 * 60_000L)
+        )
+        // retryAfter ngắn hơn lịch mặc định không đổi lịch.
+        assertEquals(
+            created + 25 * 60_000L,
+            DeliveryRetryPolicy.nextAttemptAt(
+                item, created + 10 * 60_000L, retryAfterMs = 60_000L
+            )
+        )
     }
 
     @Test

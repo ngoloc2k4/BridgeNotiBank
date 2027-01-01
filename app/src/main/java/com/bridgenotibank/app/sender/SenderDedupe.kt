@@ -8,7 +8,11 @@ import java.text.Normalizer
 
 /**
  * Chống trùng 3 lớp ở nguồn (đợt 1):
- *  (a) cùng thông báo bị ngân hàng re-post/update: sbn.key + postTime đã xử lý thì bỏ qua;
+ *  (a) cùng thông báo bị ngân hàng re-post/update: sbn.key + postTime +
+ *      nội dung giao dịch (số tiền/mã GD/memo) đã xử lý thì bỏ qua. Đợt 12:
+ *      khóa chỉ sbn.key+postTime nuốt mọi giao dịch sau khi ngân hàng
+ *      update tại chỗ một notification id cố định (postTime giữ nguyên)
+ *      — giao dịch mới khác tiền/mã vẫn bị coi là re-post;
  *  (b) có mã giao dịch thật: dedupeKey = hash(package + txId), chặn vĩnh viễn;
  *  (c) không có mã giao dịch: hash(package + số tiền + memo chuẩn hóa), chỉ chặn
  *      trong cửa sổ [CONTENT_WINDOW_MS] (5 phút) để hai giao dịch thật giống hệt
@@ -27,8 +31,18 @@ import java.text.Normalizer
 object SenderDedupeKeys {
     const val CONTENT_WINDOW_MS: Long = 5 * 60 * 1000L
 
-    fun notificationKey(sbnKey: String, postTime: Long): String =
-        "notif:" + sha256Hex("$sbnKey|$postTime")
+    fun notificationKey(
+        sbnKey: String,
+        postTime: Long,
+        amountMinor: Long,
+        memo: String,
+        txId: String,
+        contentFingerprint: String = ""
+    ): String =
+        "notif:" + sha256Hex(
+            "$sbnKey|$postTime|$amountMinor|${txId.trim().uppercase()}|" +
+                "${normalizeMemo(memo)}|${contentFingerprint.trim().lowercase()}"
+        )
 
     fun txKey(packageName: String, txId: String): String =
         "tx:" + sha256Hex("${packageName.trim().lowercase()}|${txId.trim().uppercase()}")
@@ -138,7 +152,9 @@ class SenderDedupeStore(private val dbHelper: BridgeDatabaseHelper) {
         persist: (eventId: String) -> Unit
     ): DedupeClaim {
         val db = dbHelper.writableDatabase
-        val notifKey = SenderDedupeKeys.notificationKey(sbnKey, postTime)
+        val notifKey = SenderDedupeKeys.notificationKey(
+            sbnKey, postTime, amountMinor, memo, txId, contentFingerprint
+        )
         val txKey = txId.trim().takeIf { it.isNotBlank() }
             ?.let { SenderDedupeKeys.txKey(packageName, it) }
         val contentKey = SenderDedupeKeys.contentKey(

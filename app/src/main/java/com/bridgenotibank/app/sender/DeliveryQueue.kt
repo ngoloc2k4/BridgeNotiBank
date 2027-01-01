@@ -79,9 +79,21 @@ object DeliveryRetryPolicy {
      * lịch mặc định nếu dài hơn.
      */
     fun nextAttemptAt(item: DeliveryItem, nowMs: Long, retryAfterMs: Long? = null): Long? {
+        val deadline = deadline(item.createdAt)
+        // >= chứ không >: thử đúng ở deadline mà fail thì FAILED, hẹn
+        // tiếp về chính deadline sẽ thành vòng lặp thử lại vô hạn.
+        if (nowMs >= deadline) return null
+        // Đợt 12: lịch mặc định 30s/1m/2m/4m/8m/15m cộng dồn tới phút
+        // 15,5 rồi hẹn tiếp phút 30,5 — trước đây vượt deadline nên dòng
+        // FAILED ngay ở phút ~15,5, cửa sổ "30 phút" thực tế chỉ còn nửa.
+        // Nay kẹp lần hẹn mặc định về đúng deadline để còn một lần thử
+        // cuối ở phút 30. Riêng retryAfterMs (Telegram 429) là lệnh của
+        // server: hẹn sớm hơn chỉ ăn 429 tiếp, nên nếu server bắt chờ
+        // quá deadline thì FAILED như cũ, không kẹp.
+        val serverEarliest = nowMs + (retryAfterMs ?: 0L)
+        if (serverEarliest > deadline) return null
         val delay = maxOf(delayAfterAttempt(item.attempts), retryAfterMs ?: 0L)
-        val next = nowMs + delay
-        return if (next <= deadline(item.createdAt)) next else null
+        return minOf(nowMs + delay, deadline)
     }
 
     fun isExpired(item: DeliveryItem, nowMs: Long): Boolean = nowMs > deadline(item.createdAt)

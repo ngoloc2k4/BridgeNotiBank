@@ -65,6 +65,28 @@ class SenderDedupeStoreTest {
         )
     }
 
+    // Đợt 12: ngân hàng update tại chỗ một notification id cố định
+    // (sbn.key + postTime giữ nguyên) — giao dịch mới khác tiền/mã GD
+    // không bị lớp (a) nuốt; re-post y hệt vẫn bị chặn.
+    @Test
+    fun `updated notification with new transaction is not swallowed`() {
+        val first = claim(txId = "MB11111111", amount = 150_000L)
+        assertTrue(first is DedupeClaim.New)
+
+        val second = claim(
+            txId = "MB22222222", amount = 200_000L, memo = "BAN HANG 2",
+            nowMs = 20_000L
+        )
+        assertTrue(second is DedupeClaim.New)
+        assertNotEquals(
+            (first as DedupeClaim.New).eventId,
+            (second as DedupeClaim.New).eventId
+        )
+
+        val repost = claim(txId = "MB22222222", amount = 200_000L, memo = "BAN HANG 2", nowMs = 30_000L)
+        assertTrue(repost is DedupeClaim.Duplicate)
+    }
+
     @Test
     fun `same txId from another notification is duplicate forever`() {
         val first = claim(sbnKey = "key-1", txId = "MB12345678") as DedupeClaim.New
