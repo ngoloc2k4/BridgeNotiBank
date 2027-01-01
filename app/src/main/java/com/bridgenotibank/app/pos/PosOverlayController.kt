@@ -507,8 +507,9 @@ open class PosOverlayController(
         observedAt: Long = lastObservedAt,
         autoExpand: Boolean = false,
         autoCollapseMs: Long = 0L,
-        onReplayAudio: (() -> Unit)? = null,
-        isDemo: Boolean = false
+        isDemo: Boolean = false,
+        // onReplayAudio ở cuối để trailing lambda ở caller cũ còn đúng.
+        onReplayAudio: (() -> Unit)? = null
     ) {
         if (!canDrawOverlays()) return
 
