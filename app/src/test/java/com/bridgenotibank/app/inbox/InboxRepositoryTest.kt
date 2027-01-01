@@ -182,6 +182,11 @@ class InboxRepositoryTest {
             start + 999
         )
         repo.persistEvent(createEvent(1000, eventId = "old-1", observedAt = start - 1), start)
+        // Đợt 18: tin mẫu TEST- (dòng cũ sender thật) không tính tiền thật.
+        repo.persistEvent(
+            createEvent(1001, eventId = "TEST-abc123", observedAt = start + 1001),
+            start + 1001
+        )
         assertEquals(250, repo.countForwardedSince(start))
     }
 
@@ -226,5 +231,19 @@ class InboxRepositoryTest {
         assertEquals(last - 30 * day, InboxPrunePolicy.cutoffMs(0L, last))
         // Giờ lùi: không prune thêm gì ngoài mốc lần trước.
         assertEquals(last - 30 * day, InboxPrunePolicy.cutoffMs(last, last - 10 * day))
+    }
+
+    // Đợt 18: phân loại tin mẫu + mốc prune lưu đã chặn nhảy giờ.
+    @Test
+    fun `test event policy and trusted prune anchor`() {
+        assertTrue(TestEventPolicy.isTestEvent("TEST-abc123"))
+        assertFalse(TestEventPolicy.isTestEvent("evt-1"))
+        assertEquals("DEMO-STATION", TestEventPolicy.senderIdFor("TEST-abc123"))
+        assertEquals("SENDER-NTFY", TestEventPolicy.senderIdFor("evt-1"))
+        val day = 24L * 60 * 60 * 1000
+        val last = 1700000000000L
+        // Nhảy +1 năm: mốc lưu chỉ tiến 45 ngày, giờ đúng lại prune tiếp được.
+        assertEquals(last + 45 * day, InboxPrunePolicy.trustedNowMs(last, last + 365 * day))
+        assertTrue(InboxPrunePolicy.isDue(last + 45 * day, last + 46 * day))
     }
 }

@@ -147,4 +147,25 @@ class ReceiverCoordinatorTest {
         assertEquals(1, inboxRepo.countEvents("receiver-term"))
         assertEquals(3L, inboxRepo.getCursor("receiver-term"))
     }
+
+    // Đợt 18: như POS — Ting bật thì heads-up im lặng, tắt hết mới kêu.
+    @Test
+    fun `ting enabled posts heads-up silent instead of loud notification`() {
+        var loud = 0; var headsUpSilent = 0
+        val c = ReceiverCoordinator(
+            inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
+            dbHelper = dbHelper, audioPlayer = audioPlayer, ttsPlayer = null,
+            notificationPoster = { loud++ },
+            headsUpSilentNotificationPoster = { headsUpSilent++ }
+        )
+        val now = 1700000000000L
+        assertTrue(c.processEvent(makeEvent(301, observedAt = now), nowMs = now + 1000L)
+            is ReceiverEventResult.Alerted)
+        assertEquals(0, loud); assertEquals(1, headsUpSilent)
+        dbHelper.setTingTingEnabled(AppMode.RECEIVER, false)
+        dbHelper.setReceiverTtsEnabled(false)
+        assertTrue(c.processEvent(makeEvent(302, observedAt = now), nowMs = now + 2000L)
+            is ReceiverEventResult.Alerted)
+        assertEquals(1, loud); assertEquals(1, headsUpSilent)
+    }
 }

@@ -30,7 +30,10 @@ class PosCoordinator(
     private val audioPlayer: TingTingAudioPlayer,
     private val overlayController: PosOverlayController? = null,
     private val notificationFallback: ((InboxEvent) -> Unit)? = null,
-    private val silentNotificationFallback: ((InboxEvent) -> Unit)? = null
+    private val silentNotificationFallback: ((InboxEvent) -> Unit)? = null,
+    // Đợt 18: bản heads-up im lặng khi TingTing/TTS đã là nguồn tiếng,
+    // tránh chuông hệ thống + TingTing kêu đôi mỗi giao dịch.
+    private val headsUpSilentNotificationFallback: ((InboxEvent) -> Unit)? = null
 ) {
     companion object {
         const val HISTORY_LIMIT = 50
@@ -76,11 +79,21 @@ class PosCoordinator(
             return PosEventResult.Silenced(event.eventId, PosSilenceReason.QUIET_HOURS)
         }
 
-        // 6. Post notification FIRST so audio/overlay errors never block the alert bar
-        runCatching { notificationFallback?.invoke(event) }
+        // 6. Post notification FIRST so audio/overlay errors never block the alert bar.
+        // Đợt 18: TingTing/TTS bật thì notification phải im lặng (vẫn
+        // heads-up) — một nguồn tiếng duy nhất, không chuông đôi.
+        val tingEnabled = runCatching { dbHelper.isTingTingEnabled(AppMode.POS) }.getOrDefault(true)
+        val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }.getOrDefault(false)
+        runCatching {
+            if ((tingEnabled || ttsEnabled) && headsUpSilentNotificationFallback != null) {
+                headsUpSilentNotificationFallback.invoke(event)
+            } else {
+                notificationFallback?.invoke(event)
+            }
+        }
 
         var audioPlayed = false
-        if (runCatching { dbHelper.isTingTingEnabled(AppMode.POS) }.getOrDefault(true)) {
+        if (tingEnabled) {
             audioPlayed = runCatching {
                 audioPlayer.playForMode(
                     mode = AppMode.POS,

@@ -74,6 +74,8 @@ class PosOverlayController(
             10_000 + (eventId.hashCode() and 0x3FFFFFFF)
         private const val CHANNEL_ID = "pos_transaction_alerts_v3"
         private const val SILENT_CHANNEL_ID = "pos_transaction_alerts_silent"
+        // Đợt 18: heads-up nhưng không tiếng, khi TingTing/TTS là nguồn tiếng.
+        private const val HEADS_UP_SILENT_CHANNEL_ID = "pos_transaction_alerts_heads_up_silent"
 
         // Process-wide shared overlay state so MainActivity & NtfyReceiverService
         // can NEVER stack duplicate bubbles or popups on screen.
@@ -144,7 +146,9 @@ class PosOverlayController(
 
     fun showOrReplaceBanner(event: InboxEvent) {
         if (!canDrawOverlays()) {
-            postFallbackNotification(event)
+            // Coordinator đã post notification + chuông rồi; đây chỉ là
+            // bản cập nhật cùng notifId, không kêu lại.
+            postFallbackNotification(event, headsUpSilent = true)
             return
         }
 
@@ -236,7 +240,7 @@ class PosOverlayController(
                     tier1View = null
                     tier1Title = null
                     tier1Subtitle = null
-                    postFallbackNotification(event)
+                    postFallbackNotification(event, headsUpSilent = true)
                 }
             )
         }
@@ -900,7 +904,7 @@ class PosOverlayController(
         }
     }
 
-    fun postFallbackNotification(event: InboxEvent, silent: Boolean = false) {
+    fun postFallbackNotification(event: InboxEvent, silent: Boolean = false, headsUpSilent: Boolean = false) {
         val formatted = AmountFormatter.formatCredit(
             event.amountMinor.toString(),
             event.currency,
@@ -922,7 +926,11 @@ class PosOverlayController(
             )
         }
 
-        val targetChannel = if (silent) SILENT_CHANNEL_ID else CHANNEL_ID
+        val targetChannel = when {
+            silent -> SILENT_CHANNEL_ID
+            headsUpSilent -> HEADS_UP_SILENT_CHANNEL_ID
+            else -> CHANNEL_ID
+        }
         val notif = NotificationCompat.Builder(context, targetChannel)
             .setSmallIcon(com.bridgenotibank.app.R.drawable.ic_bell)
             .setContentTitle(title)
@@ -930,13 +938,14 @@ class PosOverlayController(
             .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .apply {
-                if (silent) {
+                if (silent || headsUpSilent) {
                     setSilent(true)
                 } else {
                     setDefaults(NotificationCompat.DEFAULT_ALL)
                 }
             }
-            .setOnlyAlertOnce(false)
+            // Đợt 18: cùng notifId post lại (attach overlay lỗi) không kêu lần hai.
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .apply { if (contentIntent != null) setContentIntent(contentIntent) }
             .build()
@@ -971,8 +980,20 @@ class PosOverlayController(
                 setSound(null, null)
                 enableVibration(false)
             }
+            // Đợt 18: IMPORTANCE_HIGH để còn heads-up, nhưng không tiếng/
+            // rung — TingTing/TTS là nguồn báo duy nhất.
+            val headsUpSilentChannel = NotificationChannel(
+                HEADS_UP_SILENT_CHANNEL_ID,
+                "Thông Báo Tiền Về (Chuông app)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Hiện nổi trên màn hình, tiếng do chuông TingTing/TTS của app phát"
+                setSound(null, null)
+                enableVibration(false)
+            }
             notificationManager.createNotificationChannel(channel)
             notificationManager.createNotificationChannel(silentChannel)
+            notificationManager.createNotificationChannel(headsUpSilentChannel)
         }
     }
 

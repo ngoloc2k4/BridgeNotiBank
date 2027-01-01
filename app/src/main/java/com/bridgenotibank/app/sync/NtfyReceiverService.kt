@@ -95,7 +95,8 @@ class NtfyReceiverService : Service() {
             ttsPlayer = ttsPlayer,
             modeProvider = { configStore.activeMode },
             notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
-            silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) }
+            silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) },
+            headsUpSilentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) }
         )
 
         posCoordinator = PosCoordinator(
@@ -105,7 +106,8 @@ class NtfyReceiverService : Service() {
             audioPlayer = audioPlayer,
             overlayController = overlayController,
             notificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = false) },
-            silentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = true) }
+            silentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = true) },
+            headsUpSilentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) }
         )
 
         createNotificationChannel()
@@ -348,7 +350,9 @@ class NtfyReceiverService : Service() {
                 recipientId = configStore.deviceId.ifBlank { "RECEIVER-DEVICE" },
                 eventId = eventId,
                 serverSequence = msg.time * 1000,
-                senderId = "SENDER-NTFY",
+                // Đợt 18: tin mẫu TEST- vẫn chuông/TTS để test, nhưng ghi
+                // DEMO-STATION để không cộng vào tổng tiền thật.
+                senderId = com.bridgenotibank.app.inbox.TestEventPolicy.senderIdFor(eventId),
                 sourcePackage = sourcePkg,
                 bankLabel = bank,
                 amountMinor = amountMinor,
@@ -401,7 +405,8 @@ class NtfyReceiverService : Service() {
                         ttsPlayer = ttsPlayer,
                         modeProvider = { configStore.activeMode },
                         notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
-                        silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) }
+                        silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) },
+                        headsUpSilentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) }
                     )
                 }
                 val res = receiverCoordinator?.processEvent(inboxEvent, lateCheckNowMs = lateCheckNowMs)
@@ -706,6 +711,7 @@ class NtfyReceiverService : Service() {
             inboxRepo.getRecentEvents(10)
                 .filter { ev ->
                     ev.senderId != "DEMO-STATION" &&
+                        !com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(ev.eventId) &&
                         ev.sourcePackage != "com.bank.demo" &&
                         (nowMs - ev.observedAt) in 0L..oneHourMs
                 }

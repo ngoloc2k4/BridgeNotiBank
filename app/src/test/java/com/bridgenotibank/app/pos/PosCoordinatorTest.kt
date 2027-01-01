@@ -153,4 +153,29 @@ class PosCoordinatorTest {
         assertEquals(1, inboxRepo.countEvents("pos-term-1"))
         assertEquals(201L, inboxRepo.getCursor("pos-term-1"))
     }
+
+    // Đợt 18: TingTing bật (mặc định setUp) -> notification heads-up im
+    // lặng, không chuông hệ thống kêu đôi; tắt cả Ting+TTS mới kêu.
+    @Test
+    fun `ting enabled posts heads-up silent instead of loud notification`() {
+        var loud = 0; var headsUpSilent = 0
+        val c = PosCoordinator(
+            inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
+            dbHelper = dbHelper, audioPlayer = audioPlayer,
+            notificationFallback = { loud++ },
+            headsUpSilentNotificationFallback = { headsUpSilent++ }
+        )
+        val now = 1700000000000L
+        val r = c.processEvent(makeEvent(301, observedAt = now), nowMs = now + 1000L)
+        assertTrue(r is PosEventResult.Alerted)
+        assertEquals(0, loud)
+        assertEquals(1, headsUpSilent)
+
+        dbHelper.setTingTingEnabled(AppMode.POS, false)
+        dbHelper.setReceiverTtsEnabled(false)
+        val r2 = c.processEvent(makeEvent(302, observedAt = now), nowMs = now + 2000L)
+        assertTrue(r2 is PosEventResult.Alerted)
+        assertEquals(1, loud)
+        assertEquals(1, headsUpSilent)
+    }
 }
