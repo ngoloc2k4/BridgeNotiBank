@@ -50,6 +50,12 @@ object AppUpdateChecker {
     private const val NOTIFICATION_ID = 19019
     private const val MAX_VERSION_JSON_BYTES = 64 * 1024
 
+    // Đợt 20: một lần kiểm tra tại một thời điểm. Kiểm tra thủ công,
+    // lúc mở app và lịch nền có thể chồng nhau: không khóa thì hai
+    // luồng cùng fetch, cùng ghi mốc/bản đã biết và cùng qua cửa
+    // shouldNotify trước khi luồng kia ghi lastNotified.
+    private val checkLock = Any()
+
     sealed class CheckResult {
         data class Success(val remote: AppUpdatePolicy.RemoteUpdate) : CheckResult()
         data class Failure(val message: String) : CheckResult()
@@ -60,7 +66,7 @@ object AppUpdateChecker {
      * kiểm tra; thành công thì lưu bản remote đã biết và nhắc im lặng
      * tối đa một lần cho mỗi phiên bản mới.
      */
-    fun performCheck(context: Context): CheckResult {
+    fun performCheck(context: Context): CheckResult = synchronized(checkLock) {
         val config = AppConfigStore(context)
         config.lastUpdateCheckMs = System.currentTimeMillis()
         val result = runCatching { fetchRemote() }
@@ -92,7 +98,9 @@ object AppUpdateChecker {
      * Tự kiểm tra nếu đủ điều kiện (công tắc bật, qua giãn cách 6 giờ,
      * không đang tải/cài). Trả true nếu đã chạy kiểm tra. Blocking.
      */
-    fun performAutoCheckIfDue(context: Context): Boolean {
+    fun performAutoCheckIfDue(context: Context): Boolean = synchronized(checkLock) {
+        // Kiểm tra điều kiện trong khóa: hai luồng tự kiểm tra chồng
+        // nhau thì luồng sau thấy mốc vừa ghi và không fetch lại.
         val config = AppConfigStore(context)
         val due = AppUpdatePolicy.shouldAutoCheck(
             enabled = config.autoUpdateCheckEnabled,

@@ -164,4 +164,22 @@ object AppUpdateVerifier {
         }
         return ArchiveDecision.Accept
     }
+
+    /**
+     * Đợt 20: tên file đích duy nhất cho mỗi lần tải cập nhật, theo
+     * versionCode + thời điểm tải. Trước đây mọi lần tải ghi đè cùng
+     * một file cố định: hai lần tải chồng nhau (bấm hai đường vào, xoay
+     * màn hình tạo activity mới) ghi xen kẽ một file, và file cũ sót
+     * sau crash có thể bị nhặt nhầm. Tên duy nhất + dọn file cũ quá
+     * [STALE_UPDATE_FILE_MS] giữ kiểm SHA-256 fail-closed như cũ.
+     */
+    fun updateApkFileName(remoteVersionCode: Int, nowMs: Long): String =
+        "bridgenotibank-update-$remoteVersionCode-$nowMs.apk"
+
+    /** File tải cập nhật cũ đủ lâu để dọn an toàn (không còn installer nào giữ). */
+    const val STALE_UPDATE_FILE_MS: Long = 60L * 60L * 1000L
+
+    fun isStaleUpdateFile(fileName: String, lastModifiedMs: Long, nowMs: Long): Boolean =
+        fileName.startsWith("bridgenotibank-update") && fileName.endsWith(".apk") &&
+            lastModifiedMs > 0L && nowMs - lastModifiedMs >= STALE_UPDATE_FILE_MS
 }

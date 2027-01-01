@@ -89,9 +89,31 @@ class PosOverlayController(
         private var sharedChatWindowLayoutParams: WindowManager.LayoutParams? = null
         private var savedPopupX: Int? = null
         private var savedPopupY: Int? = null
+
+        // Đợt 20: state đi kèm view dùng chung cũng phải dùng chung.
+        // Trước đây mỗi controller (MainActivity + NtfyReceiverService)
+        // giữ last*/activeEvent/isChatWindowExpanded riêng: controller
+        // này hot-replace banner thì click listener của controller kia
+        // mở chi tiết giao dịch cũ, popup hiện số tiền/memo của lần
+        // trước. Timer cũng riêng từng instance nên removeCallbacks
+        // không hủy được timer của controller kia — banner/popup bị
+        // đóng sớm bởi timer cũ. Nay state ở companion, timer đăng ký
+        // theo token trên handler dùng chung để hủy chéo được.
+        private val sharedMainHandler = Handler(Looper.getMainLooper())
+        private val TIER1_DISMISS_TOKEN = Any()
+        private val HIDE_SNIPPET_TOKEN = Any()
+        private val AUTO_COLLAPSE_TOKEN = Any()
+        private var sharedLastAmountMinor: Long = 0L
+        private var sharedLastBankLabel: String = "BridgeNotiBank"
+        private var sharedLastMemo: String = "Chưa có giao dịch nào"
+        private var sharedLastTxId: String = "---"
+        private var sharedLastObservedAt: Long = 0L
+        private var sharedLastReplayAudio: (() -> Unit)? = null
+        private var sharedIsChatWindowExpanded: Boolean = false
+        private var sharedActiveEvent: InboxEvent? = null
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler = sharedMainHandler
     private val windowManager = context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val notificationManager = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -108,7 +130,6 @@ class PosOverlayController(
     private var tier2View: View?
         get() = sharedTier2View
         set(value) { sharedTier2View = value }
-    private var chatPopupView: View? = null
     private var messengerBubbleView: View?
         get() = sharedMessengerBubbleView
         set(value) { sharedMessengerBubbleView = value }
@@ -121,20 +142,36 @@ class PosOverlayController(
     private var chatWindowLayoutParams: WindowManager.LayoutParams?
         get() = sharedChatWindowLayoutParams
         set(value) { sharedChatWindowLayoutParams = value }
-    private var lastAmountMinor: Long = 0L
-    private var lastBankLabel: String = "BridgeNotiBank"
-    private var lastMemo: String = "Chưa có giao dịch nào"
-    private var lastTxId: String = "---"
-    private var lastObservedAt: Long = 0L
-    private var lastReplayAudio: (() -> Unit)? = null
-    private var isChatWindowExpanded: Boolean = false
+    private var lastAmountMinor: Long
+        get() = sharedLastAmountMinor
+        set(value) { sharedLastAmountMinor = value }
+    private var lastBankLabel: String
+        get() = sharedLastBankLabel
+        set(value) { sharedLastBankLabel = value }
+    private var lastMemo: String
+        get() = sharedLastMemo
+        set(value) { sharedLastMemo = value }
+    private var lastTxId: String
+        get() = sharedLastTxId
+        set(value) { sharedLastTxId = value }
+    private var lastObservedAt: Long
+        get() = sharedLastObservedAt
+        set(value) { sharedLastObservedAt = value }
+    private var lastReplayAudio: (() -> Unit)?
+        get() = sharedLastReplayAudio
+        set(value) { sharedLastReplayAudio = value }
+    private var isChatWindowExpanded: Boolean
+        get() = sharedIsChatWindowExpanded
+        set(value) { sharedIsChatWindowExpanded = value }
     private val hideSnippetRunnable = Runnable {
         messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
     }
     private val autoCollapseRunnable = Runnable {
         collapseMessengerChatWindow()
     }
-    private var activeEvent: InboxEvent? = null
+    private var activeEvent: InboxEvent?
+        get() = sharedActiveEvent
+        set(value) { sharedActiveEvent = value }
 
     private val dismissTier1Runnable = Runnable { removeTier1Banner() }
 
@@ -167,7 +204,7 @@ class PosOverlayController(
             val titleText = "${event.bankLabel}  $formatted"
             val subText = "#${event.serverSequence} • ${event.accountMasked} • Chạm để xem chi tiết"
 
-            mainHandler.removeCallbacks(dismissTier1Runnable)
+            mainHandler.removeCallbacksAndMessages(TIER1_DISMISS_TOKEN)
 
             // Đợt 9: view ma (non-null nhưng không gắn) tự lành: bỏ qua,
             // tạo banner mới thay vì hot-replace vào view không hiện.
@@ -181,7 +218,7 @@ class PosOverlayController(
                 // Hot-replace content in place without creating new window
                 tier1Title?.text = titleText
                 tier1Subtitle?.text = subText
-                mainHandler.postDelayed(dismissTier1Runnable, BANNER_TIMEOUT_MS)
+                mainHandler.postDelayed(dismissTier1Runnable, TIER1_DISMISS_TOKEN, BANNER_TIMEOUT_MS)
                 return@post
             }
 
@@ -210,7 +247,7 @@ class PosOverlayController(
             container.addView(titleView)
             container.addView(subtitleView)
             container.setOnClickListener {
-                mainHandler.removeCallbacks(dismissTier1Runnable)
+                mainHandler.removeCallbacksAndMessages(TIER1_DISMISS_TOKEN)
                 removeTier1Banner()
                 activeEvent?.let { ev -> showTier2DetailCard(ev) }
             }
@@ -234,7 +271,7 @@ class PosOverlayController(
                     tier1Title = titleView
                     tier1Subtitle = subtitleView
                     tier1View = container
-                    mainHandler.postDelayed(dismissTier1Runnable, BANNER_TIMEOUT_MS)
+                    mainHandler.postDelayed(dismissTier1Runnable, TIER1_DISMISS_TOKEN, BANNER_TIMEOUT_MS)
                 },
                 onFailed = {
                     tier1View = null
@@ -248,7 +285,7 @@ class PosOverlayController(
 
     fun removeTier1Banner() {
         mainHandler.post {
-            mainHandler.removeCallbacks(dismissTier1Runnable)
+            mainHandler.removeCallbacksAndMessages(TIER1_DISMISS_TOKEN)
             tier1View?.let { view ->
                 runCatching { windowManager.removeView(view) }
             }
@@ -466,8 +503,8 @@ class PosOverlayController(
                     txtAmount?.text = "+$formatted"
                     txtBankMemo?.text = "$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
                     snippetCard?.visibility = View.VISIBLE
-                    mainHandler.removeCallbacks(hideSnippetRunnable)
-                    mainHandler.postDelayed(hideSnippetRunnable, AUTO_COLLAPSE_MS)
+                    mainHandler.removeCallbacksAndMessages(HIDE_SNIPPET_TOKEN)
+                    mainHandler.postDelayed(hideSnippetRunnable, HIDE_SNIPPET_TOKEN, AUTO_COLLAPSE_MS)
                 } else {
                     snippetCard?.visibility = View.GONE
                 }
@@ -617,7 +654,7 @@ class PosOverlayController(
         }
 
         mainHandler.post {
-            mainHandler.removeCallbacks(autoCollapseRunnable)
+            mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
             ensureMessengerBubbleView()
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.txtBubbleBadge)?.visibility = View.GONE
             messengerBubbleView?.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)?.visibility = View.GONE
@@ -705,7 +742,7 @@ class PosOverlayController(
             // thì lần giao dịch sau expand lại từ đầu.
             isChatWindowExpanded = messengerChatWindowView != null
             if (isChatWindowExpanded && autoCollapseMs > 0L) {
-                mainHandler.postDelayed(autoCollapseRunnable, autoCollapseMs)
+                mainHandler.postDelayed(autoCollapseRunnable, AUTO_COLLAPSE_TOKEN, autoCollapseMs)
             }
         }
     }
@@ -724,7 +761,7 @@ class PosOverlayController(
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     // Cancel auto-collapse while the user is interacting/moving the popup
-                    mainHandler.removeCallbacks(autoCollapseRunnable)
+                    mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -757,7 +794,7 @@ class PosOverlayController(
 
     fun collapseMessengerChatWindow() {
         mainHandler.post {
-            mainHandler.removeCallbacks(autoCollapseRunnable)
+            mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
             messengerChatWindowView?.let { v ->
                 runCatching { windowManager.removeView(v) }
             }
@@ -768,14 +805,14 @@ class PosOverlayController(
 
     fun removeMessengerOverlay() {
         mainHandler.post {
-            mainHandler.removeCallbacks(autoCollapseRunnable)
+            mainHandler.removeCallbacksAndMessages(AUTO_COLLAPSE_TOKEN)
             collapseMessengerChatWindow()
             messengerBubbleView?.let { b ->
                 runCatching { windowManager.removeView(b) }
             }
             messengerBubbleView = null
             bubbleLayoutParams = null
-            mainHandler.removeCallbacks(hideSnippetRunnable)
+            mainHandler.removeCallbacksAndMessages(HIDE_SNIPPET_TOKEN)
         }
     }
 
