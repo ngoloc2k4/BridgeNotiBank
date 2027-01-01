@@ -66,13 +66,66 @@ class NtfyReceiverService : Service() {
     // Đợt 24: throttle cảnh báo decrypt fail (đồng hồ tường chỉ để
     // giãn cách thông báo, lệch giờ không gây hại tiền).
     @Volatile private var lastDecryptWarnMs: Long = 0L
+    // Đợt 26: throttle sweep dòng chưa alerted.
+    @Volatile private var lastUnalertedSweepMs: Long = 0L
     private val notifHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val refreshNotifRunnable = object : Runnable {
         override fun run() {
             if (isRunning.get()) {
                 updateRecentSummaryNotification()
+                // Đợt 26: quét dòng chưa alerted mỗi phút (throttle
+                // trong sweep) — kênh alert lỗi lúc tin tới thì thử
+                // lại kể cả stream không reconnect.
+                Thread { sweepUnalertedIfDue() }.start()
                 notifHandler.postDelayed(this, 60_000L)
             }
+        }
+    }
+
+    /**
+     * Đợt 26: alert lại các dòng alerted_at IS NULL gần đây qua
+     * coordinator đúng mode. Chạy lúc service start, mỗi vòng
+     * reconnect và mỗi phút qua refresh runnable, throttle 60s.
+     * Coordinator tự quyết chuông/im lặng theo tuổi + giờ yên và
+     * đánh dấu alerted khi thành công nên không chuông đôi.
+     */
+    private fun sweepUnalertedIfDue() {
+        val nowMs = System.currentTimeMillis()
+        if (!com.bridgenotibank.app.inbox.UnalertedSweepPolicy.shouldSweep(
+                lastUnalertedSweepMs, nowMs
+            )
+        ) {
+            return
+        }
+        lastUnalertedSweepMs = nowMs
+        val mode = configStore.activeMode
+        if (mode != AppMode.RECEIVER && mode != AppMode.POS) return
+        // Đang giờ yên thì để dòng chờ: quét lúc này chỉ lặp thông
+        // báo im lặng mỗi phút, chuông vẫn phải chờ hết giờ yên.
+        if (runCatching { quietHoursScheduler.isQuietNow(mode, nowMs) }
+                .getOrDefault(false)
+        ) {
+            return
+        }
+        val lateCheckNowMs = ServerClockPolicy.correctedNowMs(
+            nowMs, serverClockOffsetMs
+        )
+        val processed = com.bridgenotibank.app.inbox.UnalertedSweepPolicy.sweep(
+            inboxRepo, nowMs
+        ) { stored ->
+            if (mode == AppMode.POS) {
+                posCoordinator?.processEvent(
+                    stored, nowMs = nowMs, lateCheckNowMs = lateCheckNowMs
+                )
+            } else {
+                receiverCoordinator?.processEvent(
+                    stored, nowMs = nowMs, lateCheckNowMs = lateCheckNowMs
+                )
+            }
+        }
+        if (processed > 0) {
+            Log.i(TAG, "Unalerted sweep re-processed $processed row(s)")
+            runCatching { updateRecentSummaryNotification() }
         }
     }
 
@@ -102,9 +155,15 @@ class NtfyReceiverService : Service() {
             // (ttsPlayer null) rồi đổi sang Receiver vẫn đọc TTS.
             ttsPlayerProvider = { ensureTtsPlayer() },
             modeProvider = { configStore.activeMode },
-            notificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = false) },
-            silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) },
-            headsUpSilentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) }
+            notificationPoster = { event ->
+                overlayController?.postFallbackNotification(event, silent = false) ?: false
+            },
+            silentNotificationPoster = { event ->
+                overlayController?.postFallbackNotification(event, silent = true) ?: false
+            },
+            headsUpSilentNotificationPoster = { event ->
+                overlayController?.postFallbackNotification(event, headsUpSilent = true) ?: false
+            }
         )
 
         posCoordinator = PosCoordinator(
@@ -113,9 +172,26 @@ class NtfyReceiverService : Service() {
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
             overlayController = overlayController,
-            notificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = false) },
-            silentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, silent = true) },
-            headsUpSilentNotificationFallback = { event -> overlayController?.postFallbackNotification(event, headsUpSilent = true) },
+            notificationFallback = { event ->
+                overlayController?.postFallbackNotification(event, silent = false) ?: false
+            },
+            silentNotificationFallback = { event ->
+                overlayController?.postFallbackNotification(event, silent = true) ?: false
+            },
+            headsUpSilentNotificationFallback = { event ->
+                overlayController?.postFallbackNotification(event, headsUpSilent = true) ?: false
+            },
+            // Đợt 26: TTS POS đọc từ dòng đã lưu trong coordinator,
+            // tính vào alerted_at; không đọc payload replay nữa.
+            ttsSpeaker = { event ->
+                ensureTtsPlayer().speakDirect(
+                    bankLabel = event.bankLabel,
+                    amountMinor = event.amountMinor,
+                    memo = event.memo,
+                    timeMs = event.observedAt,
+                    useAlarmStream = configStore.useAlarmAudio
+                )
+            },
             // Đợt 24: tắt Cửa Sổ Nổi thì banner POS cũng tắt.
             overlayEnabledProvider = { configStore.overlayEnabled }
         )
@@ -198,6 +274,9 @@ class NtfyReceiverService : Service() {
             activeTopic = channelTopic
             activeKey = aesKeyBase64
             activeServerUrl = serverUrl
+            // Đợt 26: service start là lúc alert lại dòng chưa
+            // alerted sót từ lần chạy trước (crash/kênh lỗi).
+            Thread { sweepUnalertedIfDue() }.start()
             acquireWakeLockAndNetworkCallback()
             updateRecentSummaryNotification()
             notifHandler.removeCallbacks(refreshNotifRunnable)
@@ -228,6 +307,9 @@ class NtfyReceiverService : Service() {
                         // mạng dài không có keepalive/message để gia hạn,
                         // WakeLock hết hạn 3 phút sẽ đóng băng vòng nối lại.
                         renewWakeLockIfDue()
+                        // Đợt 26: mỗi vòng reconnect quét dòng chưa
+                        // alerted (throttle 60s trong sweep).
+                        sweepUnalertedIfDue()
                         try {
                             // Đợt 14: cursor chỉ dùng khi thuộc topic này;
                             // cursor kênh cũ sau ghép lại không được lọt vào.
@@ -425,22 +507,9 @@ class NtfyReceiverService : Service() {
                 val res = posCoordinator?.processEvent(inboxEvent, lateCheckNowMs = lateCheckNowMs)
                 isDuplicate = res is com.bridgenotibank.app.pos.PosEventResult.Duplicate
                 Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
-                val alerted = res is com.bridgenotibank.app.pos.PosEventResult.Alerted
-                if (alerted && configStore.ttsEnabled) {
-                    // Đợt 13: mẫu câu custom + song ngữ trong player.
-                    // Đợt 14: bọc runCatching — TTS lỗi không được ném ra
-                    // làm tin đã persist thành Duplicate mất chuông khi replay.
-                    runCatching {
-                        ensureTtsPlayer().speakDirect(
-                            bankLabel = bank,
-                            amountMinor = amountMinor,
-                            memo = memo,
-                            timeMs = timestamp,
-                            useAlarmStream = configStore.useAlarmAudio
-                        )
-                    }.onFailure { Log.w(TAG, "POS speakDirect failed: ${it.message}") }
-                }
-                alerted
+                // Đợt 26: TTS POS đã đọc trong coordinator từ dòng
+                // đã lưu; service không đọc lại từ payload nữa.
+                res is com.bridgenotibank.app.pos.PosEventResult.Alerted
             } else {
                 // Đợt 24: coordinator lấy TTS qua provider nên không cần
                 // tạo lại khi player mới xuất hiện sau POS.
@@ -457,7 +526,12 @@ class NtfyReceiverService : Service() {
                 runCatching { overlayController?.canDrawOverlays() }.getOrNull() == true
             ) {
                 runCatching {
-                    overlayController?.showNewTransactionPopup(inboxEvent) {
+                    // Đợt 26: popup hiện dữ liệu dòng đã lưu, không
+                    // phải payload replay có thể khác bản đã persist.
+                    val storedEvent = runCatching {
+                        inboxRepo.getEventById(inboxEvent.recipientId, inboxEvent.eventId)
+                    }.getOrNull() ?: inboxEvent
+                    overlayController?.showNewTransactionPopup(storedEvent) {
                         audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
                     }
                 }.onFailure { Log.w(TAG, "Overlay popup failed: ${it.message}") }
@@ -563,7 +637,10 @@ class NtfyReceiverService : Service() {
         val deleted = inboxRepo.pruneOlderThan(
             com.bridgenotibank.app.inbox.InboxPrunePolicy.cutoffMs(
                 configStore.lastInboxPruneMs, nowMs
-            )
+            ),
+            // Đợt 26: mốc tombstone theo giờ tin được, không giờ
+            // tường thô có thể nhảy.
+            nowMs = nowMs
         )
         configStore.lastInboxPruneMs =
             com.bridgenotibank.app.inbox.InboxPrunePolicy.trustedNowMs(

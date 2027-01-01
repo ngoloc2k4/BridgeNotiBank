@@ -1040,7 +1040,15 @@ open class PosOverlayController(
         }
     }
 
-    fun postFallbackNotification(event: InboxEvent, silent: Boolean = false, headsUpSilent: Boolean = false) {
+    /**
+     * Đợt 26: trả true chỉ khi thông báo thật sự được hệ thống
+     * nhận hiển thị. Thiếu POST_NOTIFICATIONS hoặc kênh bị tắt
+     * (IMPORTANCE_NONE) thì Android bỏ lặng không ném lỗi — trước
+     * đây coordinator vẫn coi là đã alert và đánh dấu alerted,
+     * mất chuông vĩnh viễn. Nay kiểm tra trước và trả false để
+     * dòng giữ chưa alerted cho sweep/replay.
+     */
+    fun postFallbackNotification(event: InboxEvent, silent: Boolean = false, headsUpSilent: Boolean = false): Boolean {
         val formatted = AmountFormatter.formatCredit(
             event.amountMinor.toString(),
             event.currency,
@@ -1114,9 +1122,23 @@ open class PosOverlayController(
             .apply { if (contentIntent != null) setContentIntent(contentIntent) }
             .build()
 
-        runCatching {
-            notificationManager.notify(notifId, notif)
+        if (!androidx.core.app.NotificationManagerCompat.from(context)
+                .areNotificationsEnabled()
+        ) {
+            return false
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = notificationManager.getNotificationChannel(targetChannel)
+            if (channel != null &&
+                channel.importance == NotificationManager.IMPORTANCE_NONE
+            ) {
+                return false
+            }
+        }
+        return runCatching {
+            notificationManager.notify(notifId, notif)
+            true
+        }.getOrDefault(false)
     }
 
     private fun createNotificationChannel() {

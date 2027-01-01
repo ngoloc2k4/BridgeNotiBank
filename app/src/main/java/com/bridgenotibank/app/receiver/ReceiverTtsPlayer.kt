@@ -35,6 +35,10 @@ class TtsPendingQueue(
 
     @Synchronized
     fun offer(text: String, useAlarmStream: Boolean, nowMs: Long, languageTag: String = "vi-VN") {
+        // Đợt 26: sweep alert lại có thể gọi TTS nhiều lần khi
+        // engine chưa sẵn sàng — cùng câu đang chờ thì không xếp
+        // trùng, tránh đọc một giao dịch nhiều lần.
+        if (entries.any { it.text == text && it.languageTag == languageTag }) return
         entries.addLast(Entry(text, useAlarmStream, nowMs, languageTag))
         while (entries.size > maxPending) entries.removeFirst()
     }

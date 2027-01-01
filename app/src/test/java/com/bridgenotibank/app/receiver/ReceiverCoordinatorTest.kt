@@ -44,7 +44,7 @@ class ReceiverCoordinatorTest {
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
             ttsPlayerProvider = { null },
-            notificationPoster = { notifiedCount++ }
+            notificationPoster = { notifiedCount++; true }
         )
     }
 
@@ -155,8 +155,8 @@ class ReceiverCoordinatorTest {
         val c = ReceiverCoordinator(
             inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
             dbHelper = dbHelper, audioPlayer = audioPlayer, ttsPlayerProvider = { null },
-            notificationPoster = { loud++ },
-            headsUpSilentNotificationPoster = { headsUpSilent++ }
+            notificationPoster = { loud++; true },
+            headsUpSilentNotificationPoster = { headsUpSilent++; true }
         )
         val now = 1700000000000L
         assertTrue(c.processEvent(makeEvent(301, observedAt = now), nowMs = now + 1000L)
@@ -196,8 +196,8 @@ class ReceiverCoordinatorTest {
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
             ttsPlayerProvider = { currentPlayer },
-            notificationPoster = { },
-            headsUpSilentNotificationPoster = { }
+            notificationPoster = { true },
+            headsUpSilentNotificationPoster = { true }
         )
         val now = 1700000000000L
         val r1 = c.processEvent(makeEvent(501, observedAt = now), nowMs = now + 1000L)

@@ -46,7 +46,7 @@ class PosCoordinatorTest {
             dbHelper = dbHelper,
             audioPlayer = audioPlayer,
             overlayController = null, // Test fallback notification mode
-            notificationFallback = { fallbackNotifiedCount++ }
+            notificationFallback = { fallbackNotifiedCount++; true }
         )
     }
 
@@ -162,8 +162,8 @@ class PosCoordinatorTest {
         val c = PosCoordinator(
             inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
             dbHelper = dbHelper, audioPlayer = audioPlayer,
-            notificationFallback = { loud++ },
-            headsUpSilentNotificationFallback = { headsUpSilent++ }
+            notificationFallback = { loud++; true },
+            headsUpSilentNotificationFallback = { headsUpSilent++; true }
         )
         val now = 1700000000000L
         val r = c.processEvent(makeEvent(301, observedAt = now), nowMs = now + 1000L)
@@ -193,8 +193,8 @@ class PosCoordinatorTest {
             inboxRepo = inboxRepo, quietHoursScheduler = quietHours,
             dbHelper = dbHelper, audioPlayer = audioPlayer,
             overlayController = fakeOverlay,
-            notificationFallback = { },
-            headsUpSilentNotificationFallback = { },
+            notificationFallback = { true },
+            headsUpSilentNotificationFallback = { true },
             overlayEnabledProvider = { overlayEnabled }
         )
         val now = 1700000000000L

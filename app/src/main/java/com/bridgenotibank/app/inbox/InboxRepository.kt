@@ -340,13 +340,39 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
         return list
     }
 
+    /**
+     * Đợt 26: xóa lịch sử của một máy nhận nhưng để lại tombstone
+     * cho mọi dòng đã alerted trước khi xóa (cùng transaction) —
+     * replay sau khi xóa không chuông/thông báo lại giao dịch cũ.
+     * Dòng chưa alerted không tombstone: replay còn alert một lần.
+     * Tombstone cũ giữ nguyên (chống insert lại).
+     */
     @Synchronized
-    fun clearInbox(recipientId: String): Int {
-        return dbHelper.writableDatabase.delete(
-            "inbox",
-            "recipient_id = ?",
-            arrayOf(recipientId.trim())
-        )
+    fun clearInbox(
+        recipientId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val safeRecipient = recipientId.trim()
+        val db = dbHelper.writableDatabase
+        var deleted = 0
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO inbox_tombstones (recipient_id, event_id, seen_at)
+                SELECT recipient_id, event_id, ?
+                FROM inbox
+                WHERE recipient_id = ? AND alerted_at IS NOT NULL
+                """.trimIndent(),
+                arrayOf(nowMs, safeRecipient)
+            )
+            deleted = db.delete("inbox", "recipient_id = ?", arrayOf(safeRecipient))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        runCatching { pruneTombstones(TombstonePolicy.cutoffMs(nowMs)) }
+        return deleted
     }
 
     @Synchronized
@@ -405,9 +431,92 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
         return deleted
     }
 
+    /**
+     * Đợt 26: "xóa sạch lịch sử" — tombstone mọi dòng đã alerted
+     * trước khi xóa trong một transaction, không xóa tombstone cũ.
+     * Replay giao dịch cũ sau khi xóa thành Duplicate, không chuông
+     * lại; dòng chưa alerted không tombstone nên replay vẫn alert
+     * một lần (chưa từng chuông thì không được mất).
+     */
     @Synchronized
-    fun clearAll(): Int {
-        return dbHelper.writableDatabase.delete("inbox", null, null)
+    fun clearAll(nowMs: Long = System.currentTimeMillis()): Int {
+        val db = dbHelper.writableDatabase
+        var deleted = 0
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO inbox_tombstones (recipient_id, event_id, seen_at)
+                SELECT recipient_id, event_id, ?
+                FROM inbox
+                WHERE alerted_at IS NOT NULL
+                """.trimIndent(),
+                arrayOf(nowMs)
+            )
+            deleted = db.delete("inbox", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        runCatching { pruneTombstones(TombstonePolicy.cutoffMs(nowMs)) }
+        return deleted
+    }
+
+    /** Tổng tiền + số giao dịch thật từ [startMs], tính bằng SQL. */
+    data class ForwardedTotals(val totalMinor: Long, val count: Int)
+
+    /**
+     * Đợt 26: tổng hôm nay bằng SUM/COUNT theo observed_at, loại
+     * demo như [countForwardedSince]. Trước đây UI cộng danh sách
+     * nạp tối đa 100 dòng không lọc ngày: tổng "hôm nay" lẫn hôm
+     * qua và thiếu khi quá 100 giao dịch/ngày.
+     */
+    @Synchronized
+    fun sumForwardedSince(startMs: Long): ForwardedTotals {
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT COALESCE(SUM(amount_minor), 0), COUNT(*) FROM inbox
+            WHERE observed_at >= ?
+              AND sender_id != 'DEMO-STATION'
+              AND event_id NOT LIKE 'TEST-%'
+              AND source_package != 'com.bank.demo'
+            """.trimIndent(),
+            arrayOf(startMs.toString())
+        ).use { c ->
+            return if (c.moveToFirst()) {
+                ForwardedTotals(c.getLong(0), c.getInt(1))
+            } else {
+                ForwardedTotals(0L, 0)
+            }
+        }
+    }
+
+    /**
+     * Đợt 26: các dòng chưa alerted persist từ [sincePersistedMs],
+     * mới nhất trước, tối đa [limit] dòng — đầu vào cho sweep
+     * alert lại (xem UnalertedSweepPolicy).
+     */
+    @Synchronized
+    fun getUnalertedEvents(sincePersistedMs: Long, limit: Int): List<InboxEvent> {
+        val safeLimit = limit.coerceIn(1, 200)
+        val list = mutableListOf<InboxEvent>()
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
+                   bank_label, direction, amount_minor, currency, scale, account_masked,
+                   memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
+            FROM inbox
+            WHERE alerted_at IS NULL AND persisted_at >= ?
+            ORDER BY persisted_at DESC, rowid DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(sincePersistedMs.toString(), safeLimit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(mapCursorToEvent(c))
+            }
+        }
+        return list
     }
 
     private fun mapCursorToEvent(c: Cursor): InboxEvent {
