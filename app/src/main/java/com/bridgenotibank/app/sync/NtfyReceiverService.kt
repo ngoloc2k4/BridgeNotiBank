@@ -49,6 +49,11 @@ class NtfyReceiverService : Service() {
     private var activeKey: String = ""
     private var activeServerUrl: String = ""
     private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    // Đợt 17: renew chạy trên listener thread, release trên main
+    // thread khi stop. Không khóa thì renew lọt sau release sẽ tạo
+    // WakeLock mới giữ CPU thêm 3 phút dù service đã dừng.
+    private val wakeLockGuard = Any()
     @Volatile private var wakeLockLastRenewMs: Long = 0L
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     // Đợt 15 (mục 5): lệch đồng hồ máy nhận so với server ntfy, ước
@@ -580,31 +585,39 @@ class NtfyReceiverService : Service() {
 
     /** Acquire/gia hạn WakeLock luôn kèm timeout, không giữ vô hạn. */
     private fun renewWakeLock(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && !WakeLockPolicy.shouldRenew(wakeLockLastRenewMs, now)) return
-        runCatching {
-            val lock = wakeLock ?: run {
-                val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-                pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$TAG:StreamWakeLock").apply {
-                    setReferenceCounted(false)
-                }.also { wakeLock = it }
-            }
-            if (lock.isHeld) lock.release()
-            lock.acquire(WakeLockPolicy.TIMEOUT_MS)
-            wakeLockLastRenewMs = now
-        }.onFailure { Log.w(TAG, "WakeLock renew failed: ${it.message}") }
+        synchronized(wakeLockGuard) {
+            // Đợt 17: đã stop thì không hồi sinh WakeLock nữa.
+            if (!isRunning.get()) return
+            val now = System.currentTimeMillis()
+            if (!force && !WakeLockPolicy.shouldRenew(wakeLockLastRenewMs, now)) return
+            runCatching {
+                val lock = wakeLock ?: run {
+                    val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    pm.newWakeLock(
+                        android.os.PowerManager.PARTIAL_WAKE_LOCK, "$TAG:StreamWakeLock"
+                    ).apply {
+                        setReferenceCounted(false)
+                    }.also { wakeLock = it }
+                }
+                if (lock.isHeld) lock.release()
+                lock.acquire(WakeLockPolicy.TIMEOUT_MS)
+                wakeLockLastRenewMs = now
+            }.onFailure { Log.w(TAG, "WakeLock renew failed: ${it.message}") }
+        }
     }
 
     private fun renewWakeLockIfDue() = renewWakeLock(force = false)
 
     private fun releaseWakeLockAndNetworkCallback() {
-        runCatching {
-            if (wakeLock?.isHeld == true) {
-                wakeLock?.release()
+        synchronized(wakeLockGuard) {
+            runCatching {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock?.release()
+                }
             }
+            wakeLock = null
+            wakeLockLastRenewMs = 0L
         }
-        wakeLock = null
-        wakeLockLastRenewMs = 0L
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             networkCallback?.let { cb ->
                 runCatching {

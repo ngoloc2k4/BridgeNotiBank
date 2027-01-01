@@ -34,7 +34,16 @@ class BridgeDatabaseHelper(context: Context) :
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
         for (sql in BridgeSchemaMigrations.V1_STATEMENTS) {
-            runCatching { db.execSQL(sql) }
+            // Đợt 17: không nuốt lỗi tạo bảng/index im lặng nữa. Vẫn
+            // không crash onOpen (bảng thiếu sẽ lỗi rõ ở truy vấn sau),
+            // nhưng log đủ để chẩn đoán thay vì mất dấu hoàn toàn.
+            runCatching { db.execSQL(sql) }.onFailure {
+                android.util.Log.e(
+                    "BridgeDatabaseHelper",
+                    "Schema statement failed: ${sql.lineSequence().firstOrNull()?.trim()}",
+                    it
+                )
+            }
         }
         migrateQuietHoursAllowSender(db)
         migrateDot5PerDeviceKeys(db)
@@ -126,7 +135,7 @@ class BridgeDatabaseHelper(context: Context) :
                 }
             }
         }.onFailure {
-            android.util.Log.w("BridgeDatabaseHelper", "Dot5 migration failed: ${it.message}")
+            android.util.Log.e("BridgeDatabaseHelper", "Dot5 migration failed", it)
         }
     }
 
@@ -167,7 +176,7 @@ class BridgeDatabaseHelper(context: Context) :
                 db.endTransaction()
             }
         }.onFailure {
-            android.util.Log.w("BridgeDatabaseHelper", "Quiet hours migration failed: ${it.message}")
+            android.util.Log.e("BridgeDatabaseHelper", "Quiet hours migration failed", it)
         }
     }
 

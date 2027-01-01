@@ -106,7 +106,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                        memo, observed_at, accepted_at, persisted_at, acked_at
                 FROM inbox
                 WHERE recipient_id = ? AND (bank_label LIKE ? OR memo LIKE ? OR account_masked LIKE ?)
-                ORDER BY server_sequence DESC
+                ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
                 LIMIT ?
                 """.trimIndent(),
                 arrayOf(recipientId.trim(), pattern, pattern, pattern, safeLimit.toString())
@@ -119,7 +119,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                        memo, observed_at, accepted_at, persisted_at, acked_at
                 FROM inbox
                 WHERE recipient_id = ?
-                ORDER BY server_sequence DESC
+                ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
                 LIMIT ?
                 """.trimIndent(),
                 arrayOf(recipientId.trim(), safeLimit.toString())
@@ -177,7 +177,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
               AND event_id NOT IN (
                   SELECT event_id FROM inbox
                   WHERE recipient_id = ?
-                  ORDER BY server_sequence DESC
+                  ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
                   LIMIT ?
               )
             """.trimIndent()
@@ -198,7 +198,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                    bank_label, direction, amount_minor, currency, scale, account_masked,
                    memo, observed_at, accepted_at, persisted_at, acked_at
             FROM inbox
-            ORDER BY server_sequence DESC
+            ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
             LIMIT ?
             """.trimIndent(),
             arrayOf(safeLimit.toString())
