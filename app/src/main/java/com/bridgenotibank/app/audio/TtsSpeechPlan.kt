@@ -80,6 +80,7 @@ object TtsSpeechPlan {
             .replace("{time}", time)
         // Memo trống để lại khoảng trắng/dấu câu thừa: dọn cho câu đọc tự nhiên.
         return rendered
+            .replace(Regex("""\s*:\s*([,.!?])"""), "$1")
             .replace(Regex("""\s+([,.!?])"""), "$1")
             .replace(Regex("""([,.])\s*([,.!?])"""), "$2")
             .replace(Regex("""\s{2,}"""), " ")
