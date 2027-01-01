@@ -296,8 +296,14 @@ class NtfyReceiverService : Service() {
                     if (ttsPlayer == null) {
                         ttsPlayer = ReceiverTtsPlayer(this)
                     }
-                    val spoken = com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(amountMinor)
-                    ttsPlayer?.speakDirect(bank, spoken, configStore.useAlarmAudio)
+                    // Đợt 13: mẫu câu custom + song ngữ trong player.
+                    ttsPlayer?.speakDirect(
+                        bankLabel = bank,
+                        amountMinor = amountMinor,
+                        memo = memo,
+                        timeMs = timestamp,
+                        useAlarmStream = configStore.useAlarmAudio
+                    )
                 }
                 alerted
             } else {

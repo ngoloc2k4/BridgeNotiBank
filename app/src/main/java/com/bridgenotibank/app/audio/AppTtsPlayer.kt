@@ -41,6 +41,15 @@ class AppTtsPlayer(
     private val audioFocus = AudioFocusController(appContext)
     private val activeUtterances = java.util.concurrent.atomic.AtomicInteger(0)
 
+    // Đợt 13: song ngữ đọc nối tiếp từng câu, chuyển locale trước mỗi
+    // câu và chỉ đọc câu sau khi câu trước xong (onDone), để tiếng Anh
+    // không bị đọc bằng giọng Việt hay ngược lại.
+    private data class QueuedSegment(val segment: TtsSpeechPlan.Segment, val useAlarmStream: Boolean)
+    private val segmentQueue = ArrayDeque<QueuedSegment>()
+    private val segmentSpeaking = AtomicBoolean(false)
+    @Volatile private var viSupported = false
+    @Volatile private var enSupported = false
+
     init {
         initEngine()
     }
@@ -107,9 +116,20 @@ class AppTtsPlayer(
                 }
             }
 
-            speechRate = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate
+            viSupported = isVietnamese
+            val enAvail = tts?.isLanguageAvailable(Locale.US) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            enSupported = enAvail >= TextToSpeech.LANG_AVAILABLE
+            if (!viSupported || !enSupported) {
+                val missing = listOfNotNull(
+                    if (viSupported) null else "tiếng Việt",
+                    if (enSupported) null else "tiếng Anh"
+                ).joinToString(", ")
+                statusDescription = "Thiếu dữ liệu giọng $missing trên máy; phần còn lại vẫn đọc"
+            }
+            val config = com.bridgenotibank.app.AppConfigStore(appContext)
+            speechRate = config.ttsSpeechRate
             tts?.setSpeechRate(speechRate)
-            tts?.setPitch(1.0f)
+            tts?.setPitch(config.ttsPitch)
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) = onUtteranceFinished()
@@ -127,9 +147,17 @@ class AppTtsPlayer(
             onReadyCallback?.invoke(true, statusDescription)
 
             // Đợt 10: chỉ đọc câu còn trong TTL, câu cũ bỏ hẳn.
-            for (entry in pendingQueue.drain(System.currentTimeMillis())) {
-                speakText(entry.text, entry.useAlarmStream)
+            synchronized(segmentQueue) {
+                for (entry in pendingQueue.drain(System.currentTimeMillis())) {
+                    segmentQueue.addLast(
+                        QueuedSegment(
+                            TtsSpeechPlan.Segment(entry.text, entry.languageTag),
+                            entry.useAlarmStream
+                        )
+                    )
+                }
             }
+            pumpSegments()
         } else {
             // Đợt 10: ERROR không chết hẳn — câu chờ giữ trong cap/TTL,
             // giao dịch mới kích hoạt maybeReinit có throttle.
@@ -143,17 +171,117 @@ class AppTtsPlayer(
 
     fun isVietnameseSupported(): Boolean = isVietnamese
 
+    /** Đợt 13: engine có dữ liệu giọng tiếng Anh không (cho UI cài đặt). */
+    fun isEnglishSupported(): Boolean = enSupported
+
     fun getStatusDescription(): String = statusDescription
 
     /**
      * Speaks formatted payment receipt.
      * Example: "Đã nhận hai trăm năm mươi nghìn đồng từ MB Bank"
      */
-    fun speakCreditPayment(amount: Long, bankLabel: String, useAlarmStream: Boolean = false): Boolean {
-        val spokenWords = VietnameseCurrencySpeller.toSpokenWords(amount)
-        val cleanBank = bankLabel.trim()
-        val speechText = "Đã nhận $spokenWords từ $cleanBank"
-        return speakText(speechText, useAlarmStream)
+    fun speakCreditPayment(
+        amount: Long,
+        bankLabel: String,
+        useAlarmStream: Boolean = false,
+        memo: String? = null,
+        timeMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        // Đợt 13: mẫu câu custom + chế độ ngôn ngữ/song ngữ đã chọn.
+        val settings = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechSettings()
+        val segments = TtsSpeechPlan.plan(settings, amount, bankLabel, memo, timeMs)
+        return speakSegments(segments, useAlarmStream)
+    }
+
+    /**
+     * Đợt 13: đọc các câu theo thứ tự, mỗi câu đúng locale của nó.
+     * Engine chưa sẵn sàng thì xếp hàng chờ (cap/TTL) như trước.
+     */
+    fun speakSegments(segments: List<TtsSpeechPlan.Segment>, useAlarmStream: Boolean = false): Boolean {
+        if (shutDown.get() || segments.isEmpty()) return false
+        if (!isReady.get() || tts == null) {
+            val now = System.currentTimeMillis()
+            for (segment in segments) {
+                pendingQueue.offer(segment.text, useAlarmStream, now, segment.languageTag)
+            }
+            maybeReinit()
+            return false
+        }
+        synchronized(segmentQueue) {
+            for (segment in segments) segmentQueue.addLast(QueuedSegment(segment, useAlarmStream))
+        }
+        pumpSegments()
+        return true
+    }
+
+    private fun pumpSegments() {
+        if (!segmentSpeaking.compareAndSet(false, true)) return
+        while (true) {
+            val next = synchronized(segmentQueue) {
+                if (segmentQueue.isEmpty()) null else segmentQueue.removeFirst()
+            }
+            if (next == null) {
+                segmentSpeaking.set(false)
+                // Câu mới có thể vừa vào hàng giữa lúc kiểm tra: thử lại.
+                val hasMore = synchronized(segmentQueue) { segmentQueue.isNotEmpty() }
+                if (hasMore) {
+                    pumpSegments()
+                } else if (activeUtterances.get() <= 0) {
+                    audioFocus.abandon()
+                }
+                return
+            }
+            if (speakSegmentNow(next)) return // chờ onDone/onError đọc tiếp
+            // Câu bị bỏ (thiếu dữ liệu ngôn ngữ/engine lỗi đã xếp lại):
+            // tiếp tục câu sau, không câm cả kế hoạch.
+        }
+    }
+
+    /** Trả true nếu câu đã vào engine và cần chờ onDone. */
+    private fun speakSegmentNow(queued: QueuedSegment): Boolean {
+        val engine = tts ?: return false
+        val locale = Locale.forLanguageTag(queued.segment.languageTag)
+        val langResult = engine.setLanguage(locale)
+        if (langResult == TextToSpeech.LANG_MISSING_DATA ||
+            langResult == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            // Thiếu dữ liệu ngôn ngữ này: bỏ câu này, đọc phần còn lại.
+            Log.w(TAG, "Thiếu dữ liệu giọng ${queued.segment.languageTag}, bỏ câu này")
+            statusDescription = "Thiếu dữ liệu giọng ${queued.segment.languageTag} trên máy; phần còn lại vẫn đọc"
+            return false
+        }
+        val config = com.bridgenotibank.app.AppConfigStore(appContext)
+        speechRate = config.ttsSpeechRate
+        engine.setSpeechRate(speechRate)
+        engine.setPitch(config.ttsPitch)
+        val streamType = if (queued.useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
+        val usage = if (queued.useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+        engine.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        audioFocus.request(queued.useAlarmStream)
+        activeUtterances.incrementAndGet()
+        val utteranceId = "tts-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
+        }
+        val code = engine.speak(queued.segment.text, TextToSpeech.QUEUE_ADD, params, utteranceId)
+        if (code != TextToSpeech.SUCCESS) {
+            onUtteranceFinished()
+            Log.w(TAG, "TTS speak failed with code=$code, re-initializing engine")
+            pendingQueue.offer(
+                queued.segment.text, queued.useAlarmStream,
+                System.currentTimeMillis(), queued.segment.languageTag
+            )
+            isReady.set(false)
+            maybeReinit()
+            return false
+        }
+        return true
     }
 
     fun setSpeechRate(rate: Float) {
@@ -163,62 +291,22 @@ class AppTtsPlayer(
         }
     }
 
-    fun speakText(text: String, useAlarmStream: Boolean = false): Boolean {
-        if (shutDown.get()) return false
-        if (!isReady.get() || tts == null) {
-            pendingQueue.offer(text, useAlarmStream, System.currentTimeMillis())
-            maybeReinit()
-            return false
-        }
-
-        speechRate = com.bridgenotibank.app.AppConfigStore(appContext).ttsSpeechRate
-        tts?.setSpeechRate(speechRate)
-
-        val streamType = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
-        val usage = if (useAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
-        tts?.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(usage)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        )
-
-        audioFocus.request(useAlarmStream)
-        activeUtterances.incrementAndGet()
-        val utteranceId = "tts-${System.currentTimeMillis()}-${utteranceCounter.incrementAndGet()}"
-        val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
-        }
-
-        val code = tts?.speak(
-            text,
-            TextToSpeech.QUEUE_ADD,
-            params,
-            utteranceId
-        )
-        if (code != TextToSpeech.SUCCESS) {
-            onUtteranceFinished()
-            Log.w(TAG, "TTS speak failed with code=$code, re-initializing engine")
-            pendingQueue.offer(text, useAlarmStream, System.currentTimeMillis())
-            isReady.set(false)
-            // Đợt 10: re-init qua maybeReinit có throttle thay vì tạo
-            // engine mới ngay mỗi lần speak lỗi.
-            maybeReinit()
-            return false
-        }
-        return true
-    }
+    fun speakText(text: String, useAlarmStream: Boolean = false): Boolean =
+        speakSegments(listOf(TtsSpeechPlan.Segment(text, "vi-VN")), useAlarmStream)
 
     private fun onUtteranceFinished() {
         if (activeUtterances.decrementAndGet() <= 0) {
             activeUtterances.set(0)
-            audioFocus.abandon()
         }
+        // Đợt 13: câu xong thì đọc câu tiếp theo trong kế hoạch song ngữ.
+        segmentSpeaking.set(false)
+        pumpSegments()
     }
 
     fun stop() {
         runCatching { tts?.stop() }
+        synchronized(segmentQueue) { segmentQueue.clear() }
+        segmentSpeaking.set(false)
         pendingQueue.clear()
         activeUtterances.set(0)
         audioFocus.abandon()
@@ -228,6 +316,8 @@ class AppTtsPlayer(
         shutDown.set(true)
         audioFocus.abandon()
         isReady.set(false)
+        synchronized(segmentQueue) { segmentQueue.clear() }
+        segmentSpeaking.set(false)
         pendingQueue.clear()
         runCatching {
             tts?.stop()

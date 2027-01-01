@@ -1,6 +1,5 @@
 package com.bridgenotibank.app.receiver
 
-import com.bridgenotibank.app.AmountFormatter
 import com.bridgenotibank.app.audio.TingTingAudioPlayer
 import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
@@ -88,18 +87,12 @@ class ReceiverCoordinator(
         val player = ttsPlayer
         if (dbHelper.isReceiverTtsEnabled() && player != null) {
             ttsSpoken = runCatching {
-                val spokenOrFormatted = if (event.currency.equals("VND", ignoreCase = true) && event.scale == 0) {
-                    com.bridgenotibank.app.audio.VietnameseCurrencySpeller.toSpokenWords(event.amountMinor)
-                } else {
-                    AmountFormatter.formatCredit(
-                        event.amountMinor.toString(),
-                        event.currency,
-                        event.scale
-                    )
-                }
+                // Đợt 13: mẫu câu custom + song ngữ trong player.
                 player.speakCredit(
                     bankLabel = event.bankLabel,
-                    formattedAmount = spokenOrFormatted,
+                    amountMinor = event.amountMinor,
+                    memo = event.memo,
+                    timeMs = event.observedAt,
                     modeProvider = modeProvider,
                     useAlarmStream = dbHelper.isUseAlarmAudio()
                 )

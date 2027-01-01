@@ -32,6 +32,8 @@ class BankNotificationListenerService : NotificationListenerService() {
     private var audioPlayer: TingTingAudioPlayer? = null
     private var ttsPlayer: AppTtsPlayer? = null
     private val reminderRateLimiter = ReminderRateLimiter()
+    // Đợt 13: nhớ (key, nội dung) đã thấy để nhận diện app đăng lại y hệt.
+    private val seenNotifications = ReminderNotificationGate.SeenNotifications()
 
     override fun onCreate() {
         super.onCreate()
@@ -121,6 +123,31 @@ class BankNotificationListenerService : NotificationListenerService() {
                 textLines
             )
 
+            // Đợt 13: thông báo nhắc lại của MỌI app trên Sender thì im
+            // lặng hoàn toàn: không gửi đi, không chuông/TTS, không ghi
+            // giao dịch mới. (Telegram khớp mã nhắc đã xử lý ở trên và
+            // vẫn đọc lại giao dịch cũ theo đợt 11.)
+            val sbnKey = sbn.key ?: "$packageName|${sbn.id}|${sbn.postTime}"
+            val contentFingerprint = "$title\n$text\n$bigText".hashCode().toString()
+            val reminderSignals = ReminderNotificationGate.Signals(
+                category = notification.category,
+                isGroupSummary =
+                    notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
+                onlyAlertOnce =
+                    notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
+                title = title,
+                text = text.ifBlank { bigText },
+                whenMs = notification.`when`,
+                postTimeMs = sbn.postTime,
+                sameKeySameContentSeen =
+                    seenNotifications.checkAndRemember(sbnKey, contentFingerprint)
+            )
+            val selfDeclared = ReminderNotificationGate.selfDeclaredReminder(reminderSignals)
+            if (selfDeclared is ReminderNotificationGate.Verdict.Block) {
+                Log.i(TAG, "Bỏ qua thông báo nhắc lại từ $packageName: ${selfDeclared.reason}")
+                return
+            }
+
             // 2. Fail-Closed Zero-OTP Gate: reject authentication/OTP notifications without persistence or raw logging
             val fullContent = "$title\n$text\n$bigText".trim()
             val verdict = OtpGate.evaluate(fullContent)
@@ -146,6 +173,29 @@ class BankNotificationListenerService : NotificationListenerService() {
             val parsed = BankNotificationParser.parseNotification(packageName, title, text, bigText, customRegex) ?: return
 
             Log.d(TAG, "Matched credit event from ${parsed.bankLabel}")
+
+            // Đợt 13: bằng chứng nhắc lại cần khớp giao dịch đã xử lý
+            // (cùng ngân hàng + số tiền + memo/mã GD) kèm dấu hiệu đăng
+            // lại. Giao dịch thật mới cùng tiền vẫn qua như thường.
+            val matchesProcessed = runCatching {
+                inboxRepository.getRecentEvents(200).any { event ->
+                    event.direction == "credit" &&
+                        event.senderId != "DEMO-STATION" &&
+                        event.sourcePackage != "com.bank.demo" &&
+                        event.amountMinor == parsed.amountMinor &&
+                        event.bankLabel.equals(parsed.bankLabel, ignoreCase = true) &&
+                        (event.memo.orEmpty().equals(parsed.memo, ignoreCase = true) ||
+                            (parsed.txId.isNotBlank() &&
+                                event.memo.orEmpty().contains(parsed.txId, ignoreCase = true)))
+                }
+            }.getOrDefault(false)
+            val evidence = ReminderNotificationGate.evidenceReminder(
+                reminderSignals, matchesProcessed
+            )
+            if (evidence is ReminderNotificationGate.Verdict.Block) {
+                Log.i(TAG, "Bỏ qua thông báo nhắc lại từ $packageName: ${evidence.reason}")
+                return
+            }
 
             val now = System.currentTimeMillis()
 
@@ -179,7 +229,7 @@ class BankNotificationListenerService : NotificationListenerService() {
             // phút; listener không bắn trực tiếp.
             var enqueued = 0
             val claim = dedupeStore.claimAndPersist(
-                sbnKey = sbn.key ?: "$packageName|${sbn.id}|${sbn.postTime}",
+                sbnKey = sbnKey,
                 postTime = sbn.postTime,
                 packageName = packageName,
                 amountMinor = parsed.amountMinor,
@@ -233,7 +283,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
             // 4. Play TingTing & Vietnamese TTS announcement
             mainHandler.post {
-                announceTransaction(parsed.amountMinor, parsed.bankLabel)
+                announceTransaction(parsed.amountMinor, parsed.bankLabel, parsed.memo, now)
             }
 
             // 5. Broadcast local event so MainActivity UI updates in real time
@@ -306,7 +356,12 @@ class BankNotificationListenerService : NotificationListenerService() {
                         "chỉ đọc lại, không cộng thêm"
                 )
                 mainHandler.post {
-                    announceTransaction(decision.candidate.amountMinor, decision.candidate.bankLabel)
+                    announceTransaction(
+                        decision.candidate.amountMinor,
+                        decision.candidate.bankLabel,
+                        decision.candidate.memo,
+                        decision.candidate.observedAt
+                    )
                 }
             }
             is TelegramReminder.Decision.Suppress ->
@@ -319,7 +374,12 @@ class BankNotificationListenerService : NotificationListenerService() {
             .isQuietNow(AppMode.SENDER, System.currentTimeMillis())
     }.getOrDefault(false)
 
-    private fun announceTransaction(amount: Long, bankLabel: String) {
+    private fun announceTransaction(
+        amount: Long,
+        bankLabel: String,
+        memo: String? = null,
+        timeMs: Long = System.currentTimeMillis()
+    ) {
         // Đợt 4: giờ im lặng Sender chỉ tắt chuông/TTS tại máy này;
         // enqueue ntfy/Telegram ở trên vẫn chạy như thường.
         val quiet = isSenderQuiet()
@@ -337,10 +397,10 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (playTts) {
             if (playChime) {
                 mainHandler.postDelayed({
-                    ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
+                    ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm, memo = memo, timeMs = timeMs)
                 }, 450L)
             } else {
-                ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm)
+                ttsPlayer?.speakCreditPayment(amount, bankLabel, useAlarmStream = useAlarm, memo = memo, timeMs = timeMs)
             }
         }
     }

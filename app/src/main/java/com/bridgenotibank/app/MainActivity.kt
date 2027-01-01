@@ -321,6 +321,16 @@ class MainActivity : Activity() {
     private lateinit var btnTtsRateNormal: Button
     private lateinit var btnTtsRateFast: Button
     private lateinit var btnTestAudioAndTts: Button
+    // Đợt 13: custom TTS + song ngữ
+    private lateinit var btnTtsLangVi: Button
+    private lateinit var btnTtsLangEn: Button
+    private lateinit var btnTtsLangViEn: Button
+    private lateinit var btnTtsLangEnVi: Button
+    private lateinit var edtTtsTemplateVi: EditText
+    private lateinit var edtTtsTemplateEn: EditText
+    private lateinit var btnTtsPitchLow: Button
+    private lateinit var btnTtsPitchNormal: Button
+    private lateinit var btnTtsPitchHigh: Button
 
 
     // Telegram Views
@@ -737,6 +747,15 @@ class MainActivity : Activity() {
         btnTtsRateNormal = findViewById(R.id.btnTtsRateNormal)
         btnTtsRateFast = findViewById(R.id.btnTtsRateFast)
         btnTestAudioAndTts = findViewById(R.id.btnTestAudioAndTts)
+        btnTtsLangVi = findViewById(R.id.btnTtsLangVi)
+        btnTtsLangEn = findViewById(R.id.btnTtsLangEn)
+        btnTtsLangViEn = findViewById(R.id.btnTtsLangViEn)
+        btnTtsLangEnVi = findViewById(R.id.btnTtsLangEnVi)
+        edtTtsTemplateVi = findViewById(R.id.edtTtsTemplateVi)
+        edtTtsTemplateEn = findViewById(R.id.edtTtsTemplateEn)
+        btnTtsPitchLow = findViewById(R.id.btnTtsPitchLow)
+        btnTtsPitchNormal = findViewById(R.id.btnTtsPitchNormal)
+        btnTtsPitchHigh = findViewById(R.id.btnTtsPitchHigh)
 
 
         // Telegram
@@ -923,6 +942,59 @@ class MainActivity : Activity() {
         btnTtsRateSlow.setOnClickListener { onSelectTtsRate(0.9f) }
         btnTtsRateNormal.setOnClickListener { onSelectTtsRate(1.0f) }
         btnTtsRateFast.setOnClickListener { onSelectTtsRate(1.1f) }
+        // Đợt 13: ngôn ngữ đọc, mẫu câu custom, cao độ, nghe thử.
+        val onSelectTtsLanguage: (com.bridgenotibank.app.audio.TtsLanguageMode) -> Unit = { mode ->
+            configStore.ttsLanguageMode = mode
+            updateTtsCustomState()
+        }
+        btnTtsLangVi.setOnClickListener {
+            onSelectTtsLanguage(com.bridgenotibank.app.audio.TtsLanguageMode.VI_ONLY)
+        }
+        btnTtsLangEn.setOnClickListener {
+            onSelectTtsLanguage(com.bridgenotibank.app.audio.TtsLanguageMode.EN_ONLY)
+        }
+        btnTtsLangViEn.setOnClickListener {
+            onSelectTtsLanguage(com.bridgenotibank.app.audio.TtsLanguageMode.VI_THEN_EN)
+        }
+        btnTtsLangEnVi.setOnClickListener {
+            onSelectTtsLanguage(com.bridgenotibank.app.audio.TtsLanguageMode.EN_THEN_VI)
+        }
+        val templateWatcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+            override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                configStore.ttsTemplateVi = edtTtsTemplateVi.text.toString()
+                configStore.ttsTemplateEn = edtTtsTemplateEn.text.toString()
+                updateTtsTemplateWarning()
+            }
+        }
+        edtTtsTemplateVi.addTextChangedListener(templateWatcher)
+        edtTtsTemplateEn.addTextChangedListener(templateWatcher)
+        val onSelectTtsPitch: (Float) -> Unit = { pitch ->
+            configStore.ttsPitch = pitch
+            updateTtsCustomState()
+        }
+        btnTtsPitchLow.setOnClickListener { onSelectTtsPitch(0.9f) }
+        btnTtsPitchNormal.setOnClickListener { onSelectTtsPitch(1.0f) }
+        btnTtsPitchHigh.setOnClickListener { onSelectTtsPitch(1.1f) }
+        findViewById<Button>(R.id.btnTtsPreview)?.setOnClickListener {
+            // Nghe thử giao dịch mẫu theo đúng mẫu/ngôn ngữ đã chọn.
+            ttsPlayer.speakCreditPayment(
+                500_000L, "MB Bank",
+                useAlarmStream = configStore.useAlarmAudio,
+                memo = "chuyen tien mau"
+            )
+        }
+        findViewById<Button>(R.id.btnTtsTemplateReset)?.setOnClickListener {
+            configStore.ttsTemplateVi =
+                com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_VI
+            configStore.ttsTemplateEn =
+                com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_EN
+            edtTtsTemplateVi.setText(configStore.ttsTemplateVi)
+            edtTtsTemplateEn.setText(configStore.ttsTemplateEn)
+            updateTtsTemplateWarning()
+            Toast.makeText(this, "Đã khôi phục mẫu câu mặc định", Toast.LENGTH_SHORT).show()
+        }
         findViewById<Button>(R.id.btnGoogleTtsAction)?.setOnClickListener {
             openOrInstallGoogleTts()
         }
@@ -2671,6 +2743,9 @@ Yêu cầu:
         swAlarmChannel.isChecked = configStore.useAlarmAudio
         updateSoundButtonsState()
         updateTtsRateButtonsState()
+        edtTtsTemplateVi.setText(configStore.ttsTemplateVi)
+        edtTtsTemplateEn.setText(configStore.ttsTemplateEn)
+        updateTtsCustomState()
 
 
         swTelegramEnabled.isChecked = configStore.telegramEnabled
@@ -2721,12 +2796,56 @@ Yêu cầu:
         refreshTtsEngineStatus()
     }
 
+    /** Đợt 13: trạng thái nút ngôn ngữ/cao độ + cảnh báo mẫu câu. */
+    private fun updateTtsCustomState() {
+        val applyStyle: (Button, Boolean) -> Unit = { btn, active ->
+            btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+            btn.setTextColor(getColor(if (active) R.color.color_white else R.color.color_text_primary))
+        }
+        val mode = configStore.ttsLanguageMode
+        applyStyle(btnTtsLangVi, mode == com.bridgenotibank.app.audio.TtsLanguageMode.VI_ONLY)
+        applyStyle(btnTtsLangEn, mode == com.bridgenotibank.app.audio.TtsLanguageMode.EN_ONLY)
+        applyStyle(btnTtsLangViEn, mode == com.bridgenotibank.app.audio.TtsLanguageMode.VI_THEN_EN)
+        applyStyle(btnTtsLangEnVi, mode == com.bridgenotibank.app.audio.TtsLanguageMode.EN_THEN_VI)
+        val pitch = configStore.ttsPitch
+        applyStyle(btnTtsPitchLow, pitch < 0.95f)
+        applyStyle(btnTtsPitchNormal, pitch in 0.95f..1.05f)
+        applyStyle(btnTtsPitchHigh, pitch > 1.05f)
+        updateTtsTemplateWarning()
+        refreshTtsEngineStatus()
+    }
+
+    private fun updateTtsTemplateWarning() {
+        val txt = findViewById<TextView>(R.id.txtTtsTemplateWarning) ?: return
+        val viError = com.bridgenotibank.app.audio.TtsSpeechPlan
+            .validateTemplate(edtTtsTemplateVi.text.toString())
+        val enError = com.bridgenotibank.app.audio.TtsSpeechPlan
+            .validateTemplate(edtTtsTemplateEn.text.toString())
+        val warnings = listOfNotNull(
+            viError?.let { "Mẫu tiếng Việt: $it — sẽ dùng mẫu mặc định" },
+            enError?.let { "Mẫu tiếng Anh: $it — sẽ dùng mẫu mặc định" }
+        )
+        if (warnings.isEmpty()) {
+            txt.visibility = android.view.View.GONE
+        } else {
+            txt.text = "⚠️ " + warnings.joinToString("\n⚠️ ")
+            txt.visibility = android.view.View.VISIBLE
+        }
+    }
+
     private fun refreshTtsEngineStatus() {
         val txt = findViewById<TextView>(R.id.txtTtsEngineStatus) ?: return
         val btn = findViewById<Button>(R.id.btnGoogleTtsAction) ?: return
         val installed = com.bridgenotibank.app.audio.AppTtsPlayer.isGoogleTtsInstalled(this)
+        val langNote = when {
+            ttsPlayer.isReady() && !ttsPlayer.isVietnameseSupported() ->
+                "\n⚠️ Thiếu dữ liệu giọng tiếng Việt trên máy"
+            ttsPlayer.isReady() && !ttsPlayer.isEnglishSupported() ->
+                "\n⚠️ Thiếu dữ liệu giọng tiếng Anh trên máy; câu tiếng Anh sẽ bị bỏ, tiếng Việt vẫn đọc"
+            else -> ""
+        }
         if (installed) {
-            txt.text = "🟢 Engine: Google TTS (${com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE})"
+            txt.text = "🟢 Engine: Google TTS (${com.bridgenotibank.app.audio.AppTtsPlayer.GOOGLE_TTS_PACKAGE})$langNote"
             txt.setTextColor(getColor(R.color.color_inflow_green))
             btn.text = "⚙️ Mở Cài Đặt TTS Hệ Thống"
         } else {
