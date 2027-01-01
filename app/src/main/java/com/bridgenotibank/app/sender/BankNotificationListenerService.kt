@@ -126,7 +126,10 @@ class BankNotificationListenerService : NotificationListenerService() {
                 amountMinor = parsed.amountMinor,
                 memo = parsed.memo,
                 txId = parsed.txId,
-                nowMs = now
+                nowMs = now,
+                // Đợt 8: vân tay nội dung khi memo mặc định, để hai giao
+                // dịch thật cùng tiền không bị dedupe lớp (c) nuốt.
+                contentFingerprint = parsed.contentFingerprint
             )
             if (claim is DedupeClaim.Duplicate) {
                 Log.i(TAG, "Duplicate suppressed (${claim.reason}) eventId=${claim.eventId}")

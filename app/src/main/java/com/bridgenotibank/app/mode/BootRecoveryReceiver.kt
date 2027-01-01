@@ -9,7 +9,12 @@ import com.bridgenotibank.app.sync.NtfyReceiverService
 
 class BootRecoveryReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        // Đợt 8: cập nhật app xong cũng tự chạy lại như khi boot —
+        // MY_PACKAGE_REPLACED gửi cho chính app vừa được thay bản mới,
+        // không cần mở app thủ công mới nhận/flush tiếp.
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
+        ) return
         val config = AppConfigStore(context)
         if (!config.hasSelectedMode) return
         // Đợt 2: boot xong, máy SENDER flush hàng đợi giao hàng còn tồn

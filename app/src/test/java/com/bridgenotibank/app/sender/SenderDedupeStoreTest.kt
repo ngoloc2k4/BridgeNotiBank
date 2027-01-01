@@ -37,7 +37,8 @@ class SenderDedupeStoreTest {
         amount: Long = 150_000L,
         memo: String = "BAN HANG",
         txId: String = "",
-        nowMs: Long = 10_000L
+        nowMs: Long = 10_000L,
+        contentFingerprint: String = ""
     ) = store.claim(
         sbnKey = sbnKey,
         postTime = postTime,
@@ -45,7 +46,8 @@ class SenderDedupeStoreTest {
         amountMinor = amount,
         memo = memo,
         txId = txId,
-        nowMs = nowMs
+        nowMs = nowMs,
+        contentFingerprint = contentFingerprint
     )
 
     @Test
@@ -128,5 +130,38 @@ class SenderDedupeStoreTest {
         )
         assertTrue(again is DedupeClaim.Duplicate)
         assertEquals(first.eventId, (again as DedupeClaim.Duplicate).eventId)
+    }
+
+    // Đợt 8: memo mặc định + vân tay nội dung phân biệt giao dịch thật.
+    @Test
+    fun `same amount and default memo with different fingerprint both new`() {
+        val memo = "Chuyển khoản thanh toán"
+        val first = claim(
+            sbnKey = "key-1", memo = memo, contentFingerprint = "fingerprint-a"
+        ) as DedupeClaim.New
+
+        // Cùng tiền, cùng memo mặc định, nội dung thông báo khác:
+        // giao dịch thật thứ hai trong cửa sổ 5 phút không bị nuốt.
+        val second = claim(
+            sbnKey = "key-2", postTime = 2_000L, memo = memo,
+            nowMs = 20_000L, contentFingerprint = "fingerprint-b"
+        ) as DedupeClaim.New
+        assertNotEquals(first.eventId, second.eventId)
+        assertNotEquals(first.dedupeKey, second.dedupeKey)
+    }
+
+    @Test
+    fun `same fingerprint is duplicate within window`() {
+        val memo = "Chuyển khoản thanh toán"
+        val first = claim(
+            sbnKey = "key-1", memo = memo, contentFingerprint = "fingerprint-a"
+        ) as DedupeClaim.New
+
+        val repost = claim(
+            sbnKey = "key-2", postTime = 2_000L, memo = memo,
+            nowMs = 20_000L, contentFingerprint = "fingerprint-a"
+        )
+        assertTrue(repost is DedupeClaim.Duplicate)
+        assertEquals(first.eventId, (repost as DedupeClaim.Duplicate).eventId)
     }
 }

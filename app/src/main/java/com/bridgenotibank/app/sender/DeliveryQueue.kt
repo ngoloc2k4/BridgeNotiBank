@@ -137,6 +137,38 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
             "next_attempt_at ASC LIMIT $limit"
         )
 
+    /**
+     * Đợt 8: nhận quyền gửi đúng một dòng đến hạn sớm nhất bằng lease —
+     * đẩy next_attempt_at tới nowMs + [leaseMs] ngay trước khi gửi.
+     * WorkManager REPLACE hủy worker cũ nhưng HTTP đang block vẫn gửi
+     * xong; nếu worker mới cũng thấy dòng còn PENDING đến hạn thì gửi
+     * trùng (Telegram không có idempotency phía server). UPDATE có điều
+     * kiện status/next_attempt_at là chốt nguyên tử kể cả khi hai
+     * repository khác instance cùng claim: chỉ một bên update được 1
+     * dòng, bên kia nhận null. Worker chết giữa chừng thì sau lease
+     * dòng đến hạn lại và được gửi bù như thường.
+     */
+    @Synchronized
+    fun claimNextDue(nowMs: Long, leaseMs: Long = CLAIM_LEASE_MS): DeliveryItem? {
+        val candidate = query(
+            "status = 'PENDING' AND next_attempt_at <= ?",
+            arrayOf(nowMs.toString()),
+            "next_attempt_at ASC LIMIT 1"
+        ).firstOrNull() ?: return null
+        val leaseUntil = nowMs + leaseMs
+        val values = ContentValues().apply { put("next_attempt_at", leaseUntil) }
+        val updated = dbHelper.writableDatabase.update(
+            TABLE, values,
+            "event_id = ? AND channel = ? AND device_id = ?" +
+                " AND status = 'PENDING' AND next_attempt_at <= ?",
+            arrayOf(
+                candidate.eventId, candidate.channel.name, candidate.deviceId,
+                nowMs.toString()
+            )
+        )
+        return if (updated == 1) candidate.copy(nextAttemptAt = leaseUntil) else null
+    }
+
     /** Thời điểm hẹn sớm nhất còn lại, null nếu hàng đợi trống. */
     @Synchronized
     fun earliestNextAttemptAt(): Long? {
@@ -248,9 +280,11 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     private fun update(eventId: String, channel: DeliveryChannel, deviceId: String, values: ContentValues) {
+        // Đợt 8: chỉ ghi khi dòng còn PENDING — không ghi đè trạng thái
+        // cuối đã chốt trong lúc gửi (thu hồi thiết bị, hết hạn cửa sổ).
         dbHelper.writableDatabase.update(
             TABLE, values,
-            "event_id = ? AND channel = ? AND device_id = ?",
+            "event_id = ? AND channel = ? AND device_id = ? AND status = 'PENDING'",
             arrayOf(eventId, channel.name, deviceId)
         )
     }
@@ -285,6 +319,9 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
     companion object {
         const val TABLE = "delivery_queue"
 
+        /** Đợt 8: lease khi claim một dòng để gửi (xem [claimNextDue]). */
+        const val CLAIM_LEASE_MS: Long = 120_000L
+
         /** Đợt 6: SENT giữ 7 ngày, FAILED giữ 30 ngày (xem [pruneTerminal]). */
         const val SENT_RETENTION_MS: Long = 7L * 24 * 60 * 60 * 1000
         const val FAILED_RETENTION_MS: Long = 30L * 24 * 60 * 60 * 1000
@@ -305,12 +342,17 @@ class DeliveryFlusher(
         var sent = 0
         var retried = 0
         var failed = repository.expireOverdue(nowMs)
-        for (item in repository.dueItems(nowMs)) {
-            if (!shouldContinue()) break
+        // Đợt 8: claim từng dòng ngay trước khi gửi (không claim cả lô),
+        // tối đa 50 dòng mỗi lượt như giới hạn dueItems trước đây. Hai
+        // flush chồng nhau không gửi trùng một dòng nhờ lease claim.
+        repeat(50) {
+            if (!shouldContinue()) return Summary(sent, retried, failed)
+            val item = repository.claimNextDue(nowMs)
+                ?: return Summary(sent, retried, failed)
             if (DeliveryRetryPolicy.isExpired(item, nowMs)) {
                 repository.markFailed(item.eventId, item.channel, item.attempts, "Quá cửa sổ gửi lại 30 phút", item.deviceId)
                 failed++
-                continue
+                return@repeat
             }
             val sender = senders[item.channel]
             val result = if (sender == null) {
