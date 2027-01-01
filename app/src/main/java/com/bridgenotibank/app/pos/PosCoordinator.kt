@@ -40,7 +40,11 @@ class PosCoordinator(
     /** Xử lý sự kiện POS; TTS nằm ở service, không nằm trong coordinator này. */
     fun processEvent(
         event: InboxEvent,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        // Đợt 15: giờ đã sửa lệch theo server ntfy, chỉ dùng để phân
+        // loại tin muộn. Quiet hours/lưu trữ vẫn theo đồng hồ máy nhận
+        // ([nowMs]) vì lịch im lặng là giờ tường người dùng đặt.
+        lateCheckNowMs: Long = nowMs
     ): PosEventResult {
         // 1. Durable SQLite commit
         val isNew = inboxRepo.persistEvent(event, nowMs)
@@ -60,7 +64,7 @@ class PosCoordinator(
         }
 
         // 4. Check 5-minute late-event cutoff
-        val ageMs = nowMs - event.observedAt
+        val ageMs = lateCheckNowMs - event.observedAt
         if (ageMs > LATE_EVENT_CUTOFF_MS) {
             runCatching { silentNotificationFallback?.invoke(event) }
             return PosEventResult.Silenced(event.eventId, PosSilenceReason.LATE_EVENT)

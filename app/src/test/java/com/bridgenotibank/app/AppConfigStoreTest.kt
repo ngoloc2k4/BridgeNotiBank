@@ -92,4 +92,19 @@ class AppConfigStoreTest {
         assertEquals("", store.ntfyAesKey)
         assertNotNull(store.lastSecretError)
     }
+
+    // Đợt 15 mục 10: suffix deviceId máy mới 12 ký tự hex.
+    @Test
+    fun `deviceId moi suffix 12 ky tu hex ma cu giu nguyen`() {
+        val id = AppConfigStore.newDeviceId(
+            "SM N960F", "12345678-9abc-def0-1234-56789abcdef0"
+        )
+        assertEquals("pos-sm-n960f-123456789abc", id)
+        assertEquals(12, id.substringAfterLast("-").length)
+        // Mã đã lưu (máy đã ghép, suffix 6 cũ) không bị đổi khi đọc lại.
+        context.getSharedPreferences("bridgenotibank_app_config", Context.MODE_PRIVATE)
+            .edit().putString("device_id", "pos-cu-abc123").commit()
+        assertEquals("pos-cu-abc123", AppConfigStore(context, FakeCipher()).deviceId)
+    }
+
 }

@@ -72,6 +72,7 @@ import com.bridgenotibank.app.sync.TelegramClient
 import com.bridgenotibank.app.sync.PairedDeviceStore
 import com.bridgenotibank.app.sync.PairingMethod
 import com.bridgenotibank.app.sync.PairingRequest
+import com.bridgenotibank.app.sync.PairingWarningPolicy
 import com.bridgenotibank.app.sync.PairingSessionHandle
 import com.bridgenotibank.app.sync.QrCodeBitmap
 import com.bridgenotibank.app.sync.QrPairingPayload
@@ -3680,6 +3681,9 @@ Yêu cầu:
         val btnClosePairingDialog = dialogView.findViewById<Button>(R.id.btnClosePairingDialog)
 
         var currentOtp = ""
+        // Đợt 15: yêu cầu đang chờ trong phiên này (nonce -> deviceId)
+        // để cảnh báo khi hai yêu cầu trùng mã máy.
+        val pendingPairingRequests = mutableMapOf<String, String>()
         val serverDisplay = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
         val senderName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         txtPairingServerInfo?.text =
@@ -3694,6 +3698,7 @@ Yêu cầu:
         senderPairingDialog = dialog
 
         fun startNewHostSession() {
+            pendingPairingRequests.clear()
             activeHostPairingHandle?.cancel()
             activeHostPairingHandle = NtfyPairingManager.startHostSession(
                 baseUrl = serverDisplay,
@@ -3740,14 +3745,31 @@ Yêu cầu:
                     txtPairingStatus.text =
                         "📱 ${request.deviceName} đang xin ghép đôi ($via), chờ bạn xác nhận..."
                     txtPairingStatus.setTextColor(getColor(R.color.color_warning))
+                    // Đợt 15: mã máy đã có trong sổ ghép hoặc trùng yêu
+                    // cầu đang chờ khác thì cảnh báo rõ chấp nhận = thay
+                    // khóa máy cũ, tránh giả deviceId chiếm kênh.
+                    val warning = PairingWarningPolicy.warningFor(
+                        deviceId = request.deviceId,
+                        pairedDeviceIds = runCatching {
+                            pairedDeviceStore.allDevices().map { it.deviceId }
+                        }.getOrDefault(emptyList()),
+                        otherPendingDeviceIds = pendingPairingRequests
+                            .filterKeys { it != request.nonce }.values
+                    )
+                    pendingPairingRequests[request.nonce] = request.deviceId
                     AlertDialog.Builder(this)
-                        .setTitle("Thiết bị xin ghép đôi")
+                        .setTitle(
+                            if (warning != null) "⚠️ Thiết bị xin ghép đôi — cảnh báo thay khóa"
+                            else "Thiết bị xin ghép đôi"
+                        )
                         .setMessage(
                             "${request.deviceName}\nMã máy: ${request.deviceId}\nCách ghép: $via\n\n" +
+                                (if (warning != null) "$warning\n\n" else "") +
                                 "Chỉ chấp nhận nếu đây đúng là máy POS/máy phụ của bạn. " +
                                 "Chấp nhận sẽ cấp kênh + khóa riêng cho máy này."
                         )
                         .setPositiveButton("Chấp nhận") { _, _ ->
+                            pendingPairingRequests.remove(request.nonce)
                             val ok = activeHostPairingHandle?.approvePairing(request.nonce) == true
                             txtPairingStatus.text = if (ok) {
                                 "✅ Đã chấp nhận ${request.deviceName}, đang cấp khóa riêng..."
@@ -3756,6 +3778,7 @@ Yêu cầu:
                             }
                         }
                         .setNegativeButton("Từ chối") { _, _ ->
+                            pendingPairingRequests.remove(request.nonce)
                             activeHostPairingHandle?.rejectPairing(request.nonce)
                             txtPairingStatus.text = "🚫 Đã từ chối ${request.deviceName}"
                             txtPairingStatus.setTextColor(getColor(R.color.color_danger))

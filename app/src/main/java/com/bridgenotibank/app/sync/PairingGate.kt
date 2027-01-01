@@ -1,5 +1,6 @@
 package com.bridgenotibank.app.sync
 
+import com.bridgenotibank.app.crypto.Base64Compat
 import com.bridgenotibank.app.crypto.CryptoHelper
 import org.json.JSONObject
 
@@ -370,5 +371,156 @@ data class QrPairingPayload(
             }
             return ParseResult.Ok(payload)
         }
+    }
+}
+
+/**
+ * Đợt 15 (mục 10): cảnh báo trong dialog ghép đôi khi deviceId xin ghép
+ * đã có trong sổ ghép hoặc trùng một yêu cầu đang chờ khác. Chấp nhận
+ * trong hai trường hợp này nghĩa là thay topic/khóa của máy cũ mang
+ * cùng mã: máy cũ thật sẽ ngừng nhận. Ghép lại chính máy cũ là hợp lệ
+ * nhưng phải là quyết định có ý thức, không phải bấm nhầm. Thuần Kotlin
+ * để test; UI chỉ truyền tập mã đã biết.
+ */
+object PairingWarningPolicy {
+
+    fun warningFor(
+        deviceId: String,
+        pairedDeviceIds: Collection<String>,
+        otherPendingDeviceIds: Collection<String>
+    ): String? {
+        val id = deviceId.trim()
+        if (id.isBlank()) return null
+        val alreadyPaired = pairedDeviceIds.any { it.trim() == id }
+        val duplicatePending = otherPendingDeviceIds.any { it.trim() == id }
+        return when {
+            alreadyPaired && duplicatePending ->
+                "⚠️ CẢNH BÁO THAY KHÓA: mã máy này ĐÃ có trong sổ ghép và " +
+                    "đang có một yêu cầu khác cùng mã máy chờ xác nhận. " +
+                    "Chấp nhận sẽ thay topic + khóa của máy cũ mang mã " +
+                    "này, máy cũ đó sẽ ngừng nhận giao dịch. Chỉ chấp " +
+                    "nhận nếu đây đúng là máy cũ của bạn đang ghép lại; " +
+                    "nếu không, hãy Từ chối."
+            alreadyPaired ->
+                "⚠️ CẢNH BÁO THAY KHÓA: mã máy này ĐÃ có trong sổ ghép. " +
+                    "Chấp nhận sẽ thay topic + khóa của máy cũ mang mã " +
+                    "này, máy cũ đó sẽ ngừng nhận giao dịch. Chỉ chấp " +
+                    "nhận nếu đây đúng là máy cũ của bạn đang ghép lại; " +
+                    "nếu không, hãy Từ chối."
+            duplicatePending ->
+                "⚠️ CẢNH BÁO: đang có một yêu cầu khác cùng mã máy chờ " +
+                    "xác nhận. Chỉ chấp nhận một yêu cầu đúng là máy của " +
+                    "bạn; chấp nhận yêu cầu này sẽ thay khóa của yêu cầu " +
+                    "kia nếu nó cũng được chấp nhận."
+            else -> null
+        }
+    }
+}
+
+/**
+ * Đợt 15 (mục 11): validate GRANT v4 phía máy nhận TRƯỚC khi lưu/ACK/
+ * báo thành công. Trước đây protocol >4, topic/khóa rỗng hoặc sai,
+ * serverUrl sai đều được lưu rồi báo ghép thành công giả, máy nhận im
+ * lặng không nhận được gì. Thuần Kotlin để test; GRANT v4 hợp lệ hiện
+ * tại (topic bnb_ + 32 hex, khóa AES-256 base64 32 byte, serverUrl
+ * http/https, deviceId khớp máy xin ghép) qua nguyên vẹn.
+ */
+object GrantValidator {
+
+    data class ValidatedGrant(
+        val channelTopic: String,
+        val aesKeyBase64: String,
+        val serverUrl: String
+    )
+
+    sealed class Result {
+        data class Ok(val grant: ValidatedGrant) : Result()
+        data class Error(val message: String) : Result()
+    }
+
+    private val TOPIC_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
+    const val AES_KEY_BYTES = 32
+
+    fun validate(
+        protocolVersion: Int,
+        channelTopic: String?,
+        aesKeyBase64: String?,
+        serverUrl: String?,
+        grantDeviceId: String?,
+        expectedDeviceId: String,
+        fallbackServerUrl: String
+    ): Result {
+        if (protocolVersion < CryptoHelper.PAIRING_PROTOCOL_VERSION) {
+            return Result.Error(
+                "Máy chính đang dùng bản cũ chưa có khóa riêng từng máy. " +
+                    "Hãy cập nhật app trên máy chính lên bản mới nhất rồi ghép lại."
+            )
+        }
+        if (protocolVersion > CryptoHelper.PAIRING_PROTOCOL_VERSION) {
+            return Result.Error(
+                "Máy chính đang dùng bản mới hơn máy này (giao thức ghép " +
+                    "đôi v$protocolVersion). Hãy cập nhật app trên máy này " +
+                    "lên bản mới nhất rồi ghép lại. Chưa lưu khóa nào."
+            )
+        }
+        val topic = channelTopic?.trim().orEmpty()
+        if (!TOPIC_REGEX.matches(topic)) {
+            return Result.Error(
+                "Khóa máy chính gửi thiếu kênh nhận hợp lệ. Hãy tạo phiên " +
+                    "ghép mới trên máy chính rồi thử lại. Chưa lưu khóa nào."
+            )
+        }
+        val key = aesKeyBase64?.trim().orEmpty()
+        // Base64Compat.decode lọc ký tự lạ thay vì ném lỗi, nên kiểm tra
+        // bảng chữ cái base64 chặt ở đây trước khi giải mã.
+        val keyBytes = if (key.isEmpty() || key.length % 4 != 0 ||
+            !key.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+        ) {
+            ByteArray(0)
+        } else try {
+            Base64Compat.decode(key)
+        } catch (_: Exception) {
+            ByteArray(0)
+        }
+        if (keyBytes.size != AES_KEY_BYTES) {
+            return Result.Error(
+                "Khóa máy chính gửi không phải khóa AES-256 hợp lệ. Hãy " +
+                    "tạo phiên ghép mới trên máy chính rồi thử lại. " +
+                    "Chưa lưu khóa nào."
+            )
+        }
+        // serverUrl rỗng thì dùng địa chỉ đang ghép (tương thích GRANT
+        // thiếu field); có mà sai dạng thì báo lỗi, không lưu bừa.
+        val server = serverUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+            ?: fallbackServerUrl.trim().trimEnd('/')
+        if (!isValidServerUrl(server)) {
+            return Result.Error(
+                "Khóa máy chính gửi kèm địa chỉ máy chủ ntfy không hợp lệ. " +
+                    "Hãy kiểm tra địa chỉ ntfy trên máy chính, tạo phiên " +
+                    "ghép mới rồi thử lại. Chưa lưu khóa nào."
+            )
+        }
+        val grantedFor = grantDeviceId?.trim().orEmpty()
+        if (grantedFor.isNotEmpty() && grantedFor != expectedDeviceId.trim()) {
+            return Result.Error(
+                "Khóa máy chính gửi không dành cho máy này (mã máy không " +
+                    "khớp). Hãy tạo phiên ghép mới trên máy chính rồi thử " +
+                    "lại. Chưa lưu khóa nào."
+            )
+        }
+        return Result.Ok(ValidatedGrant(topic, key, server))
+    }
+
+    fun isValidServerUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        val uri = try {
+            java.net.URI(trimmed)
+        } catch (_: Exception) {
+            return false
+        }
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") return false
+        return !uri.host.isNullOrBlank()
     }
 }

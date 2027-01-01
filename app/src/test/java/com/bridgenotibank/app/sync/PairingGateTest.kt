@@ -3,6 +3,7 @@ package com.bridgenotibank.app.sync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Đợt 3: máy trạng thái ghép đôi có xác nhận, không gọi mạng thật. */
@@ -214,4 +215,76 @@ class PairingGateTest {
         assertEquals(2, gate.grantedCount())
         assertEquals(false, gate.isConsumed())
     }
+
+    // Đợt 15 mục 10: cảnh báo thay khóa.
+    @Test
+    fun `canh bao khi deviceId da co trong so ghep hoac trung pending`() {
+        val paired = PairingWarningPolicy.warningFor(
+            "pos-abc", listOf("pos-abc"), emptyList()
+        )
+        assertNotNull(paired)
+        assertTrue(paired!!.contains("THAY KHÓA"))
+        val pending = PairingWarningPolicy.warningFor(
+            "pos-abc", emptyList(), listOf("pos-abc")
+        )
+        assertNotNull(pending)
+        assertTrue(pending!!.contains("cùng mã máy"))
+        assertNull(
+            PairingWarningPolicy.warningFor("pos-moi", listOf("pos-abc"), listOf("pos-xyz"))
+        )
+        assertNull(PairingWarningPolicy.warningFor("", listOf(""), emptyList()))
+    }
+
+    // Đợt 15 mục 11: validate GRANT trước khi lưu/báo thành công.
+    private fun validKey(): String =
+        com.bridgenotibank.app.crypto.Base64Compat.encodeToString(ByteArray(32) { it.toByte() })
+
+    private fun validateGrant(
+        protocol: Int = 4,
+        topic: String? = "bnb_0123456789abcdef0123456789abcdef",
+        key: String? = validKey(),
+        server: String? = "https://ntfy.sh",
+        grantDevice: String? = "pos-1"
+    ) = GrantValidator.validate(
+        protocolVersion = protocol, channelTopic = topic, aesKeyBase64 = key,
+        serverUrl = server, grantDeviceId = grantDevice,
+        expectedDeviceId = "pos-1", fallbackServerUrl = "https://ntfy.sh"
+    )
+
+    @Test
+    fun `grant v4 hop le hien tai qua nguyen ven`() {
+        val result = validateGrant()
+        assertTrue(result is GrantValidator.Result.Ok)
+        val grant = (result as GrantValidator.Result.Ok).grant
+        assertEquals("bnb_0123456789abcdef0123456789abcdef", grant.channelTopic)
+        assertEquals(validKey(), grant.aesKeyBase64)
+        assertEquals("https://ntfy.sh", grant.serverUrl)
+        // serverUrl rỗng -> dùng địa chỉ đang ghép, không lưu rỗng.
+        val fallback = validateGrant(server = "")
+        assertTrue(fallback is GrantValidator.Result.Ok)
+        assertEquals(
+            "https://ntfy.sh",
+            (fallback as GrantValidator.Result.Ok).grant.serverUrl
+        )
+    }
+
+    @Test
+    fun `grant hong bi chan truoc onSuccess`() {
+        assertTrue(validateGrant(protocol = 5) is GrantValidator.Result.Error)
+        assertTrue(validateGrant(protocol = 3) is GrantValidator.Result.Error)
+        assertTrue(validateGrant(topic = "") is GrantValidator.Result.Error)
+        assertTrue(validateGrant(topic = "topic co khoang trang") is GrantValidator.Result.Error)
+        assertTrue(validateGrant(key = "") is GrantValidator.Result.Error)
+        assertTrue(
+            validateGrant(
+                key = com.bridgenotibank.app.crypto.Base64Compat
+                    .encodeToString(ByteArray(16))
+            ) is GrantValidator.Result.Error
+        )
+        assertTrue(validateGrant(key = "khong-phai-base64!!") is GrantValidator.Result.Error)
+        assertTrue(validateGrant(server = "ntfy.sh") is GrantValidator.Result.Error)
+        assertTrue(validateGrant(server = "ftp://ntfy.sh") is GrantValidator.Result.Error)
+        assertTrue(validateGrant(grantDevice = "pos-khac") is GrantValidator.Result.Error)
+    }
+
 }

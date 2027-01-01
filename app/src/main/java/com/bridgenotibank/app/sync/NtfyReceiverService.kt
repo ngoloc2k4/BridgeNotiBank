@@ -51,6 +51,13 @@ class NtfyReceiverService : Service() {
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     @Volatile private var wakeLockLastRenewMs: Long = 0L
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    // Đợt 15 (mục 5): lệch đồng hồ máy nhận so với server ntfy, ước
+    // lượng từ open/keepalive; null = chưa có mẫu, giữ hành vi cũ.
+    @Volatile private var serverClockOffsetMs: Long? = null
+    // Đợt 15 (mục 6): ngắt stream chủ động vì đổi mạng -> nối lại ngay,
+    // không chờ backoff như lỗi thật.
+    private val intentionalReconnect = AtomicBoolean(false)
+    @Volatile private var lastNetworkKey: String? = null
     private val notifHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val refreshNotifRunnable = object : Runnable {
         override fun run() {
@@ -156,7 +163,7 @@ class NtfyReceiverService : Service() {
             val generation = ++streamGeneration
             listenerThread = Thread({
                 try {
-                    var backoffMs = 2000L
+                    var backoffMs = NetworkReconnectPolicy.INITIAL_BACKOFF_MS
                     val keyBytes = try {
                         Base64Compat.decode(aesKeyBase64)
                     } catch (e: Exception) {
@@ -210,7 +217,17 @@ class NtfyReceiverService : Service() {
                                 }
 
                                 // Reset backoff on successful receipt
-                                backoffMs = 2000L
+                                backoffMs = NetworkReconnectPolicy.INITIAL_BACKOFF_MS
+                                // Đợt 15: open/keepalive mang giờ server
+                                // hiện tại -> cập nhật offset lệch đồng
+                                // hồ. Không lấy mẫu từ tin giao dịch
+                                // (replay cũ sẽ thành tin mới).
+                                if (ServerClockPolicy.isClockSampleEvent(msg.event)) {
+                                    ServerClockPolicy.offsetFromServerEvent(
+                                        serverTimeMs = msg.time * 1000L,
+                                        localNowMs = System.currentTimeMillis()
+                                    )?.let { serverClockOffsetMs = it }
+                                }
                                 // Keepalive/message = stream còn sống: gia hạn WakeLock có timeout.
                                 renewWakeLockIfDue()
 
@@ -224,17 +241,28 @@ class NtfyReceiverService : Service() {
                                 }
                                 true
                             }
-                            // Stream kết thúc êm (server đóng/đổi mạng disconnect):
-                            // chờ backoff rồi nối lại, tránh vòng lặp nóng.
+                            // Stream kết thúc êm (server đóng/đổi mạng disconnect).
+                            // Đợt 15: đổi mạng chủ động thì nối lại ngay;
+                            // lỗi thật mới chờ backoff tránh vòng lặp nóng.
                             if (isRunning.get() && generation == streamGeneration) {
-                                sleepBackoff(backoffMs)
-                                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                                val (delayMs, nextBackoffMs) =
+                                    NetworkReconnectPolicy.reconnectDelay(
+                                        intentionalReconnect.getAndSet(false), backoffMs
+                                    )
+                                backoffMs = nextBackoffMs
+                                if (delayMs > 0L) sleepBackoff(delayMs)
                             }
                         } catch (e: Exception) {
                             if (isRunning.get() && generation == streamGeneration) {
-                                Log.w(TAG, "ntfy subscription disconnected: ${e.message}. Reconnecting in ${backoffMs}ms...")
-                                sleepBackoff(backoffMs)
-                                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                                // Đợt 15: socket bị ngắt chủ động vì đổi
+                                // mạng cũng ném exception ở đây; trường
+                                // hợp đó nối lại ngay, không backoff.
+                                val intentional = intentionalReconnect.getAndSet(false)
+                                val (delayMs, nextBackoffMs) =
+                                    NetworkReconnectPolicy.reconnectDelay(intentional, backoffMs)
+                                Log.w(TAG, "ntfy subscription disconnected: ${e.message}. Reconnecting in ${delayMs}ms (intentional=$intentional)...")
+                                backoffMs = nextBackoffMs
+                                if (delayMs > 0L) sleepBackoff(delayMs)
                             }
                         }
                     }
@@ -328,8 +356,14 @@ class NtfyReceiverService : Service() {
 
             configStore.syncRuntimeConfigToDb(dbHelper)
             var isDuplicate = false
+            // Đợt 15: phân loại tin muộn theo giờ server đã sửa lệch
+            // đồng hồ máy nhận (offset từ open/keepalive). Tin replay
+            // cũ vẫn muộn theo giờ server nên không chuông lại.
+            val lateCheckNowMs = ServerClockPolicy.correctedNowMs(
+                System.currentTimeMillis(), serverClockOffsetMs
+            )
             val isAlerted = if (configStore.activeMode == AppMode.POS) {
-                val res = posCoordinator?.processEvent(inboxEvent)
+                val res = posCoordinator?.processEvent(inboxEvent, lateCheckNowMs = lateCheckNowMs)
                 isDuplicate = res is com.bridgenotibank.app.pos.PosEventResult.Duplicate
                 Log.i(TAG, "POS processEvent(eventId=$eventId) -> $res")
                 val alerted = res is com.bridgenotibank.app.pos.PosEventResult.Alerted
@@ -365,7 +399,7 @@ class NtfyReceiverService : Service() {
                         silentNotificationPoster = { event -> overlayController?.postFallbackNotification(event, silent = true) }
                     )
                 }
-                val res = receiverCoordinator?.processEvent(inboxEvent)
+                val res = receiverCoordinator?.processEvent(inboxEvent, lateCheckNowMs = lateCheckNowMs)
                 isDuplicate = res is com.bridgenotibank.app.receiver.ReceiverEventResult.Duplicate
                 Log.i(TAG, "RECEIVER processEvent(eventId=$eventId) -> $res")
                 res is com.bridgenotibank.app.receiver.ReceiverEventResult.Alerted
@@ -518,11 +552,22 @@ class NtfyReceiverService : Service() {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
                 val cb = object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
-                        // Đổi Wi-Fi <-> 4G: ngắt kết nối cũ để vòng lặp nối lại ngay
-                        // trên mạng mới. Không interrupt(): không ngắt được socket
-                        // read và cờ interrupt giết Thread.sleep ở vòng sau.
-                        if (isRunning.get()) {
-                            Log.i(TAG, "Network available, reconnecting ntfy stream")
+                        // Đợt 15: callback đầu tiên sau khi đăng ký chỉ
+                        // báo mạng hiện tại — không ngắt stream vừa nối.
+                        // Chỉ khi mạng mặc định thật sự đổi (Wi-Fi <->
+                        // 4G) mới ngắt kết nối cũ và đánh dấu chủ động để
+                        // vòng lặp nối lại ngay, không chờ backoff.
+                        // Không interrupt(): không ngắt được socket read
+                        // và cờ interrupt giết Thread.sleep ở vòng sau.
+                        val networkKey = network.toString()
+                        val shouldDisconnect =
+                            NetworkReconnectPolicy.shouldDisconnectOnAvailable(
+                                lastNetworkKey, networkKey
+                            )
+                        lastNetworkKey = networkKey
+                        if (shouldDisconnect && isRunning.get()) {
+                            Log.i(TAG, "Network changed, reconnecting ntfy stream immediately")
+                            intentionalReconnect.set(true)
                             streamHandle.disconnect()
                         }
                     }
@@ -569,6 +614,9 @@ class NtfyReceiverService : Service() {
             }
         }
         networkCallback = null
+        // Đăng ký lại callback lần sau: onAvailable đầu tiên lại là báo
+        // mạng hiện tại, không phải đổi mạng.
+        lastNetworkKey = null
     }
 
     /**
@@ -576,10 +624,23 @@ class NtfyReceiverService : Service() {
      * khi service vẫn đang chạy (cờ interrupt tự xóa khi exception ném ra).
      */
     private fun sleepBackoff(ms: Long) {
-        try {
-            Thread.sleep(ms)
-        } catch (_: InterruptedException) {
-            Log.d(TAG, "Backoff sleep interrupted; isRunning=${isRunning.get()}")
+        // Đợt 15: ngủ theo khúc ngắn để đổi mạng giữa lúc backoff đánh
+        // thức vòng lặp nối lại ngay thay vì chờ hết 2-30s. Cờ chủ động
+        // được tiêu thụ ở đây vì lần nối lại sắp tới chính là lần đó.
+        var remainingMs = ms
+        while (remainingMs > 0L && isRunning.get()) {
+            if (intentionalReconnect.getAndSet(false)) {
+                Log.i(TAG, "Network changed during backoff, reconnecting immediately")
+                return
+            }
+            val chunkMs = minOf(remainingMs, 100L)
+            try {
+                Thread.sleep(chunkMs)
+            } catch (_: InterruptedException) {
+                Log.d(TAG, "Backoff sleep interrupted; isRunning=${isRunning.get()}")
+                return
+            }
+            remainingMs -= chunkMs
         }
     }
 

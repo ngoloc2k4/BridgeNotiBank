@@ -89,4 +89,75 @@ class ReceiverStreamPolicyTest {
         assertFalse(ReceiverStreamPolicy.isStreamCurrent(5, 5, false, true))
         assertFalse(ReceiverStreamPolicy.isStreamCurrent(5, 5, true, false))
     }
+
+    // Đợt 15 mục 5: lệch đồng hồ máy nhận.
+    @Test
+    fun `may nhan nhanh hon server 10 phut tin moi khong bi late`() {
+        val serverNow = 1_800_000_000_000L
+        val localNow = serverNow + 10 * 60_000L
+        val offset = ServerClockPolicy.offsetFromServerEvent(serverNow, localNow)
+        assertEquals(10 * 60_000L, offset)
+        // Tin mới (server vừa gửi): theo đồng hồ máy nhận thì tuổi 10
+        // phút -> LATE câm lặng; sửa lệch thì tuổi ~0, chuông bình thường.
+        assertFalse(
+            ServerClockPolicy.isLateEvent(serverNow, localNow, offset, 5 * 60_000L)
+        )
+        assertTrue(
+            ServerClockPolicy.isLateEvent(serverNow, localNow, null, 5 * 60_000L)
+        )
+    }
+
+    @Test
+    fun `may nhan cham hon server va replay tin cu van late`() {
+        val serverNow = 1_800_000_000_000L
+        val localNow = serverNow - 10 * 60_000L
+        val offset = ServerClockPolicy.offsetFromServerEvent(serverNow, localNow)
+        assertEquals(-10 * 60_000L, offset)
+        // Replay tin cũ 1 giờ: vẫn LATE theo giờ server, không chuông lại.
+        assertTrue(
+            ServerClockPolicy.isLateEvent(
+                serverNow - 60 * 60_000L, localNow, offset, 5 * 60_000L
+            )
+        )
+        // Tin mới trên máy chậm giờ: không late.
+        assertFalse(
+            ServerClockPolicy.isLateEvent(serverNow, localNow, offset, 5 * 60_000L)
+        )
+    }
+
+    @Test
+    fun `chi open keepalive lam mau gio va mau hong bi bo qua`() {
+        assertTrue(ServerClockPolicy.isClockSampleEvent("open"))
+        assertTrue(ServerClockPolicy.isClockSampleEvent("keepalive"))
+        assertFalse(ServerClockPolicy.isClockSampleEvent("message"))
+        assertNull(ServerClockPolicy.offsetFromServerEvent(0L, 1_800_000_000_000L))
+        assertNull(
+            ServerClockPolicy.offsetFromServerEvent(
+                1_800_000_000_000L,
+                1_800_000_000_000L + ServerClockPolicy.MAX_PLAUSIBLE_OFFSET_MS + 1
+            )
+        )
+    }
+
+    // Đợt 15 mục 6: đổi mạng reconnect ngay.
+    @Test
+    fun `onAvailable dau tien khong giet stream doi mang moi ngat`() {
+        assertFalse(NetworkReconnectPolicy.shouldDisconnectOnAvailable(null, "wifi"))
+        assertFalse(NetworkReconnectPolicy.shouldDisconnectOnAvailable("wifi", "wifi"))
+        assertTrue(NetworkReconnectPolicy.shouldDisconnectOnAvailable("wifi", "4g"))
+    }
+
+    @Test
+    fun `ngat chu dong reconnect ngay loi that moi backoff`() {
+        assertEquals(
+            0L to NetworkReconnectPolicy.INITIAL_BACKOFF_MS,
+            NetworkReconnectPolicy.reconnectDelay(true, 30_000L)
+        )
+        assertEquals(2_000L to 4_000L, NetworkReconnectPolicy.reconnectDelay(false, 2_000L))
+        assertEquals(
+            30_000L to 30_000L,
+            NetworkReconnectPolicy.reconnectDelay(false, 30_000L)
+        )
+    }
+
 }

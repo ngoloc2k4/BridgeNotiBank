@@ -268,9 +268,19 @@ class BankNotificationListenerService : NotificationListenerService() {
                     timestampMs = now,
                     sourcePackage = packageName,
                     ntfyDeviceIds = ntfyDeviceIds,
-                    telegramEnabled = telegramReady
+                    telegramEnabled = telegramReady,
+                    // Đợt 15: kênh bật mà không đích -> dòng FAILED hiển
+                    // lý do trong cùng transaction, không mất im lặng.
+                    ntfyChannelEnabled = configStore.ntfyEnabled,
+                    telegramChannelEnabled = configStore.telegramEnabled
                 )) {
-                    if (deliveryQueue.enqueue(item)) enqueued++
+                    // Chỉ dòng PENDING mới cần hẹn worker; dòng FAILED
+                    // "không đích" đã là trạng thái cuối hiển thị được.
+                    if (deliveryQueue.enqueue(item) &&
+                        item.status == DeliveryStatus.PENDING
+                    ) {
+                        enqueued++
+                    }
                 }
             }
             if (claim is DedupeClaim.Duplicate) {

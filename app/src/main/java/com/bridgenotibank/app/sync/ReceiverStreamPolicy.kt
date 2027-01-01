@@ -83,3 +83,88 @@ object ReceiverStreamPolicy {
         modeAcceptsMessages: Boolean
     ): Boolean = isRunning && modeAcceptsMessages && capturedGeneration == currentGeneration
 }
+
+/**
+ * Đợt 15 (mục 5): máy nhận sai giờ >5 phút thì mọi giao dịch bị
+ * LATE_EVENT câm lặng vì tuổi tin tính theo đồng hồ máy nhận. Ước lượng
+ * lệch đồng hồ (offset = giờ máy nhận - giờ server) CHỈ từ sự kiện
+ * open/keepalive của ntfy — hai sự kiện này mang giờ server hiện tại.
+ * Tuyệt đối không ước lượng từ tin giao dịch: tin replay cũ mang giờ
+ * server lúc gửi, lấy nó làm mốc sẽ biến tin cũ thành tin mới và chuông
+ * lại. Với offset từ open/keepalive, tin cũ replay vẫn cũ theo giờ
+ * server nên vẫn LATE như cũ, còn tin mới trên máy lệch giờ được phân
+ * loại đúng.
+ */
+object ServerClockPolicy {
+
+    /** Lệch quá mức này coi như mẫu giờ hỏng, bỏ qua không áp dụng. */
+    const val MAX_PLAUSIBLE_OFFSET_MS: Long = 30L * 24 * 60 * 60 * 1000
+
+    /** Giờ server trước mốc này coi như hỏng (1970/mặc định), bỏ qua. */
+    const val MIN_SERVER_TIME_MS: Long = 1_577_836_800_000L // 2020-01-01 UTC
+
+    /**
+     * Offset từ một sự kiện open/keepalive: [serverTimeMs] là msg.time
+     * của server (đã đổi ra ms), [localNowMs] là đồng hồ máy nhận lúc
+     * nhận sự kiện. Trả null nếu mẫu không đáng tin.
+     */
+    fun offsetFromServerEvent(serverTimeMs: Long, localNowMs: Long): Long? {
+        if (serverTimeMs < MIN_SERVER_TIME_MS) return null
+        val offset = localNowMs - serverTimeMs
+        if (kotlin.math.abs(offset) > MAX_PLAUSIBLE_OFFSET_MS) return null
+        return offset
+    }
+
+    /** Chỉ open/keepalive mới được dùng làm mẫu giờ server. */
+    fun isClockSampleEvent(event: String): Boolean =
+        event == "open" || event == "keepalive"
+
+    /** Giờ hiện tại theo server ước lượng từ đồng hồ máy nhận + offset. */
+    fun correctedNowMs(localNowMs: Long, offsetMs: Long?): Long =
+        if (offsetMs == null) localNowMs else localNowMs - offsetMs
+
+    /**
+     * Tin có muộn quá [cutoffMs] không, tính theo giờ server đã sửa
+     * lệch. Chưa có mẫu offset (chưa nhận open/keepalive) thì giữ hành
+     * vi cũ theo đồng hồ máy nhận.
+     */
+    fun isLateEvent(
+        observedAtMs: Long,
+        localNowMs: Long,
+        offsetMs: Long?,
+        cutoffMs: Long
+    ): Boolean = correctedNowMs(localNowMs, offsetMs) - observedAtMs > cutoffMs
+}
+
+/**
+ * Đợt 15 (mục 6): đổi mạng không phải chờ backoff 2-30s mới nối lại, và
+ * onAvailable đầu tiên lúc đăng ký callback không được giết stream vừa
+ * nối. Logic thuần: chỉ ngắt stream khi mạng mặc định thật sự đổi sang
+ * mạng khác; ngắt chủ động vì đổi mạng thì nối lại ngay, reset backoff.
+ */
+object NetworkReconnectPolicy {
+
+    const val INITIAL_BACKOFF_MS: Long = 2_000L
+    const val MAX_BACKOFF_MS: Long = 30_000L
+
+    /**
+     * [lastNetworkKey] null = chưa biết mạng nào (callback đầu tiên sau
+     * khi đăng ký chỉ báo mạng hiện tại, không phải đổi mạng) -> không
+     * ngắt. Cùng một mạng báo lại -> không ngắt. Khác mạng -> ngắt để
+     * nối lại trên mạng mới.
+     */
+    fun shouldDisconnectOnAvailable(lastNetworkKey: String?, newNetworkKey: String): Boolean =
+        lastNetworkKey != null && lastNetworkKey != newNetworkKey
+
+    /**
+     * Sau khi stream kết thúc: trả (thời gian chờ trước khi nối lại,
+     * backoff cho lần sau). Ngắt chủ động vì đổi mạng -> chờ 0, reset
+     * backoff; lỗi thật -> chờ backoff hiện tại rồi nhân đôi có trần.
+     */
+    fun reconnectDelay(intentionalDisconnect: Boolean, currentBackoffMs: Long): Pair<Long, Long> =
+        if (intentionalDisconnect) {
+            0L to INITIAL_BACKOFF_MS
+        } else {
+            currentBackoffMs to (currentBackoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+        }
+}
