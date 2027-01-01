@@ -12,6 +12,11 @@ import com.bridgenotibank.app.storage.BridgeDatabaseHelper
  * dòng đến hạn. Một lịch retry duy nhất do app tính (xem [DeliveryRetryPolicy]),
  * WorkManager chỉ đóng vai hẹn giờ — không dùng backoff của WorkManager để
  * tránh lệch hai lịch như outbox Worker cũ.
+ *
+ * Đợt 5: ntfy fan-out theo từng thiết bị — mỗi máy đã ghép một dòng riêng
+ * (deviceId phân biệt, topic/khóa riêng của máy đó), cộng 1 dòng Telegram
+ * (deviceId = ''). Một máy lỗi/thu hồi không chặn máy khác; retry/FAILED
+ * tính riêng từng dòng như đợt 2.
  */
 enum class DeliveryChannel { NTFY, TELEGRAM }
 
@@ -20,6 +25,8 @@ enum class DeliveryStatus { PENDING, SENT, FAILED }
 data class DeliveryItem(
     val eventId: String,
     val channel: DeliveryChannel,
+    /** Máy nhận của dòng ntfy (đợt 5); Telegram và dòng cũ để ''. */
+    val deviceId: String = "",
     val status: DeliveryStatus = DeliveryStatus.PENDING,
     val attempts: Int = 0,
     val nextAttemptAt: Long = 0L,
@@ -98,12 +105,13 @@ object DeliveryRetryPolicy {
 
 class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
 
-    /** Enqueue một dòng; trùng (event_id, channel) bị bỏ qua. Trả true nếu thêm mới. */
+    /** Enqueue một dòng; trùng (event_id, channel, device_id) bị bỏ qua. Trả true nếu thêm mới. */
     @Synchronized
     fun enqueue(item: DeliveryItem): Boolean {
         val values = ContentValues().apply {
             put("event_id", item.eventId)
             put("channel", item.channel.name)
+            put("device_id", item.deviceId)
             put("status", DeliveryStatus.PENDING.name)
             put("attempts", 0)
             put("next_attempt_at", item.createdAt)
@@ -140,8 +148,8 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun markSent(eventId: String, channel: DeliveryChannel, attempts: Int) {
-        update(eventId, channel, ContentValues().apply {
+    fun markSent(eventId: String, channel: DeliveryChannel, attempts: Int, deviceId: String = "") {
+        update(eventId, channel, deviceId, ContentValues().apply {
             put("status", DeliveryStatus.SENT.name)
             put("attempts", attempts)
             putNull("last_error")
@@ -149,8 +157,8 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun markRetry(eventId: String, channel: DeliveryChannel, attempts: Int, nextAttemptAt: Long, error: String) {
-        update(eventId, channel, ContentValues().apply {
+    fun markRetry(eventId: String, channel: DeliveryChannel, attempts: Int, nextAttemptAt: Long, error: String, deviceId: String = "") {
+        update(eventId, channel, deviceId, ContentValues().apply {
             put("status", DeliveryStatus.PENDING.name)
             put("attempts", attempts)
             put("next_attempt_at", nextAttemptAt)
@@ -159,8 +167,8 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun markFailed(eventId: String, channel: DeliveryChannel, attempts: Int, error: String) {
-        update(eventId, channel, ContentValues().apply {
+    fun markFailed(eventId: String, channel: DeliveryChannel, attempts: Int, error: String, deviceId: String = "") {
+        update(eventId, channel, deviceId, ContentValues().apply {
             put("status", DeliveryStatus.FAILED.name)
             put("attempts", attempts)
             put("last_error", error)
@@ -189,8 +197,28 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
         count("channel = ? AND status = ?", arrayOf(channel.name, status.name))
 
     @Synchronized
-    fun find(eventId: String, channel: DeliveryChannel): DeliveryItem? =
-        query("event_id = ? AND channel = ?", arrayOf(eventId, channel.name), null).firstOrNull()
+    fun find(eventId: String, channel: DeliveryChannel, deviceId: String = ""): DeliveryItem? =
+        query(
+            "event_id = ? AND channel = ? AND device_id = ?",
+            arrayOf(eventId, channel.name, deviceId), null
+        ).firstOrNull()
+
+    /**
+     * Đợt 5: thu hồi một máy thì hủy các dòng ntfy còn chờ của đúng máy đó
+     * (FAILED hiện rõ trên UI), máy khác và Telegram không bị ảnh hưởng.
+     */
+    @Synchronized
+    fun cancelPendingForDevice(deviceId: String): Int {
+        val values = ContentValues().apply {
+            put("status", DeliveryStatus.FAILED.name)
+            put("last_error", "Thiết bị đã bị thu hồi")
+        }
+        return dbHelper.writableDatabase.update(
+            TABLE, values,
+            "status = 'PENDING' AND channel = 'NTFY' AND device_id = ?",
+            arrayOf(deviceId.trim())
+        )
+    }
 
     private fun count(where: String, args: Array<String>): Int {
         dbHelper.readableDatabase.rawQuery(
@@ -198,9 +226,11 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
         ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
     }
 
-    private fun update(eventId: String, channel: DeliveryChannel, values: ContentValues) {
+    private fun update(eventId: String, channel: DeliveryChannel, deviceId: String, values: ContentValues) {
         dbHelper.writableDatabase.update(
-            TABLE, values, "event_id = ? AND channel = ?", arrayOf(eventId, channel.name)
+            TABLE, values,
+            "event_id = ? AND channel = ? AND device_id = ?",
+            arrayOf(eventId, channel.name, deviceId)
         )
     }
 
@@ -212,6 +242,7 @@ class DeliveryQueueRepository(private val dbHelper: BridgeDatabaseHelper) {
                     DeliveryItem(
                         eventId = c.getString(c.getColumnIndexOrThrow("event_id")),
                         channel = DeliveryChannel.valueOf(c.getString(c.getColumnIndexOrThrow("channel"))),
+                        deviceId = c.getString(c.getColumnIndexOrThrow("device_id")) ?: "",
                         status = DeliveryStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
                         attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
                         nextAttemptAt = c.getLong(c.getColumnIndexOrThrow("next_attempt_at")),
@@ -252,7 +283,7 @@ class DeliveryFlusher(
         for (item in repository.dueItems(nowMs)) {
             if (!shouldContinue()) break
             if (DeliveryRetryPolicy.isExpired(item, nowMs)) {
-                repository.markFailed(item.eventId, item.channel, item.attempts, "Quá cửa sổ gửi lại 30 phút")
+                repository.markFailed(item.eventId, item.channel, item.attempts, "Quá cửa sổ gửi lại 30 phút", item.deviceId)
                 failed++
                 continue
             }
@@ -266,26 +297,68 @@ class DeliveryFlusher(
             val attempts = item.attempts + 1
             when (result) {
                 is DeliveryResult.Success -> {
-                    repository.markSent(item.eventId, item.channel, attempts)
+                    repository.markSent(item.eventId, item.channel, attempts, item.deviceId)
                     sent++
                 }
                 is DeliveryResult.Permanent -> {
-                    repository.markFailed(item.eventId, item.channel, attempts, result.error)
+                    repository.markFailed(item.eventId, item.channel, attempts, result.error, item.deviceId)
                     failed++
                 }
                 is DeliveryResult.Retryable -> {
                     val attempted = item.copy(attempts = attempts)
                     val next = DeliveryRetryPolicy.nextAttemptAt(attempted, nowMs, result.retryAfterMs)
                     if (next == null) {
-                        repository.markFailed(item.eventId, item.channel, attempts, result.error)
+                        repository.markFailed(item.eventId, item.channel, attempts, result.error, item.deviceId)
                         failed++
                     } else {
-                        repository.markRetry(item.eventId, item.channel, attempts, next, result.error)
+                        repository.markRetry(item.eventId, item.channel, attempts, next, result.error, item.deviceId)
                         retried++
                     }
                 }
             }
         }
         return Summary(sent, retried, failed)
+    }
+}
+
+/**
+ * Đợt 5: fan-out một giao dịch thành các dòng hàng đợi — một dòng ntfy
+ * cho từng thiết bị đang ghép (khóa/topic riêng của máy đó) + tối đa một
+ * dòng Telegram. Thuần Kotlin để test không cần DB/mạng.
+ */
+object DeliveryFanOut {
+
+    fun itemsFor(
+        eventId: String,
+        createdAt: Long,
+        bankLabel: String,
+        amountMinor: Long,
+        memo: String?,
+        txId: String,
+        timestampMs: Long,
+        sourcePackage: String,
+        ntfyDeviceIds: List<String>,
+        telegramEnabled: Boolean
+    ): List<DeliveryItem> {
+        fun base(channel: DeliveryChannel, deviceId: String) = DeliveryItem(
+            eventId = eventId,
+            channel = channel,
+            deviceId = deviceId,
+            createdAt = createdAt,
+            bankLabel = bankLabel,
+            amountMinor = amountMinor,
+            memo = memo,
+            txId = txId,
+            timestampMs = timestampMs,
+            sourcePackage = sourcePackage
+        )
+        val items = mutableListOf<DeliveryItem>()
+        for (deviceId in ntfyDeviceIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            items.add(base(DeliveryChannel.NTFY, deviceId))
+        }
+        if (telegramEnabled) {
+            items.add(base(DeliveryChannel.TELEGRAM, ""))
+        }
+        return items
     }
 }

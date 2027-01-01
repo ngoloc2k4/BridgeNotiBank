@@ -14,6 +14,7 @@ import com.bridgenotibank.app.crypto.Base64Compat
 import com.bridgenotibank.app.crypto.CryptoHelper
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
 import com.bridgenotibank.app.sync.NtfyClient
+import com.bridgenotibank.app.sync.PairedDeviceStore
 import com.bridgenotibank.app.sync.TelegramClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,10 +40,11 @@ class DeliveryWorker(
         val dbHelper = BridgeDatabaseHelper(applicationContext)
         val repository = DeliveryQueueRepository(dbHelper)
         val config = AppConfigStore(applicationContext)
+        val deviceStore = PairedDeviceStore(dbHelper, config)
         val flusher = DeliveryFlusher(
             repository,
             mapOf(
-                DeliveryChannel.NTFY to NtfyChannelSender(config),
+                DeliveryChannel.NTFY to NtfyChannelSender(config, deviceStore),
                 DeliveryChannel.TELEGRAM to TelegramChannelSender(config)
             )
         )
@@ -86,15 +88,34 @@ class DeliveryWorker(
     }
 }
 
-/** Gửi lại ntfy với cùng eventId: receiver dedupe nên không báo trùng. */
-class NtfyChannelSender(private val config: AppConfigStore) : ChannelSender {
+/**
+ * Gửi ntfy tới đúng một thiết bị bằng topic/khóa riêng của máy đó (đợt 5),
+ * cùng eventId nên receiver dedupe, gửi lại không báo trùng. Máy đã thu
+ * hồi/đang chờ ghép lại hoặc dòng thuộc kênh dùng chung cũ (deviceId rỗng)
+ * thì FAILED rõ ràng, không gửi âm thầm qua kênh cũ.
+ */
+class NtfyChannelSender(
+    private val config: AppConfigStore,
+    private val deviceStore: PairedDeviceStore
+) : ChannelSender {
     override fun send(item: DeliveryItem): DeliveryResult {
         if (!config.ntfyEnabled) return DeliveryResult.Permanent("Kênh ntfy đã tắt")
-        val topic = config.ntfyChannelTopic.trim()
-        val aesKey = config.ntfyAesKey.trim()
-        if (topic.isBlank() || aesKey.isBlank()) {
-            return DeliveryResult.Permanent("Chưa ghép kênh ntfy")
+        if (item.deviceId.isBlank()) {
+            return DeliveryResult.Permanent(
+                "Dòng gửi thuộc kênh dùng chung cũ đã ngừng: hãy ghép lại từng máy bằng QR hoặc mã 8 ký tự"
+            )
         }
+        val device = deviceStore.device(item.deviceId)
+            ?: return DeliveryResult.Permanent("Thiết bị đã bị thu hồi")
+        if (!device.isActive) {
+            return DeliveryResult.Permanent(
+                "Thiết bị ${device.deviceName} cần ghép lại để nhận khóa riêng"
+            )
+        }
+        val aesKey = deviceStore.aesKeyBase64For(device)
+            ?: return DeliveryResult.Permanent(
+                "Không đọc được khóa riêng của ${device.deviceName} (Keystore lỗi), hãy ghép lại máy đó"
+            )
         val payload = JSONObject().apply {
             put("eventId", item.eventId)
             put("bank", item.bankLabel)
@@ -107,11 +128,11 @@ class NtfyChannelSender(private val config: AppConfigStore) : ChannelSender {
         val cipherText = try {
             CryptoHelper.encrypt(payload, Base64Compat.decode(aesKey))
         } catch (e: Exception) {
-            return DeliveryResult.Permanent("Khóa ntfy không hợp lệ: ${e.message}")
+            return DeliveryResult.Permanent("Khóa riêng của ${device.deviceName} không hợp lệ: ${e.message}")
         }
         val result = NtfyClient.publishDetailed(
             baseUrl = config.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL },
-            topic = topic,
+            topic = device.channelTopic,
             message = cipherText,
             noCache = false,
             firebase = false,

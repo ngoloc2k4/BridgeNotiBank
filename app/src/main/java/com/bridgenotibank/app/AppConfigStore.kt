@@ -126,6 +126,19 @@ class AppConfigStore(
         get() = prefs.getString(KEY_NTFY_LAST_SYNC_ID, "") ?: ""
         set(value) = prefs.edit().putString(KEY_NTFY_LAST_SYNC_ID, value.trim()).apply()
 
+    /**
+     * Đợt 5 phía máy nhận: phiên bản giao thức của lần ghép gần nhất.
+     * 0 = chưa từng ghép v4 (kênh dùng chung cũ hoặc chưa ghép).
+     */
+    var pairingProtocolVersion: Int
+        get() = prefs.getInt(KEY_PAIRING_PROTOCOL_VERSION, 0)
+        set(value) = prefs.edit().putInt(KEY_PAIRING_PROTOCOL_VERSION, value).apply()
+
+    /** Máy nhận đang giữ kênh dùng chung cũ (trước đợt 5), phải ghép lại v4. */
+    val hasLegacySharedChannel: Boolean
+        get() = ntfyChannelTopic.isNotBlank() && ntfyAesKey.isNotBlank() &&
+            pairingProtocolVersion < CryptoHelper.PAIRING_PROTOCOL_VERSION
+
     var lastInboxPruneMs: Long
         get() = prefs.getLong(KEY_LAST_INBOX_PRUNE_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_INBOX_PRUNE_MS, value).apply()
@@ -140,28 +153,34 @@ class AppConfigStore(
         dbHelper.setUseAlarmAudio(useAlarmAudio)
     }
 
-    /**
-     * Trả null nếu không lưu được khóa AES vào Keystore (fail-closed):
-     * không cấp topic/khóa mà máy này không giữ được an toàn.
-     */
-    fun ensureNtfyCredentials(): Pair<String, String>? {
-        var topic = ntfyChannelTopic
-        var key = ntfyAesKey
-        if (key.isBlank()) {
-            val rawKey = CryptoHelper.generateRandomKey32()
-            key = Base64Compat.encodeToString(rawKey)
-            if (!saveNtfyAesKey(key)) return null
-        }
-        if (topic.isBlank()) {
-            topic = CryptoHelper.generateRandomChannelTopic()
-            ntfyChannelTopic = topic
-        }
-        return Pair(topic, key)
-    }
-
     /** Lưu secret, trả false nếu Keystore lỗi và không ghi gì cả. */
     fun saveTelegramBotToken(value: String): Boolean = putSecret(KEY_TELEGRAM_BOT_TOKEN, value.trim())
     fun saveNtfyAesKey(value: String): Boolean = putSecret(KEY_NTFY_AES_KEY, value.trim())
+
+    /**
+     * Đợt 5: mã hóa secret để lưu ngoài prefs (khóa riêng từng thiết bị
+     * trong bảng paired_devices). Trả null nếu Keystore lỗi — caller
+     * fail-closed, không lưu plaintext. Định dạng "enc:v1:..." như prefs.
+     */
+    fun encryptSecretForStorage(plainText: String): String? {
+        if (plainText.isEmpty()) return ""
+        val encrypted = secretCipher.encrypt(plainText) ?: run {
+            lastSecretError = "Không lưu được dữ liệu bảo mật (Keystore lỗi), vui lòng thử lại."
+            return null
+        }
+        return "$ENC_PREFIX$encrypted"
+    }
+
+    /** Giải mã secret dạng "enc:v1:..."; null nếu lỗi/không đúng định dạng. */
+    fun decryptStoredSecret(stored: String): String? {
+        if (stored.isEmpty()) return ""
+        if (!stored.startsWith(ENC_PREFIX)) return null
+        val decrypted = secretCipher.decrypt(stored.removePrefix(ENC_PREFIX))
+        if (decrypted == null) {
+            lastSecretError = "Không giải mã được dữ liệu bảo mật đã lưu, vui lòng ghép lại thiết bị."
+        }
+        return decrypted
+    }
 
     fun formatTelegramMessage(
         amount: String,
@@ -268,6 +287,7 @@ class AppConfigStore(
         private const val KEY_NTFY_ENABLED = "ntfy_enabled"
         private const val KEY_NTFY_LAST_SYNC_ID = "ntfy_last_sync_id"
         private const val KEY_LAST_INBOX_PRUNE_MS = "last_inbox_prune_ms"
+        private const val KEY_PAIRING_PROTOCOL_VERSION = "pairing_protocol_version"
     }
 }
 

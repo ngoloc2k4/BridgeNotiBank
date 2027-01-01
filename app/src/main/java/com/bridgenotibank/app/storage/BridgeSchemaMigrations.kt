@@ -132,10 +132,14 @@ object BridgeSchemaMigrations {
         """.trimIndent(),
         // Đợt 2: hàng đợi giao hàng ntfy + Telegram ở sender. CREATE TABLE
         // IF NOT EXISTS chạy trong onOpen nên bản đã cài tự có bảng.
+        // Đợt 5: thêm device_id — mỗi máy nhận một dòng ntfy riêng
+        // (fan-out), Telegram device_id = ''. Bản đã cài được dựng lại
+        // bảng trong BridgeDatabaseHelper.onOpen, giữ nguyên dòng cũ.
         """
         CREATE TABLE IF NOT EXISTS delivery_queue (
             event_id TEXT NOT NULL,
             channel TEXT NOT NULL CHECK (channel IN ('NTFY', 'TELEGRAM')),
+            device_id TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SENT', 'FAILED')),
             attempts INTEGER NOT NULL DEFAULT 0,
             next_attempt_at INTEGER NOT NULL DEFAULT 0,
@@ -147,19 +151,25 @@ object BridgeSchemaMigrations {
             tx_id TEXT NOT NULL DEFAULT '',
             timestamp_ms INTEGER NOT NULL,
             source_package TEXT NOT NULL,
-            PRIMARY KEY (event_id, channel)
+            PRIMARY KEY (event_id, channel, device_id)
         )
         """.trimIndent(),
         "CREATE INDEX IF NOT EXISTS idx_delivery_queue_due ON delivery_queue (status, next_attempt_at)",
         // Đợt 3: sổ thiết bị đã ghép đôi trên máy Sender. needs_repair = 1
         // sau khi xoay khóa/thu hồi, về 0 khi thiết bị ghép lại thành công.
+        // Đợt 5: mỗi máy có topic + khóa AES riêng (aes_key_enc mã hóa bằng
+        // Keystore, không plaintext) và protocol_version của lần ghép gần
+        // nhất. Bản đã cài được ADD COLUMN trong onOpen nếu thiếu cột.
         """
         CREATE TABLE IF NOT EXISTS paired_devices (
             device_id TEXT PRIMARY KEY,
             device_name TEXT NOT NULL DEFAULT '',
             paired_at INTEGER NOT NULL,
             last_nonce TEXT NOT NULL DEFAULT '',
-            needs_repair INTEGER NOT NULL DEFAULT 0
+            needs_repair INTEGER NOT NULL DEFAULT 0,
+            channel_topic TEXT NOT NULL DEFAULT '',
+            aes_key_enc TEXT NOT NULL DEFAULT '',
+            protocol_version INTEGER NOT NULL DEFAULT 0
         )
         """.trimIndent(),
         """

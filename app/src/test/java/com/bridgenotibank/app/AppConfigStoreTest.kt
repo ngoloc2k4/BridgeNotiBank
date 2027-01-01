@@ -61,8 +61,8 @@ class AppConfigStoreTest {
         assertNull(rawPref("ntfy_aes_key"))
         assertEquals("", store.ntfyAesKey)
         assertNotNull(store.lastSecretError)
-        // ensureNtfyCredentials cũng fail-closed.
-        assertNull(store.ensureNtfyCredentials())
+        // Mã hóa secret cho sổ thiết bị (đợt 5) cũng fail-closed.
+        assertNull(store.encryptSecretForStorage("khoa-rieng-tung-may"))
     }
 
     @Test

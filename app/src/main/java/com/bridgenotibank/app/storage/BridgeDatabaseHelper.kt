@@ -37,6 +37,97 @@ class BridgeDatabaseHelper(context: Context) :
             runCatching { db.execSQL(sql) }
         }
         migrateQuietHoursAllowSender(db)
+        migrateDot5PerDeviceKeys(db)
+    }
+
+    private fun tableColumns(db: SQLiteDatabase, table: String): Set<String> {
+        val out = HashSet<String>()
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            while (c.moveToNext()) {
+                if (nameIdx >= 0) out.add(c.getString(nameIdx))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Đợt 5: khóa riêng từng thiết bị trên bản đã cài.
+     * - paired_devices: ADD COLUMN channel_topic/aes_key_enc/protocol_version
+     *   nếu thiếu (dòng cũ giữ nguyên, topic/khóa rỗng = kênh chung cũ,
+     *   phải ghép lại v4 mới nhận được).
+     * - delivery_queue: dựng lại bảng thêm device_id vào khóa chính,
+     *   copy nguyên dòng cũ với device_id = '' (dòng ntfy cũ thuộc kênh
+     *   chung đã ngừng, worker sẽ đánh FAILED rõ ràng thay vì gửi âm thầm).
+     * Inbox/hàng đợi/cấu hình Telegram không bị đụng tới.
+     */
+    private fun migrateDot5PerDeviceKeys(db: SQLiteDatabase) {
+        runCatching {
+            val pairedCols = tableColumns(db, "paired_devices")
+            if (pairedCols.isNotEmpty()) {
+                if ("channel_topic" !in pairedCols) {
+                    db.execSQL(
+                        "ALTER TABLE paired_devices ADD COLUMN channel_topic TEXT NOT NULL DEFAULT ''"
+                    )
+                }
+                if ("aes_key_enc" !in pairedCols) {
+                    db.execSQL(
+                        "ALTER TABLE paired_devices ADD COLUMN aes_key_enc TEXT NOT NULL DEFAULT ''"
+                    )
+                }
+                if ("protocol_version" !in pairedCols) {
+                    db.execSQL(
+                        "ALTER TABLE paired_devices ADD COLUMN protocol_version INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+            }
+            val queueCols = tableColumns(db, "delivery_queue")
+            if (queueCols.isNotEmpty() && "device_id" !in queueCols) {
+                db.beginTransaction()
+                try {
+                    db.execSQL(
+                        """
+                        CREATE TABLE delivery_queue_new (
+                            event_id TEXT NOT NULL,
+                            channel TEXT NOT NULL CHECK (channel IN ('NTFY', 'TELEGRAM')),
+                            device_id TEXT NOT NULL DEFAULT '',
+                            status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SENT', 'FAILED')),
+                            attempts INTEGER NOT NULL DEFAULT 0,
+                            next_attempt_at INTEGER NOT NULL DEFAULT 0,
+                            created_at INTEGER NOT NULL,
+                            last_error TEXT,
+                            bank_label TEXT NOT NULL,
+                            amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+                            memo TEXT,
+                            tx_id TEXT NOT NULL DEFAULT '',
+                            timestamp_ms INTEGER NOT NULL,
+                            source_package TEXT NOT NULL,
+                            PRIMARY KEY (event_id, channel, device_id)
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        "INSERT INTO delivery_queue_new (event_id, channel, device_id, status, attempts, " +
+                            "next_attempt_at, created_at, last_error, bank_label, amount_minor, memo, tx_id, " +
+                            "timestamp_ms, source_package) " +
+                            "SELECT event_id, channel, '', status, attempts, next_attempt_at, created_at, " +
+                            "last_error, bank_label, amount_minor, memo, tx_id, timestamp_ms, source_package " +
+                            "FROM delivery_queue"
+                    )
+                    db.execSQL("DROP TABLE delivery_queue")
+                    db.execSQL("ALTER TABLE delivery_queue_new RENAME TO delivery_queue")
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS idx_delivery_queue_due " +
+                            "ON delivery_queue (status, next_attempt_at)"
+                    )
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+        }.onFailure {
+            android.util.Log.w("BridgeDatabaseHelper", "Dot5 migration failed: ${it.message}")
+        }
     }
 
     /**
@@ -276,14 +367,30 @@ class BridgeDatabaseHelper(context: Context) :
         )
     }
 
+    /**
+     * Đợt 5: ghi thiết bị kèm topic + khóa riêng của chính máy đó.
+     * [aesKeyEnc] đã mã hóa bằng Keystore (xem PairedDeviceStore),
+     * tuyệt đối không truyền khóa plaintext vào đây.
+     */
     @Synchronized
-    fun upsertPairedDevice(deviceId: String, deviceName: String, nonce: String, pairedAtMs: Long) {
+    fun upsertPairedDevice(
+        deviceId: String,
+        deviceName: String,
+        nonce: String,
+        pairedAtMs: Long,
+        channelTopic: String = "",
+        aesKeyEnc: String = "",
+        protocolVersion: Int = 0
+    ) {
         val cv = ContentValues().apply {
             put("device_id", deviceId.trim())
             put("device_name", deviceName.trim())
             put("paired_at", pairedAtMs)
             put("last_nonce", nonce.trim())
             put("needs_repair", 0)
+            put("channel_topic", channelTopic.trim())
+            put("aes_key_enc", aesKeyEnc)
+            put("protocol_version", protocolVersion)
         }
         writableDatabase.insertWithOnConflict(
             "paired_devices", null, cv, SQLiteDatabase.CONFLICT_REPLACE
@@ -294,7 +401,8 @@ class BridgeDatabaseHelper(context: Context) :
     fun getPairedDevices(): List<PairedDeviceRecord> {
         val out = mutableListOf<PairedDeviceRecord>()
         readableDatabase.rawQuery(
-            "SELECT device_id, device_name, paired_at, last_nonce, needs_repair " +
+            "SELECT device_id, device_name, paired_at, last_nonce, needs_repair, " +
+                "channel_topic, aes_key_enc, protocol_version " +
                 "FROM paired_devices ORDER BY paired_at ASC",
             null
         ).use { c ->
@@ -305,7 +413,10 @@ class BridgeDatabaseHelper(context: Context) :
                         deviceName = c.getString(1),
                         pairedAtMs = c.getLong(2),
                         lastNonce = c.getString(3),
-                        needsRepair = c.getInt(4) != 0
+                        needsRepair = c.getInt(4) != 0,
+                        channelTopic = c.getString(5) ?: "",
+                        aesKeyEnc = c.getString(6) ?: "",
+                        protocolVersion = c.getInt(7)
                     )
                 )
             }
@@ -314,11 +425,31 @@ class BridgeDatabaseHelper(context: Context) :
     }
 
     @Synchronized
+    fun getPairedDevice(deviceId: String): PairedDeviceRecord? =
+        getPairedDevices().firstOrNull { it.deviceId == deviceId.trim() }
+
+    /**
+     * Đổi topic/khóa riêng của đúng một máy (xoay khóa thủ công): máy đó
+     * phải ghép lại để nhận khóa mới, các máy khác không bị ảnh hưởng.
+     */
+    @Synchronized
+    fun updatePairedDeviceCredentials(deviceId: String, channelTopic: String, aesKeyEnc: String) {
+        val cv = ContentValues().apply {
+            put("channel_topic", channelTopic.trim())
+            put("aes_key_enc", aesKeyEnc)
+            put("needs_repair", 1)
+        }
+        writableDatabase.update(
+            "paired_devices", cv, "device_id = ?", arrayOf(deviceId.trim())
+        )
+    }
+
+    @Synchronized
     fun deletePairedDevice(deviceId: String) {
         writableDatabase.delete("paired_devices", "device_id = ?", arrayOf(deviceId.trim()))
     }
 
-    /** Sau xoay khóa/thu hồi: mọi máy còn lại trong sổ phải ghép lại. */
+    /** Mọi máy trong sổ phải ghép lại (chỉ dùng khi đổi khóa toàn bộ). */
     @Synchronized
     fun markAllPairedDevicesNeedRepair() {
         val cv = ContentValues().apply { put("needs_repair", 1) }
@@ -404,5 +535,14 @@ data class PairedDeviceRecord(
     val deviceName: String,
     val pairedAtMs: Long,
     val lastNonce: String,
-    val needsRepair: Boolean
-)
+    val needsRepair: Boolean,
+    /** Topic ntfy riêng của máy này (đợt 5); rỗng = ghép kiểu kênh chung cũ. */
+    val channelTopic: String = "",
+    /** Khóa AES riêng đã mã hóa bằng Keystore; rỗng = chưa có khóa riêng. */
+    val aesKeyEnc: String = "",
+    val protocolVersion: Int = 0
+) {
+    /** Máy nhận được giao dịch ngay: có topic/khóa riêng và không chờ ghép lại. */
+    val isActive: Boolean
+        get() = !needsRepair && channelTopic.isNotBlank() && aesKeyEnc.isNotBlank()
+}

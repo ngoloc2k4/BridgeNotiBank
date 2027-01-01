@@ -82,19 +82,71 @@ class PairingGateTest {
     }
 
     @Test
-    fun `protocol v3 hello carries device identity, legacy hello detected`() {
+    fun `protocol v4 hello carries device identity, legacy hello detected`() {
         val msg = PairingProtocol.helloMessage("abc123", "pos-9", "Máy POS 1")
-        val parsed = PairingProtocol.parseHelloV3(msg)
+        val parsed = PairingProtocol.parseHelloV4(msg)
         assertNotNull(parsed)
         assertEquals("abc123", parsed!!.first)
         assertEquals("pos-9", parsed.second)
         assertEquals("Máy POS 1", parsed.third)
 
-        // HELLO bản cũ không parse được dạng v3 và bị nhận diện là legacy.
-        assertNull(PairingProtocol.parseHelloV3("HELLO:abc123"))
+        // HELLO bản cũ (v3/không phiên bản) không parse được v4, bị nhận diện legacy.
+        assertNull(PairingProtocol.parseHelloV4("HELLO:abc123"))
+        assertNull(PairingProtocol.parseHelloV4("HELLO:v3:{\"nonce\":\"abc123\"}"))
         assertEquals(true, PairingProtocol.isLegacyHello("HELLO:abc123"))
+        assertEquals(true, PairingProtocol.isLegacyHello("HELLO:v3:{\"nonce\":\"abc123\"}"))
         assertEquals(false, PairingProtocol.isLegacyHello(msg))
-        assertEquals("GRANT:v3:cipher", PairingProtocol.grantMessage("cipher"))
-        assertEquals("ACK:v3:abc123", PairingProtocol.ackMessage("abc123"))
+        assertEquals("GRANT:v4:cipher", PairingProtocol.grantMessage("cipher"))
+        assertEquals("ACK:v4:abc123", PairingProtocol.ackMessage("abc123"))
+        // GRANT bản cũ bị nhận diện để báo cập nhật máy chính.
+        assertEquals(true, PairingProtocol.isLegacyGrant("GRANT:v3:cipher"))
+        assertEquals(true, PairingProtocol.isLegacyGrant("GRANT:cipher"))
+        assertEquals(false, PairingProtocol.isLegacyGrant("GRANT:v4:cipher"))
+    }
+
+    @Test
+    fun `qr gate grants exactly one device then session is used`() {
+        val gate = PairingGate(sessionExpiresAtMs = expiresAt, maxGrants = 1)
+        val (d1, r1) = gate.onHello(
+            "nonce1", "pos-1", "POS 1", 100L, PairingMethod.QR, "bnb_q4_topic"
+        )
+        assertEquals(PairingGate.HelloDecision.PENDING_NEW, d1)
+        assertEquals(PairingMethod.QR, r1!!.method)
+        assertEquals("bnb_q4_topic", r1.replyTopic)
+
+        assertNotNull(gate.approve("nonce1", 200L))
+        assertEquals(true, gate.isConsumed())
+
+        // QR đã dùng: máy khác xin ghép bị SESSION_USED, không cấp nữa.
+        val (d2, r2) = gate.onHello(
+            "nonce2", "pos-2", "POS 2", 300L, PairingMethod.QR, "bnb_q4_topic"
+        )
+        assertEquals(PairingGate.HelloDecision.SESSION_USED, d2)
+        assertNull(r2)
+        assertNull(gate.approve("nonce2", 400L))
+        assertEquals(1, gate.grantedCount())
+    }
+
+    @Test
+    fun `qr gate reject does not consume the single grant`() {
+        val gate = PairingGate(sessionExpiresAtMs = expiresAt, maxGrants = 1)
+        gate.onHello("nonce1", "pos-1", "POS 1", 100L, PairingMethod.QR, "t")
+        assertNotNull(gate.reject("nonce1"))
+        assertEquals(false, gate.isConsumed())
+        // Máy đúng quét lại (nonce mới) vẫn ghép được trong cùng phiên.
+        val (decision, _) = gate.onHello("nonce2", "pos-1", "POS 1", 200L, PairingMethod.QR, "t")
+        assertEquals(PairingGate.HelloDecision.PENDING_NEW, decision)
+        assertNotNull(gate.approve("nonce2", 300L))
+    }
+
+    @Test
+    fun `code gate still grants multiple devices in one session`() {
+        val gate = gate()
+        gate.onHello("n1", "pos-1", "POS 1", 100L, PairingMethod.CODE, "bnb_p3_x")
+        gate.onHello("n2", "pos-2", "POS 2", 100L, PairingMethod.CODE, "bnb_p3_x")
+        assertNotNull(gate.approve("n1", 200L))
+        assertNotNull(gate.approve("n2", 200L))
+        assertEquals(2, gate.grantedCount())
+        assertEquals(false, gate.isConsumed())
     }
 }

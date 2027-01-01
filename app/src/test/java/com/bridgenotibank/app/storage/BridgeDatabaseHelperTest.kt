@@ -238,4 +238,73 @@ class BridgeDatabaseHelperTest {
         assertEquals("pos-2", remaining[0].deviceId)
         assertFalse(remaining[0].needsRepair)
     }
+
+    @Test
+    fun `dot5 migration adds per device columns and queue device id keeping old rows`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db.close()
+        context.deleteDatabase("bridgenotibank.db")
+        // Dựng DB kiểu bản cũ (trước đợt 5) với dữ liệu thật.
+        val path = context.getDatabasePath("bridgenotibank.db")
+        path.parentFile?.mkdirs()
+        val old = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null)
+        old.execSQL(
+            "CREATE TABLE paired_devices (device_id TEXT PRIMARY KEY, " +
+                "device_name TEXT NOT NULL DEFAULT '', paired_at INTEGER NOT NULL, " +
+                "last_nonce TEXT NOT NULL DEFAULT '', needs_repair INTEGER NOT NULL DEFAULT 0)"
+        )
+        old.execSQL(
+            "INSERT INTO paired_devices VALUES ('pos-cu', 'POS Cu', 1000, 'nonce-cu', 0)"
+        )
+        old.execSQL(
+            "CREATE TABLE delivery_queue (event_id TEXT NOT NULL, channel TEXT NOT NULL, " +
+                "status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0, " +
+                "next_attempt_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, " +
+                "last_error TEXT, bank_label TEXT NOT NULL, amount_minor INTEGER NOT NULL, " +
+                "memo TEXT, tx_id TEXT NOT NULL DEFAULT '', timestamp_ms INTEGER NOT NULL, " +
+                "source_package TEXT NOT NULL, PRIMARY KEY (event_id, channel))"
+        )
+        old.execSQL(
+            "INSERT INTO delivery_queue VALUES ('NT-cu', 'TELEGRAM', 'PENDING', 0, 1000, " +
+                "1000, NULL, 'MB Bank', 150000, 'BAN HANG', 'MB1', 1000, 'com.mbmobile')"
+        )
+        old.version = 1
+        old.close()
+
+        // Mở bằng helper mới: onOpen chạy migration đợt 5.
+        db = BridgeDatabaseHelper(context)
+        val devices = db.getPairedDevices()
+        assertEquals(1, devices.size)
+        assertEquals("pos-cu", devices[0].deviceId)
+        // Máy ghép kiểu cũ chưa có khóa riêng: không active, phải ghép lại.
+        assertEquals("", devices[0].channelTopic)
+        assertFalse(devices[0].isActive)
+
+        val queue = com.bridgenotibank.app.sender.DeliveryQueueRepository(db)
+        val row = queue.find(
+            "NT-cu", com.bridgenotibank.app.sender.DeliveryChannel.TELEGRAM
+        )
+        assertNotNull(row)
+        assertEquals("", row!!.deviceId)
+        assertEquals(
+            com.bridgenotibank.app.sender.DeliveryStatus.PENDING, row.status
+        )
+        // Dòng fan-out mới theo thiết bị enqueue được sau migration.
+        assertTrue(
+            queue.enqueue(
+                com.bridgenotibank.app.sender.DeliveryItem(
+                    eventId = "NT-moi",
+                    channel = com.bridgenotibank.app.sender.DeliveryChannel.NTFY,
+                    deviceId = "pos-moi",
+                    createdAt = 2000L,
+                    bankLabel = "MB Bank",
+                    amountMinor = 1000L,
+                    memo = null,
+                    txId = "",
+                    timestampMs = 2000L,
+                    sourcePackage = "com.mbmobile"
+                )
+            )
+        )
+    }
 }
