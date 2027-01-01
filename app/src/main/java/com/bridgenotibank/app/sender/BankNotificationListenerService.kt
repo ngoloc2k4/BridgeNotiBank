@@ -14,6 +14,7 @@ import com.bridgenotibank.app.inbox.InboxEvent
 import com.bridgenotibank.app.inbox.InboxRepository
 import com.bridgenotibank.app.mode.AppMode
 import com.bridgenotibank.app.storage.BridgeDatabaseHelper
+import com.bridgenotibank.app.sync.PairedDeviceStore
 
 /**
  * Android NotificationListenerService for intercepting bank notifications,
@@ -155,29 +156,33 @@ class BankNotificationListenerService : NotificationListenerService() {
                 Log.w(TAG, "Failed or duplicate persistEvent for eventId=$eventId")
             }
 
-            fun deliveryItem(channel: DeliveryChannel) = DeliveryItem(
+            // Đợt 5: fan-out ntfy theo từng máy đang ghép (topic/khóa
+            // riêng), Telegram một dòng. Kênh dùng chung cũ không còn
+            // được gửi: máy chưa ghép lại v4 sẽ không có dòng nào.
+            val ntfyDeviceIds = if (configStore.ntfyEnabled) {
+                runCatching {
+                    PairedDeviceStore(dbHelper, configStore).activeDevices().map { it.deviceId }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val telegramReady = configStore.telegramEnabled &&
+                configStore.telegramBotToken.isNotBlank() &&
+                configStore.telegramTargetUserId.isNotBlank()
+            var enqueued = 0
+            for (item in DeliveryFanOut.itemsFor(
                 eventId = eventId,
-                channel = channel,
                 createdAt = now,
                 bankLabel = parsed.bankLabel,
                 amountMinor = parsed.amountMinor,
                 memo = parsed.memo,
                 txId = parsed.txId,
                 timestampMs = now,
-                sourcePackage = packageName
-            )
-            var enqueued = 0
-            if (configStore.ntfyEnabled &&
-                configStore.ntfyChannelTopic.isNotBlank() &&
-                configStore.ntfyAesKey.isNotBlank()
-            ) {
-                if (deliveryQueue.enqueue(deliveryItem(DeliveryChannel.NTFY))) enqueued++
-            }
-            if (configStore.telegramEnabled &&
-                configStore.telegramBotToken.isNotBlank() &&
-                configStore.telegramTargetUserId.isNotBlank()
-            ) {
-                if (deliveryQueue.enqueue(deliveryItem(DeliveryChannel.TELEGRAM))) enqueued++
+                sourcePackage = packageName,
+                ntfyDeviceIds = ntfyDeviceIds,
+                telegramEnabled = telegramReady
+            )) {
+                if (deliveryQueue.enqueue(item)) enqueued++
             }
             if (enqueued > 0) {
                 DeliveryWorker.scheduleNext(applicationContext)
