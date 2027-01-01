@@ -4407,7 +4407,7 @@ Yêu cầu:
         // thì hiện nút Cài Bản Đã Tải, không tự cài.
         val pendingInstallState = configStore.pendingInstall
         val pendingDecision = PendingInstallPolicy.decide(
-            pendingInstallState = pendingInstallState,
+            pending = pendingInstallState,
             installedVersionCode = BuildConfig.VERSION_CODE,
             fileExists = pendingInstallState?.let { java.io.File(it.apkPath).exists() } ?: false,
             nowMs = System.currentTimeMillis()
