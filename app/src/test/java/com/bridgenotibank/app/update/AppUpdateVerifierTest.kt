@@ -184,4 +184,46 @@ class AppUpdateVerifierTest {
             )
         )
     }
+
+    // ------------------------------------------------------------------
+    // Đợt 20: file đích duy nhất + dọn file tải cũ.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `update apk file name unique per version and time`() {
+        assertEquals(
+            "bridgenotibank-update-114-1700000000000.apk",
+            AppUpdateVerifier.updateApkFileName(114, 1700000000000L)
+        )
+        assertTrue(
+            AppUpdateVerifier.updateApkFileName(114, 1L) !=
+                AppUpdateVerifier.updateApkFileName(114, 2L)
+        )
+        // Tên sinh ra phải qua được chính validate tên APK.
+        assertEquals(
+            AppUpdateVerifier.updateApkFileName(114, 1L),
+            AppUpdateVerifier.validApkName(AppUpdateVerifier.updateApkFileName(114, 1L))
+        )
+    }
+
+    @Test
+    fun `stale update file only after one hour and only own files`() {
+        val now = 1700000000000L
+        assertTrue(
+            AppUpdateVerifier.isStaleUpdateFile(
+                "bridgenotibank-update.apk", now - AppUpdateVerifier.STALE_UPDATE_FILE_MS, now
+            )
+        )
+        assertFalse(
+            AppUpdateVerifier.isStaleUpdateFile(
+                "bridgenotibank-update-114-1.apk", now - 60_000L, now
+            )
+        )
+        assertFalse(
+            AppUpdateVerifier.isStaleUpdateFile("other.apk", now - 10L * 60 * 60 * 1000, now)
+        )
+        assertFalse(
+            AppUpdateVerifier.isStaleUpdateFile("bridgenotibank-update.apk", 0L, now)
+        )
+    }
 }

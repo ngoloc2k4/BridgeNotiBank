@@ -25,6 +25,7 @@ class AppConfigStore(
     private val secretCipher: SecretCipher = AndroidKeystoreSecretCipher()
 ) {
 
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("bridgenotibank_app_config", Context.MODE_PRIVATE)
 
     /**
@@ -207,6 +208,49 @@ class AppConfigStore(
     var lastInboxPruneMs: Long
         get() = prefs.getLong(KEY_LAST_INBOX_PRUNE_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_INBOX_PRUNE_MS, value).apply()
+
+    /**
+     * Đợt 20: giờ hiện tại đã qua guard nhảy đồng hồ (xem
+     * [com.bridgenotibank.app.util.ClockGuardPolicy]). Mọi prune theo
+     * tuổi dữ liệu và expireOverdue hàng chờ gửi phải dùng giờ này thay
+     * vì System.currentTimeMillis() thô, để một lần đồng hồ nhảy xa
+     * không xóa lịch sử/khóa dedupe hay đánh FAILED hàng loạt dòng
+     * PENDING còn hạn. Trạng thái neo lưu trong prefs, khóa chung cho
+     * mọi instance để hai luồng không ghi đè mốc neo của nhau.
+     */
+    fun trustedNowMs(): Long = synchronized(CLOCK_GUARD_LOCK) {
+        val state = com.bridgenotibank.app.util.ClockGuardPolicy.State(
+            anchorWallMs = prefs.getLong(KEY_CLOCK_ANCHOR_WALL_MS, 0L),
+            anchorElapsedMs = prefs.getLong(KEY_CLOCK_ANCHOR_ELAPSED_MS, -1L),
+            anchorBootCount = prefs.getInt(KEY_CLOCK_ANCHOR_BOOT_COUNT, -1),
+            deviationSinceElapsedMs = prefs.getLong(KEY_CLOCK_DEVIATION_SINCE_MS, -1L)
+        )
+        val bootCount = runCatching {
+            android.provider.Settings.Global.getInt(
+                appContext.contentResolver,
+                android.provider.Settings.Global.BOOT_COUNT,
+                -1
+            )
+        }.getOrDefault(-1)
+        val decision = com.bridgenotibank.app.util.ClockGuardPolicy.decide(
+            state = state,
+            wallNowMs = System.currentTimeMillis(),
+            elapsedNowMs = android.os.SystemClock.elapsedRealtime(),
+            bootCount = bootCount
+        )
+        if (decision.state != state) {
+            prefs.edit()
+                .putLong(KEY_CLOCK_ANCHOR_WALL_MS, decision.state.anchorWallMs)
+                .putLong(KEY_CLOCK_ANCHOR_ELAPSED_MS, decision.state.anchorElapsedMs)
+                .putInt(KEY_CLOCK_ANCHOR_BOOT_COUNT, decision.state.anchorBootCount)
+                .putLong(
+                    KEY_CLOCK_DEVIATION_SINCE_MS,
+                    decision.state.deviationSinceElapsedMs
+                )
+                .apply()
+        }
+        decision.trustedNowMs
+    }
 
     /**
      * Đợt 19: tự động kiểm tra cập nhật. Mặc định BẬT (kể cả nâng cấp
@@ -460,6 +504,11 @@ class AppConfigStore(
         private const val KEY_KNOWN_REMOTE_APK_SIZE = "known_remote_apk_size"
         private const val KEY_NOTIFIED_UPDATE_CODE = "notified_update_version_code"
         private const val KEY_UPDATE_DOWNLOAD_STARTED_MS = "update_download_started_ms"
+        private const val KEY_CLOCK_ANCHOR_WALL_MS = "clock_anchor_wall_ms"
+        private const val KEY_CLOCK_ANCHOR_ELAPSED_MS = "clock_anchor_elapsed_ms"
+        private const val KEY_CLOCK_ANCHOR_BOOT_COUNT = "clock_anchor_boot_count"
+        private const val KEY_CLOCK_DEVIATION_SINCE_MS = "clock_deviation_since_ms"
+        private val CLOCK_GUARD_LOCK = Any()
     }
 }
 

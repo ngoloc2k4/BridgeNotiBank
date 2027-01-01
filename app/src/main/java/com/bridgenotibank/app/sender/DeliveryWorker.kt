@@ -48,11 +48,13 @@ class DeliveryWorker(
                 DeliveryChannel.TELEGRAM to TelegramChannelSender(config)
             )
         )
-        val summary = flusher.flush(System.currentTimeMillis(), shouldContinue = { !isStopped }, clock = System::currentTimeMillis)
+        // Đợt 20: flush/expire/prune theo giờ đã qua guard nhảy đồng hồ,
+        // đồng hồ nhảy xa không giết hàng loạt dòng PENDING còn hạn.
+        val summary = flusher.flush(config.trustedNowMs(), shouldContinue = { !isStopped }, clock = config::trustedNowMs)
         Log.i(TAG, "Delivery flush: sent=${summary.sent} retry=${summary.retried} failed=${summary.failed}")
         // Đợt 6: retention SENT 7 ngày / FAILED 30 ngày ở nền sau flush;
         // lỗi prune chỉ log, không chặn hẹn flush tiếp theo hay giao dịch.
-        runCatching { repository.pruneTerminal(System.currentTimeMillis()) }
+        runCatching { repository.pruneTerminal(config.trustedNowMs()) }
             .onSuccess { deleted ->
                 if (deleted > 0) Log.i(TAG, "Pruned $deleted old delivery_queue rows")
             }
@@ -78,7 +80,9 @@ class DeliveryWorker(
 
         internal fun scheduleNext(context: Context, repository: DeliveryQueueRepository) {
             val now = System.currentTimeMillis()
-            repository.expireOverdue(now)
+            // Đợt 20: expire theo giờ tin được; delay hẹn giờ vẫn theo
+            // đồng hồ tường vì next_attempt_at là mốc tường.
+            repository.expireOverdue(AppConfigStore(context).trustedNowMs())
             val earliest = repository.earliestNextAttemptAt() ?: return
             val delayMs = (earliest - now).coerceAtLeast(0L)
             val request = OneTimeWorkRequestBuilder<DeliveryWorker>()

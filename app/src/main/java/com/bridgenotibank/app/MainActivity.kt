@@ -314,6 +314,10 @@ class MainActivity : Activity() {
     private companion object {
         const val REQUEST_CAMERA_QR = 2001
         const val REQUEST_SCAN_QR = 2002
+
+        // Đợt 20: một lần tải cập nhật tại một thời điểm trong cả
+        // process, kể cả khi activity bị tạo lại giữa chừng.
+        val updateDownloadInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
     // Audio & TTS Settings
@@ -481,15 +485,17 @@ class MainActivity : Activity() {
         // ngày, PENDING không đụng). Lỗi từng prune chỉ log, không chặn
         // prune còn lại hay UI/giao dịch.
         Thread {
+            // Đợt 20: prune theo giờ đã qua guard nhảy đồng hồ.
+            val trustedNowMs = configStore.trustedNowMs()
             runCatching {
                 dbHelper.pruneRawNotificationsOlderThan(
-                    System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+                    trustedNowMs - 7L * 24 * 60 * 60 * 1000
                 )
             }.onFailure {
                 android.util.Log.w("MainActivity", "Raw prune failed: ${it.message}")
             }
             runCatching {
-                deliveryQueue.pruneTerminal(System.currentTimeMillis())
+                deliveryQueue.pruneTerminal(trustedNowMs)
             }.onSuccess { deleted ->
                 if (deleted > 0) {
                     android.util.Log.i(
@@ -1817,7 +1823,7 @@ class MainActivity : Activity() {
             btnInfoGrantBattery.setBackgroundResource(R.drawable.bg_btn_primary)
         }
 
-        deliveryQueue.expireOverdue(System.currentTimeMillis())
+        deliveryQueue.expireOverdue(configStore.trustedNowMs())
         val failedNtfy = deliveryQueue.countByChannelStatus(DeliveryChannel.NTFY, DeliveryStatus.FAILED)
         val failedTelegram = deliveryQueue.countByChannelStatus(DeliveryChannel.TELEGRAM, DeliveryStatus.FAILED)
         val pendingDelivery = deliveryQueue.countByStatus(DeliveryStatus.PENDING)
@@ -2953,7 +2959,7 @@ Yêu cầu:
         }
         val startOfTodayMs = cal.timeInMillis
         val todayForwardedCount = inboxRepository.countForwardedSince(startOfTodayMs)
-        deliveryQueue.expireOverdue(System.currentTimeMillis())
+        deliveryQueue.expireOverdue(configStore.trustedNowMs())
         val pendingCount = deliveryQueue.countByStatus(DeliveryStatus.PENDING)
         val failedCount = deliveryQueue.countByStatus(DeliveryStatus.FAILED)
         txtSenderOutboxCount.text = "$todayForwardedCount GD"
@@ -2970,7 +2976,8 @@ Yêu cầu:
     private fun loadRealTransactionsFromDatabase() {
         // Đợt 4: giữ lịch sử 30 ngày, prune tối đa 1 lần/ngày, lỗi có log
         // thay vì xóa lịch sử thật quá 2 ngày mỗi lần load và nuốt lỗi.
-        val nowMs = System.currentTimeMillis()
+        // Đợt 20: giờ tin được trước, guard mốc prune đợt 17 vẫn là lớp hai.
+        val nowMs = configStore.trustedNowMs()
         if (com.bridgenotibank.app.inbox.InboxPrunePolicy.isDue(configStore.lastInboxPruneMs, nowMs)) {
             runCatching {
                 val deleted = inboxRepository.pruneOlderThan(
@@ -4315,7 +4322,7 @@ Yêu cầu:
                 else -> "📱 Ghép đôi: chưa ghép với máy chính"
             }
         }
-        runCatching { deliveryQueue.expireOverdue(System.currentTimeMillis()) }
+        runCatching { deliveryQueue.expireOverdue(configStore.trustedNowMs()) }
         val pending = runCatching { deliveryQueue.countByStatus(DeliveryStatus.PENDING) }
             .getOrDefault(0)
         val failed = runCatching { deliveryQueue.countByStatus(DeliveryStatus.FAILED) }
@@ -4475,6 +4482,15 @@ Yêu cầu:
         remoteCode: Int,
         versionName: String
     ) {
+        // Đợt 20: chặn tải chồng nhau từ hai đường vào/activity mới.
+        if (!updateDownloadInProgress.compareAndSet(false, true)) {
+            Toast.makeText(
+                this,
+                "Đang tải một bản cập nhật khác, chờ xong rồi thử lại",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val btn = findViewById<Button>(R.id.btnCheckAppUpdate)
         val downloadBtn = findViewById<Button>(R.id.btnDownloadUpdate)
         val statusView = findViewById<TextView>(R.id.txtUpdateStatus)
@@ -4488,7 +4504,21 @@ Yêu cầu:
 
         Thread {
             val updatesDir = java.io.File(cacheDir, "updates").apply { mkdirs() }
-            val apkFile = java.io.File(updatesDir, "bridgenotibank-update.apk")
+            // Đợt 20: đích duy nhất theo phiên bản/thời điểm + dọn file
+            // tải cũ sót lại quá 1 giờ, không dùng nhầm file của lần trước.
+            val downloadNowMs = System.currentTimeMillis()
+            updatesDir.listFiles()?.forEach { stale ->
+                if (AppUpdateVerifier.isStaleUpdateFile(
+                        stale.name, stale.lastModified(), downloadNowMs
+                    )
+                ) {
+                    runCatching { stale.delete() }
+                }
+            }
+            val apkFile = java.io.File(
+                updatesDir,
+                AppUpdateVerifier.updateApkFileName(remoteCode, downloadNowMs)
+            )
             try {
                 // apkName đã validate ở bước kiểm tra; validate lại ở đây
                 // để hàm này tự an toàn dù được gọi từ đường khác.
@@ -4579,6 +4609,8 @@ Yêu cầu:
                         Toast.makeText(this, "Lỗi tải bản cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
+            } finally {
+                updateDownloadInProgress.set(false)
             }
         }.start()
     }

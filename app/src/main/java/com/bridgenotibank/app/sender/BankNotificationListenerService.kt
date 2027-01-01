@@ -63,15 +63,17 @@ class BankNotificationListenerService : NotificationListenerService() {
         // Đợt 9: prune thêm khóa dedupe lớp (a) quá 30 ngày (tx:/content:
         // giữ nguyên, xem SenderDedupeStore.pruneNotificationKeys).
         Thread {
+            // Đợt 20: cutoff theo giờ đã qua guard nhảy đồng hồ.
+            val trustedNowMs = configStore.trustedNowMs()
             runCatching {
                 val deleted = dbHelper.pruneRawNotificationsOlderThan(
-                    System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+                    trustedNowMs - 7L * 24 * 60 * 60 * 1000
                 )
                 if (deleted > 0) Log.i(TAG, "Pruned $deleted raw notifications older than 7 days")
             }
             runCatching {
                 val pruned = dedupeStore.pruneNotificationKeys(
-                    System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+                    trustedNowMs - 30L * 24 * 60 * 60 * 1000
                 )
                 if (pruned > 0) Log.i(TAG, "Pruned $pruned sender_dedupe notif keys older than 30 days")
             }
