@@ -18,7 +18,12 @@ object MemoSegment {
         // Đợt 16: cùng ranh giới memo với parser (phẩy trong memo được
         // giữ, dừng trước nhãn Ma GD/Ref/Số dư sau phẩy/chấm) để phần
         // memo sau phẩy vẫn bị blank khỏi quét tín hiệu credit/debit.
-        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+[^.\n|]*?(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)""",
+        // Đợt 22: dấu chấm giữa hai chữ số là phân cách nghìn trong
+        // memo ("tra no 9.999.000 FT...") — trước đây đoạn memo dừng
+        // ở chấm đầu tiên, phần còn lại lọt vào quét tín hiệu/txId
+        // custom. Thêm nhãn Ma/Mã trần vào điểm dừng để mã GD ghi sau
+        // memo (", ma: CUST9988") không bị blank mất.
+        """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+(?:(?![.,]\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:)(?:[^.\n|]|(?<=\d)\.(?=\d)))*""",
         RegexOption.IGNORE_CASE
     )
 

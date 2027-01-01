@@ -173,9 +173,11 @@ object BankNotificationParser {
     // đây cắt ở phẩy đầu tiên nên hai giao dịch cùng tiền, memo chỉ khác
     // sau phẩy bị dedupe lớp (c) nuốt mất một. Chỉ dừng trước nhãn
     // trường ngân hàng đứng sau phẩy/chấm (Ma GD/Ref/Số dư...) để không
-    // nuốt mã GD/số dư vào memo; chấm vẫn là ranh giới câu.
+    // nuốt mã GD/số dư vào memo; chấm vẫn là ranh giới câu. Đợt 22:
+    // chấm giữa hai chữ số (phân cách nghìn) thuộc memo, nhãn Ma/Mã
+    // trần cũng là điểm dừng — cùng ranh giới MemoSegment.
     private val MEMO_PATTERNS = listOf(
-        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.\n|]+?)(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+((?:(?![.,]\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:)(?:[^.\n|]|(?<=\d)\.(?=\d)))+)""", RegexOption.IGNORE_CASE),
         Regex("""(?:tu|từ|from)\s+([A-Za-z0-9\s]+?)(?:den|đến|toi|tới|vao|vào|\.|\|)""", RegexOption.IGNORE_CASE)
     )
 
@@ -241,7 +243,10 @@ object BankNotificationParser {
     const val MAX_MEMO_LENGTH = 1000
 
     const val DEFAULT_AMOUNT_REGEX = """[+]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+)\s*(?:VND|VNĐ|đ|d)?"""
-    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.\n|]+?)(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)"""
+    const val DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+((?:(?![.,]\s*(?:Ma GD|Mã GD|Ma|Mã|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:)(?:[^.\n|]|(?<=\d)\.(?=\d)))+)"""
+
+    /** DEFAULT_MEMO_REGEX trước đợt 22, đã lưu thành custom ở máy cũ. */
+    private const val LEGACY_DEFAULT_MEMO_REGEX = """\b(?:ND|Noidung|Nội dung|Loi nhan|Lời nhắn|Content|Memo|Ghi chu|Ghi chú)[:\s]+([^.\n|]+?)(?=[.,]\s*(?:Ma GD|Mã GD|Ref|Trace|So du|Số dư|Thoi gian|Thời gian)\b|[.,]\s*SD\s*:|[.\n|]|$)"""
     const val DEFAULT_TXID_REGEX = """(?<![\p{L}])(?:Ma GD|Mã GD|GD|FT|Ref|Trace)(?![\p{L}])[:\s#]*([A-Za-z0-9]{6,24})"""
 
     /**
@@ -304,7 +309,7 @@ object BankNotificationParser {
         // hơn đường mặc định vĩnh viễn.
         val isDefaultCustom = customConfig != null &&
             customConfig.amountRegex == DEFAULT_AMOUNT_REGEX &&
-            customConfig.memoRegex in listOf("", DEFAULT_MEMO_REGEX) &&
+            customConfig.memoRegex in listOf("", DEFAULT_MEMO_REGEX, LEGACY_DEFAULT_MEMO_REGEX) &&
             customConfig.txIdRegex in listOf("", DEFAULT_TXID_REGEX)
         if (customConfig != null && customConfig.amountRegex.isNotBlank() && !isDefaultCustom) {
             val customParsed = runCatching {
