@@ -79,9 +79,24 @@ class InboxAlertedTombstoneTest {
 
     @Test
     fun `migration backfills legacy rows as already alerted`() {
-        // Giả lập bản cũ chưa có cột alerted_at, có sẵn một dòng.
+        // Giả lập bản cũ chưa có cột alerted_at, có sẵn một dòng:
+        // dựng lại bảng inbox theo schema cũ (SQLite test không hỗ
+        // trợ DROP COLUMN).
         val db = dbHelper.writableDatabase
-        db.execSQL("ALTER TABLE inbox DROP COLUMN alerted_at")
+        db.execSQL("DROP TABLE inbox")
+        db.execSQL(
+            "CREATE TABLE inbox (" +
+                " recipient_id TEXT NOT NULL, event_id TEXT NOT NULL," +
+                " server_sequence INTEGER NOT NULL, sender_id TEXT NOT NULL," +
+                " source_package TEXT NOT NULL, bank_label TEXT NOT NULL," +
+                " direction TEXT NOT NULL CHECK (direction = 'credit')," +
+                " amount_minor INTEGER NOT NULL CHECK (amount_minor > 0)," +
+                " currency TEXT NOT NULL, scale INTEGER NOT NULL," +
+                " account_masked TEXT NOT NULL, memo TEXT," +
+                " observed_at INTEGER NOT NULL, accepted_at INTEGER NOT NULL," +
+                " persisted_at INTEGER NOT NULL, acked_at INTEGER," +
+                " PRIMARY KEY (recipient_id, event_id))"
+        )
         db.execSQL(
             "INSERT INTO inbox (recipient_id, event_id, server_sequence, sender_id," +
                 " source_package, bank_label, direction, amount_minor, currency, scale," +
