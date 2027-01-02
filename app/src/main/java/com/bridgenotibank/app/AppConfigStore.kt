@@ -135,11 +135,43 @@ class AppConfigStore(
         ) ?: com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_EN
         set(value) = prefs.edit().putString(KEY_TTS_TEMPLATE_EN, value).apply()
 
+    // Cặp ngôn ngữ TTS tự chọn (vd vi-KO, ko-VN, ko-EN); chưa chọn
+    // thì di trú từ chế độ Việt/Anh cũ.
+    var ttsFirstLanguageTag: String
+        get() = prefs.getString(KEY_TTS_LANG_FIRST, null)
+            ?: ttsSpeechSettingsMigrated().firstLanguageTag
+        set(value) = prefs.edit().putString(KEY_TTS_LANG_FIRST, value).apply()
+
+    var ttsSecondLanguageTag: String?
+        get() = if (prefs.contains(KEY_TTS_LANG_SECOND)) {
+            prefs.getString(KEY_TTS_LANG_SECOND, null)?.ifBlank { null }
+        } else {
+            ttsSpeechSettingsMigrated().secondLanguageTag
+        }
+        set(value) = prefs.edit()
+            .putString(KEY_TTS_LANG_SECOND, value ?: "").apply()
+
+    var ttsTemplateFirst: String
+        get() = prefs.getString(KEY_TTS_TEMPLATE_FIRST, null)
+            ?: ttsSpeechSettingsMigrated().templateFirst
+        set(value) = prefs.edit().putString(KEY_TTS_TEMPLATE_FIRST, value).apply()
+
+    var ttsTemplateSecond: String
+        get() = prefs.getString(KEY_TTS_TEMPLATE_SECOND, null)
+            ?: ttsSpeechSettingsMigrated().templateSecond
+        set(value) = prefs.edit().putString(KEY_TTS_TEMPLATE_SECOND, value).apply()
+
+    private fun ttsSpeechSettingsMigrated() =
+        com.bridgenotibank.app.audio.TtsSpeechPlan.Settings.fromMode(
+            ttsLanguageMode, ttsTemplateVi, ttsTemplateEn
+        )
+
     fun ttsSpeechSettings(): com.bridgenotibank.app.audio.TtsSpeechPlan.Settings =
         com.bridgenotibank.app.audio.TtsSpeechPlan.Settings(
-            mode = ttsLanguageMode,
-            templateVi = ttsTemplateVi,
-            templateEn = ttsTemplateEn
+            firstLanguageTag = ttsFirstLanguageTag,
+            secondLanguageTag = ttsSecondLanguageTag,
+            templateFirst = ttsTemplateFirst,
+            templateSecond = ttsTemplateSecond
         )
 
     var overlayEnabled: Boolean
@@ -531,6 +563,10 @@ class AppConfigStore(
         private const val KEY_TTS_LANGUAGE_MODE = "tts_language_mode"
         private const val KEY_TTS_TEMPLATE_VI = "tts_template_vi"
         private const val KEY_TTS_TEMPLATE_EN = "tts_template_en"
+        private const val KEY_TTS_LANG_FIRST = "tts_lang_first"
+        private const val KEY_TTS_LANG_SECOND = "tts_lang_second"
+        private const val KEY_TTS_TEMPLATE_FIRST = "tts_template_first"
+        private const val KEY_TTS_TEMPLATE_SECOND = "tts_template_second"
         private const val KEY_USE_ALARM = "use_alarm_audio"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
 
