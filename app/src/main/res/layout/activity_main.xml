@@ -2418,11 +2418,44 @@
                             android:textSize="12sp" />
                     </LinearLayout>
 
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnTtsLangFirst"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="Ngôn ngữ 1: vi-VN"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnTtsLangSecond"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="0dp"
+                            android:text="Ngôn ngữ 2: Tắt"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Mẫu câu tiếng Việt:"
+                        android:text="Mẫu câu ngôn ngữ 1:"
                         android:textColor="@color/color_text_secondary"
                         android:textSize="13sp" />
 
@@ -2442,7 +2475,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Mẫu câu tiếng Anh:"
+                        android:text="Mẫu câu ngôn ngữ 2:"
                         android:textColor="@color/color_text_secondary"
                         android:textSize="13sp" />
 

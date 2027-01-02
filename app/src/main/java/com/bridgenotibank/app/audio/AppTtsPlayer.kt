@@ -169,6 +169,28 @@ class AppTtsPlayer(
 
     fun isReady(): Boolean = isReady.get()
 
+    /**
+     * Ngôn ngữ engine thật sự có dữ liệu giọng trên máy; engine chưa
+     * sẵn sàng thì trả danh sách dự phòng để UI vẫn chọn được.
+     */
+    fun availableLanguageTags(): List<String> {
+        val engine = tts
+        if (!isReady.get() || engine == null) {
+            return TtsSpeechPlan.FALLBACK_LANGUAGE_TAGS
+        }
+        val tags = runCatching {
+            engine.availableLanguages
+                .filter {
+                    engine.isLanguageAvailable(it) >=
+                        TextToSpeech.LANG_AVAILABLE
+                }
+                .map { it.toLanguageTag() }
+                .distinct()
+                .sorted()
+        }.getOrDefault(emptyList())
+        return tags.ifEmpty { TtsSpeechPlan.FALLBACK_LANGUAGE_TAGS }
+    }
+
     /** Đợt 27: hàng đợi đọc có đang bận không — giả lập không chen/evict câu thật. */
     fun isBusy(): Boolean =
         synchronized(segmentQueue) { segmentQueue.isNotEmpty() } ||

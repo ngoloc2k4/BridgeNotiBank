@@ -1004,6 +1004,16 @@ class MainActivity : Activity() {
         // Đợt 13: ngôn ngữ đọc, mẫu câu custom, cao độ, nghe thử.
         val onSelectTtsLanguage: (com.bridgenotibank.app.audio.TtsLanguageMode) -> Unit = { mode ->
             configStore.ttsLanguageMode = mode
+            val migrated = com.bridgenotibank.app.audio.TtsSpeechPlan
+                .Settings.fromMode(
+                    mode, configStore.ttsTemplateVi, configStore.ttsTemplateEn
+                )
+            configStore.ttsFirstLanguageTag = migrated.firstLanguageTag
+            configStore.ttsSecondLanguageTag = migrated.secondLanguageTag
+            configStore.ttsTemplateFirst = migrated.templateFirst
+            configStore.ttsTemplateSecond = migrated.templateSecond
+            edtTtsTemplateVi.setText(migrated.templateFirst)
+            edtTtsTemplateEn.setText(migrated.templateSecond)
             updateTtsCustomState()
         }
         btnTtsLangVi.setOnClickListener {
@@ -1022,10 +1032,16 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
             override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
             override fun afterTextChanged(e: android.text.Editable?) {
-                configStore.ttsTemplateVi = edtTtsTemplateVi.text.toString()
-                configStore.ttsTemplateEn = edtTtsTemplateEn.text.toString()
+                configStore.ttsTemplateFirst = edtTtsTemplateVi.text.toString()
+                configStore.ttsTemplateSecond = edtTtsTemplateEn.text.toString()
                 updateTtsTemplateWarning()
             }
+        }
+        findViewById<Button>(R.id.btnTtsLangFirst)?.setOnClickListener {
+            showTtsLanguagePicker(first = true)
+        }
+        findViewById<Button>(R.id.btnTtsLangSecond)?.setOnClickListener {
+            showTtsLanguagePicker(first = false)
         }
         edtTtsTemplateVi.addTextChangedListener(templateWatcher)
         edtTtsTemplateEn.addTextChangedListener(templateWatcher)
@@ -1045,12 +1061,16 @@ class MainActivity : Activity() {
             )
         }
         findViewById<Button>(R.id.btnTtsTemplateReset)?.setOnClickListener {
-            configStore.ttsTemplateVi =
-                com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_VI
-            configStore.ttsTemplateEn =
-                com.bridgenotibank.app.audio.TtsSpeechPlan.DEFAULT_TEMPLATE_EN
-            edtTtsTemplateVi.setText(configStore.ttsTemplateVi)
-            edtTtsTemplateEn.setText(configStore.ttsTemplateEn)
+            configStore.ttsTemplateFirst =
+                com.bridgenotibank.app.audio.TtsSpeechPlan
+                    .defaultTemplateFor(configStore.ttsFirstLanguageTag)
+            configStore.ttsTemplateSecond =
+                com.bridgenotibank.app.audio.TtsSpeechPlan
+                    .defaultTemplateFor(
+                        configStore.ttsSecondLanguageTag ?: "en-US"
+                    )
+            edtTtsTemplateVi.setText(configStore.ttsTemplateFirst)
+            edtTtsTemplateEn.setText(configStore.ttsTemplateSecond)
             updateTtsTemplateWarning()
             Toast.makeText(this, "Đã khôi phục mẫu câu mặc định", Toast.LENGTH_SHORT).show()
         }
@@ -2920,8 +2940,8 @@ Yêu cầu:
         swAlarmChannel.isChecked = configStore.useAlarmAudio
         updateSoundButtonsState()
         updateTtsRateButtonsState()
-        edtTtsTemplateVi.setText(configStore.ttsTemplateVi)
-        edtTtsTemplateEn.setText(configStore.ttsTemplateEn)
+        edtTtsTemplateVi.setText(configStore.ttsTemplateFirst)
+        edtTtsTemplateEn.setText(configStore.ttsTemplateSecond)
         updateTtsCustomState()
 
 
@@ -2973,17 +2993,60 @@ Yêu cầu:
         refreshTtsEngineStatus()
     }
 
+    private fun ttsLanguageLabel(tag: String): String {
+        val locale = java.util.Locale.forLanguageTag(tag)
+        val name = locale.getDisplayName(java.util.Locale("vi"))
+        return if (name.isBlank()) tag else "$name ($tag)"
+    }
+
+    /** Chọn ngôn ngữ TTS từ danh sách engine Google TTS hỗ trợ. */
+    private fun showTtsLanguagePicker(first: Boolean) {
+        val tags = ttsPlayer.availableLanguageTags()
+        val labels = (if (first) emptyList() else listOf("Tắt ngôn ngữ 2")) +
+            tags.map { ttsLanguageLabel(it) }
+        AlertDialog.Builder(this)
+            .setTitle(if (first) "Ngôn ngữ đọc 1" else "Ngôn ngữ đọc 2")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (!first && which == 0) {
+                    configStore.ttsSecondLanguageTag = null
+                } else {
+                    val tag = tags[if (first) which else which - 1]
+                    if (first) {
+                        configStore.ttsFirstLanguageTag = tag
+                        configStore.ttsTemplateFirst =
+                            com.bridgenotibank.app.audio.TtsSpeechPlan
+                                .defaultTemplateFor(tag)
+                        edtTtsTemplateVi.setText(configStore.ttsTemplateFirst)
+                    } else {
+                        configStore.ttsSecondLanguageTag = tag
+                        configStore.ttsTemplateSecond =
+                            com.bridgenotibank.app.audio.TtsSpeechPlan
+                                .defaultTemplateFor(tag)
+                        edtTtsTemplateEn.setText(configStore.ttsTemplateSecond)
+                    }
+                }
+                updateTtsCustomState()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
     /** Đợt 13: trạng thái nút ngôn ngữ/cao độ + cảnh báo mẫu câu. */
     private fun updateTtsCustomState() {
         val applyStyle: (Button, Boolean) -> Unit = { btn, active ->
             btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
             btn.setTextColor(getColor(if (active) R.color.color_white else R.color.color_text_primary))
         }
-        val mode = configStore.ttsLanguageMode
-        applyStyle(btnTtsLangVi, mode == com.bridgenotibank.app.audio.TtsLanguageMode.VI_ONLY)
-        applyStyle(btnTtsLangEn, mode == com.bridgenotibank.app.audio.TtsLanguageMode.EN_ONLY)
-        applyStyle(btnTtsLangViEn, mode == com.bridgenotibank.app.audio.TtsLanguageMode.VI_THEN_EN)
-        applyStyle(btnTtsLangEnVi, mode == com.bridgenotibank.app.audio.TtsLanguageMode.EN_THEN_VI)
+        val first = configStore.ttsFirstLanguageTag
+        val second = configStore.ttsSecondLanguageTag
+        applyStyle(btnTtsLangVi, first == "vi-VN" && second == null)
+        applyStyle(btnTtsLangEn, first == "en-US" && second == null)
+        applyStyle(btnTtsLangViEn, first == "vi-VN" && second == "en-US")
+        applyStyle(btnTtsLangEnVi, first == "en-US" && second == "vi-VN")
+        findViewById<Button>(R.id.btnTtsLangFirst)?.text =
+            "Ngôn ngữ 1: " + ttsLanguageLabel(first)
+        findViewById<Button>(R.id.btnTtsLangSecond)?.text =
+            "Ngôn ngữ 2: " + (second?.let { ttsLanguageLabel(it) } ?: "Tắt")
         val pitch = configStore.ttsPitch
         applyStyle(btnTtsPitchLow, pitch < 0.95f)
         applyStyle(btnTtsPitchNormal, pitch in 0.95f..1.05f)
@@ -2999,8 +3062,8 @@ Yêu cầu:
         val enError = com.bridgenotibank.app.audio.TtsSpeechPlan
             .validateTemplate(edtTtsTemplateEn.text.toString())
         val warnings = listOfNotNull(
-            viError?.let { "Mẫu tiếng Việt: $it — sẽ dùng mẫu mặc định" },
-            enError?.let { "Mẫu tiếng Anh: $it — sẽ dùng mẫu mặc định" }
+            viError?.let { "Mẫu ngôn ngữ 1: $it — sẽ dùng mẫu mặc định" },
+            enError?.let { "Mẫu ngôn ngữ 2: $it — sẽ dùng mẫu mặc định" }
         )
         if (warnings.isEmpty()) {
             txt.visibility = android.view.View.GONE

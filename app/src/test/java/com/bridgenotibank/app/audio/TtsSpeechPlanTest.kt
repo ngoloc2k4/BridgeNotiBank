@@ -47,7 +47,7 @@ class TtsSpeechPlanTest {
     @Test
     fun `song ngu Viet roi Anh dung thu tu va locale`() {
         val plan = TtsSpeechPlan.plan(
-            TtsSpeechPlan.Settings(mode = TtsLanguageMode.VI_THEN_EN),
+            TtsSpeechPlan.Settings.fromMode(TtsLanguageMode.VI_THEN_EN, TtsSpeechPlan.DEFAULT_TEMPLATE_VI, TtsSpeechPlan.DEFAULT_TEMPLATE_EN),
             500_000, "MB Bank"
         )
         assertEquals(listOf("vi-VN", "en-US"), plan.map { it.languageTag })
@@ -57,7 +57,7 @@ class TtsSpeechPlanTest {
     @Test
     fun `song ngu Anh roi Viet`() {
         val plan = TtsSpeechPlan.plan(
-            TtsSpeechPlan.Settings(mode = TtsLanguageMode.EN_THEN_VI),
+            TtsSpeechPlan.Settings.fromMode(TtsLanguageMode.EN_THEN_VI, TtsSpeechPlan.DEFAULT_TEMPLATE_VI, TtsSpeechPlan.DEFAULT_TEMPLATE_EN),
             500_000, "MB Bank"
         )
         assertEquals(listOf("en-US", "vi-VN"), plan.map { it.languageTag })
@@ -66,8 +66,8 @@ class TtsSpeechPlanTest {
     @Test
     fun `mau custom voi du bien`() {
         val settings = TtsSpeechPlan.Settings(
-            mode = TtsLanguageMode.EN_ONLY,
-            templateEn = "{bank}: plus {amount} dong at {time}. Note: {memo}"
+            firstLanguageTag = "en-US",
+            templateFirst = "{bank}: plus {amount} dong at {time}. Note: {memo}"
         )
         val plan = TtsSpeechPlan.plan(
             settings, 500_000, "MB Bank", memo = "coffee",
@@ -84,7 +84,7 @@ class TtsSpeechPlanTest {
         assertNotNull(TtsSpeechPlan.validateTemplate("Đã nhận tiền từ {bank}"))
         assertNull(TtsSpeechPlan.validateTemplate("Nhận {amount} từ {bank}"))
         val plan = TtsSpeechPlan.plan(
-            TtsSpeechPlan.Settings(templateVi = "Đã nhận {foo}"),
+            TtsSpeechPlan.Settings(templateFirst = "Đã nhận {foo}"),
             500_000, "MB Bank"
         )
         assertEquals("Đã nhận năm trăm nghìn đồng từ MB Bank", plan[0].text)
@@ -93,12 +93,47 @@ class TtsSpeechPlanTest {
     @Test
     fun `memo trong khong de lai dau cau thua`() {
         val settings = TtsSpeechPlan.Settings(
-            templateVi = "Đã nhận {amount_words} từ {bank}. Nội dung: {memo}."
+            templateFirst = "Đã nhận {amount_words} từ {bank}. Nội dung: {memo}."
         )
         val plan = TtsSpeechPlan.plan(settings, 500_000, "MB Bank", memo = null)
         assertEquals(
             "Đã nhận năm trăm nghìn đồng từ MB Bank. Nội dung.",
             plan[0].text
         )
+    }
+
+    @Test
+    fun `cap Viet Han va Han Viet theo thu tu chon`() {
+        val viKo = TtsSpeechPlan.plan(
+            TtsSpeechPlan.Settings(
+                firstLanguageTag = "vi-VN",
+                secondLanguageTag = "ko-KR",
+                templateSecond = TtsSpeechPlan.defaultTemplateFor("ko-KR")
+            ), 500_000, "MB Bank"
+        )
+        assertEquals(listOf("vi-VN", "ko-KR"), viKo.map { it.languageTag })
+        assertEquals("500,000 VND, MB Bank", viKo[1].text)
+        val koEn = TtsSpeechPlan.plan(
+            TtsSpeechPlan.Settings(
+                firstLanguageTag = "ko-KR",
+                secondLanguageTag = "en-US",
+                templateFirst = "{amount} VND {bank}",
+                templateSecond = TtsSpeechPlan.DEFAULT_TEMPLATE_EN
+            ), 500_000, "MB Bank"
+        )
+        assertEquals(listOf("ko-KR", "en-US"), koEn.map { it.languageTag })
+    }
+
+    @Test
+    fun `ngon ngu hai tat va trung ngon ngu chi doc mot lan`() {
+        assertEquals(1, TtsSpeechPlan.plan(
+            TtsSpeechPlan.Settings(firstLanguageTag = "ko-KR"),
+            1000, "MB"
+        ).size)
+        assertEquals(1, TtsSpeechPlan.plan(
+            TtsSpeechPlan.Settings(
+                firstLanguageTag = "ko-KR", secondLanguageTag = "ko-KR"
+            ), 1000, "MB"
+        ).size)
     }
 }

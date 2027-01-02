@@ -36,11 +36,44 @@ object TtsSpeechPlan {
 
     data class Segment(val text: String, val languageTag: String)
 
-    data class Settings(
-        val mode: TtsLanguageMode = TtsLanguageMode.VI_ONLY,
-        val templateVi: String = DEFAULT_TEMPLATE_VI,
-        val templateEn: String = DEFAULT_TEMPLATE_EN
+    /** Ngôn ngữ dự phòng khi engine chưa sẵn sàng để liệt kê. */
+    val FALLBACK_LANGUAGE_TAGS = listOf(
+        "vi-VN", "en-US", "ko-KR", "ja-JP", "zh-CN", "th-TH",
+        "id-ID", "ms-MY", "fr-FR", "de-DE", "es-ES", "ru-RU",
+        "hi-IN", "ar-SA", "pt-BR", "it-IT"
     )
+
+    fun defaultTemplateFor(languageTag: String): String = when {
+        languageTag.startsWith("vi") -> DEFAULT_TEMPLATE_VI
+        languageTag.startsWith("en") -> DEFAULT_TEMPLATE_EN
+        // Ngôn ngữ khác: số dạng số, TTS tự đọc số theo ngôn ngữ đó.
+        else -> "{amount} VND, {bank}"
+    }
+
+    data class Settings(
+        val firstLanguageTag: String = "vi-VN",
+        val secondLanguageTag: String? = null,
+        val templateFirst: String = DEFAULT_TEMPLATE_VI,
+        val templateSecond: String = DEFAULT_TEMPLATE_EN
+    ) {
+        companion object {
+            /** Di trú chế độ Việt/Anh cũ sang cặp ngôn ngữ. */
+            fun fromMode(
+                mode: TtsLanguageMode,
+                templateVi: String,
+                templateEn: String
+            ): Settings = when (mode) {
+                TtsLanguageMode.VI_ONLY ->
+                    Settings("vi-VN", null, templateVi, templateEn)
+                TtsLanguageMode.EN_ONLY ->
+                    Settings("en-US", null, templateEn, templateVi)
+                TtsLanguageMode.VI_THEN_EN ->
+                    Settings("vi-VN", "en-US", templateVi, templateEn)
+                TtsLanguageMode.EN_THEN_VI ->
+                    Settings("en-US", "vi-VN", templateEn, templateVi)
+            }
+        }
+    }
 
     /** Lỗi mẫu để UI cảnh báo; null = mẫu dùng được. */
     fun validateTemplate(template: String): String? {
@@ -64,13 +97,18 @@ object TtsSpeechPlan {
         memo: String?,
         timeMs: Long
     ): String {
-        val isEnglish = languageTag.startsWith("en")
-        val amountWords = if (isEnglish) {
-            EnglishCurrencySpeller.toSpokenWords(amountMinor)
-        } else {
-            VietnameseCurrencySpeller.toSpokenWords(amountMinor)
+        val amountDigits = groupThousands(
+            amountMinor,
+            if (languageTag.startsWith("vi")) '.' else ','
+        )
+        val amountWords = when {
+            languageTag.startsWith("en") ->
+                EnglishCurrencySpeller.toSpokenWords(amountMinor)
+            languageTag.startsWith("vi") ->
+                VietnameseCurrencySpeller.toSpokenWords(amountMinor)
+            // Chưa có speller cho ngôn ngữ khác: để TTS đọc số.
+            else -> amountDigits
         }
-        val amountDigits = groupThousands(amountMinor, if (isEnglish) ',' else '.')
         val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(timeMs))
         val rendered = template
             .replace("{amount_words}", amountWords)
@@ -99,17 +137,14 @@ object TtsSpeechPlan {
         memo: String? = null,
         timeMs: Long = System.currentTimeMillis()
     ): List<Segment> {
-        val viTemplate = settings.templateVi.takeIf { validateTemplate(it) == null }
-            ?: DEFAULT_TEMPLATE_VI
-        val enTemplate = settings.templateEn.takeIf { validateTemplate(it) == null }
-            ?: DEFAULT_TEMPLATE_EN
-        val vi = Segment(render(viTemplate, "vi-VN", amountMinor, bankLabel, memo, timeMs), "vi-VN")
-        val en = Segment(render(enTemplate, "en-US", amountMinor, bankLabel, memo, timeMs), "en-US")
-        return when (settings.mode) {
-            TtsLanguageMode.VI_ONLY -> listOf(vi)
-            TtsLanguageMode.EN_ONLY -> listOf(en)
-            TtsLanguageMode.VI_THEN_EN -> listOf(vi, en)
-            TtsLanguageMode.EN_THEN_VI -> listOf(en, vi)
+        val slots = listOfNotNull(
+            settings.firstLanguageTag to settings.templateFirst,
+            settings.secondLanguageTag?.let { it to settings.templateSecond }
+        ).distinctBy { it.first }
+        return slots.map { (tag, template) ->
+            val usable = template.takeIf { validateTemplate(it) == null }
+                ?: defaultTemplateFor(tag)
+            Segment(render(usable, tag, amountMinor, bankLabel, memo, timeMs), tag)
         }.filter { it.text.isNotBlank() }
     }
 
