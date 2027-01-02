@@ -472,7 +472,10 @@ class NtfyReceiverService : Service() {
             // không broadcast nạp lại danh sách thật. Cursor replay
             // cũng KHÔNG tiến vì tin mẫu (gửi noCache nên không
             // replay từ cache; chống trùng trong phiên chặn báo lại).
-            if (com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(eventId)) {
+            if (com.bridgenotibank.app.sim.TestChannelMessage.isTestPayload(
+                    eventId, obj.optBoolean("test", false)
+                )
+            ) {
                 handleTestSampleMessage(
                     eventId = eventId,
                     bankLabel = bank,

@@ -4668,7 +4668,7 @@
                         android:layout_marginTop="14dp"
                         android:background="@drawable/bg_badge_neutral"
                         android:padding="10dp"
-                        android:text="🧪 DỮ LIỆU GIẢ LẬP — CÁCH LY VỚI DỮ LIỆU THẬT: chỉ báo tại máy này, không gửi ntfy/Telegram, không chạm máy đã ghép, không vào lịch sử/tổng hôm nay/tổng ca, không ghi khóa chống trùng thật. Dữ liệu giả lập chỉ nằm trong bộ nhớ phiên test, xóa sạch hoặc thoát app là hết."
+                        android:text="🧪 DỮ LIỆU GIẢ LẬP — CÁCH LY VỚI DỮ LIỆU THẬT: mặc định chỉ báo tại máy này, không vào lịch sử/tổng hôm nay/tổng ca, không ghi khóa chống trùng thật. Gửi qua kênh thật là lựa chọn riêng ở dưới, mọi tin đều gắn [Test] + #Test và máy nhận không cộng vào số liệu thật. Dữ liệu giả lập chỉ nằm trong bộ nhớ phiên test, xóa sạch hoặc thoát app là hết."
                         android:textColor="@color/color_text_primary"
                         android:textSize="12sp" />
 
@@ -4716,6 +4716,50 @@
                             android:textAllCaps="false"
                             android:textColor="@color/color_text_primary"
                             android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="Gửi test qua kênh thật (lựa chọn rõ ràng, gắn [Test] #Test)"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSimSendNtfy"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="48dp"
+                            android:text="📡 Gửi [Test] #Test qua ntfy tới máy đã ghép"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnSimSendTelegram"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="48dp"
+                            android:text="✈️ Gửi [Test] #Test qua Telegram"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_inflow_green"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
 
                     <TextView

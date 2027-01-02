@@ -383,6 +383,8 @@ class MainActivity : Activity() {
     private lateinit var btnSimSecond: Button
     private lateinit var edtSimParserText: EditText
     private lateinit var btnSimParserCheck: Button
+    private lateinit var btnSimSendNtfy: Button
+    private lateinit var btnSimSendTelegram: Button
     private lateinit var txtSimParserResult: TextView
     private lateinit var txtSimStatus: TextView
     private lateinit var simHistoryContainer: LinearLayout
@@ -847,6 +849,8 @@ class MainActivity : Activity() {
         btnSimSecond = findViewById(R.id.btnSimSecond)
         edtSimParserText = findViewById(R.id.edtSimParserText)
         btnSimParserCheck = findViewById(R.id.btnSimParserCheck)
+        btnSimSendNtfy = findViewById(R.id.btnSimSendNtfy)
+        btnSimSendTelegram = findViewById(R.id.btnSimSendTelegram)
         txtSimParserResult = findViewById(R.id.txtSimParserResult)
         txtSimStatus = findViewById(R.id.txtSimStatus)
         simHistoryContainer = findViewById(R.id.simHistoryContainer)
@@ -1301,6 +1305,19 @@ class MainActivity : Activity() {
             )
         }
         btnSimParserCheck.setOnClickListener { runSimulationParserCheck() }
+        // Đợt 28: gửi test qua kênh thật là lựa chọn rõ ràng, mặc định
+        // giả lập vẫn nội bộ. Mọi tin đều [Test] + #Test + cờ test.
+        btnSimSendNtfy.setOnClickListener {
+            val amount = edtDemoAmount.text.toString().toLongOrNull()?.takeIf { it > 0L } ?: 50_000L
+            sendNtfyConnectedSample(
+                amountMinor = amount,
+                bankLabel = selectedDemoBank,
+                memo = edtDemoMemo.text.toString().trim()
+                    .ifEmpty { "Kiểm tra đường truyền ntfy đầu-cuối" },
+                recordInSimulation = true
+            )
+        }
+        btnSimSendTelegram.setOnClickListener { sendSimulationTelegramTest() }
         btnCleanDemoHistory.setOnClickListener {
             val store = com.bridgenotibank.app.sim.SimulationSessionStore.shared
             // Hủy thông báo giả lập còn trong khay trước khi xóa phiên.
@@ -3435,6 +3452,68 @@ Yêu cầu:
         }
     }
 
+    /**
+     * Đợt 28: gửi tin test qua Telegram thật theo lựa chọn rõ ràng.
+     * Gắn [Test] + #Test, không mã nhắc giao dịch thật, không vào
+     * hàng đợi/lịch sử gửi thật, không ghi dedupe; ghi vào phiên
+     * giả lập phía gửi để xóa sạch được.
+     */
+    private fun sendSimulationTelegramTest() {
+        val botToken = configStore.telegramBotToken.trim()
+        val targetChatId = configStore.telegramTargetUserId.trim()
+        if (botToken.isBlank() || targetChatId.isBlank()) {
+            Toast.makeText(
+                this,
+                "Chưa cấu hình Telegram (Bot Token + Chat ID) trong Cài đặt",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val amount = edtDemoAmount.text.toString().toLongOrNull()?.takeIf { it > 0L } ?: 50_000L
+        val memo = edtDemoMemo.text.toString().trim()
+            .ifEmpty { "Kiểm tra đường truyền Telegram đầu-cuối" }
+        val timeFormatted = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault())
+            .format(Date())
+        val text = com.bridgenotibank.app.sim.TestChannelMessage.telegramText(
+            bankLabel = selectedDemoBank,
+            amountFormatted = formatVnd(amount),
+            memo = memo,
+            timeFormatted = timeFormatted
+        )
+        Toast.makeText(this, "Đang gửi [Test] #Test qua Telegram...", Toast.LENGTH_SHORT).show()
+        TelegramClient.sendMessageAsync(
+            botToken = botToken,
+            targetChatId = targetChatId,
+            topicId = configStore.telegramTopicId.trim().takeIf { it.isNotBlank() },
+            text = text
+        ) { success, msg ->
+            runOnUiThread {
+                if (success) {
+                    com.bridgenotibank.app.sim.SimulationSessionStore.shared.record(
+                        com.bridgenotibank.app.sim.SimulationEvent(
+                            simId = com.bridgenotibank.app.sim.SimulationPolicy.newSimulationId(),
+                            simKey = com.bridgenotibank.app.sim.SimulationPolicy.newSimulationId(),
+                            scenario = com.bridgenotibank.app.sim.SimulationScenario.CHANNEL_TEST,
+                            bankLabel = selectedDemoBank,
+                            amountMinor = amount,
+                            memo = com.bridgenotibank.app.sim.TestChannelMessage.labeledMemo(memo),
+                            createdAtMs = System.currentTimeMillis(),
+                            alerted = false,
+                            note = "Đã gửi test qua Telegram [Test] #Test. " +
+                                "Không vào hàng đợi/lịch sử gửi thật."
+                        )
+                    )
+                    renderSimulationHistory()
+                }
+                Toast.makeText(
+                    this,
+                    if (success) "✅ Đã gửi [Test] #Test qua Telegram!" else "❌ Gửi test Telegram thất bại: $msg",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     /** Danh sách phiên giả lập + trạng thái cách ly trong khu vực test. */
     private fun renderSimulationHistory() {
         if (!::simHistoryContainer.isInitialized) return
@@ -3446,8 +3525,20 @@ Yêu cầu:
                 append("Còn $legacyCount tin mẫu cũ của bản trước trong lịch sử — bấm nút xóa sạch ở dưới để dọn. ")
             }
             if (isSimulationQuiet()) {
-                append("🌙 Giờ yên lặng đang bật: tiếng giả lập bị chặn như giao dịch thật.")
+                append("🌙 Giờ yên lặng đang bật: tiếng giả lập bị chặn như giao dịch thật. ")
             }
+            val pairedCount = runCatching { pairedDeviceStore.activeDevices().size }
+                .getOrDefault(0)
+            append(
+                "Kênh thật (chỉ khi bấm nút gửi test): ntfy tới $pairedCount máy đã ghép; " +
+                    if (configStore.telegramBotToken.isNotBlank() &&
+                        configStore.telegramTargetUserId.isNotBlank()
+                    ) {
+                        "Telegram đã cấu hình."
+                    } else {
+                        "Telegram chưa cấu hình."
+                    }
+            )
         }
         simHistoryContainer.removeAllViews()
         val items = store.list()
@@ -3592,7 +3683,10 @@ Yêu cầu:
         bankLabel: String = "BridgeNotiBank",
         memo: String = "Kết nối thành công! Kiểm tra chuông & TTS",
         silentSuccessToast: Boolean = false,
-        onlyDeviceId: String? = null
+        onlyDeviceId: String? = null,
+        // Đợt 28: gửi từ khu vực test thì ghi vào phiên giả lập phía
+        // gửi (xóa sạch được), không vào lịch sử/hàng đợi thật.
+        recordInSimulation: Boolean = false
     ) {
         val serverUrl = configStore.ntfyServerUrl.ifBlank { NtfyClient.DEFAULT_SERVER_URL }
         val targets = runCatching { pairedDeviceStore.activeDevices() }
@@ -3620,12 +3714,19 @@ Yêu cầu:
                         continue
                     }
                     val now = System.currentTimeMillis()
+                    // Đợt 28: tin test qua ntfy bắt buộc [Test] + #Test
+                    // trong nội dung và cờ test trong payload mã hóa.
+                    val fields = com.bridgenotibank.app.sim.TestChannelMessage
+                        .ntfyPayload(bankLabel, amountMinor, memo)
                     val payload = JSONObject().apply {
-                        put("eventId", "TEST-${UUID.randomUUID().toString().take(12)}")
-                        put("bank", bankLabel)
-                        put("amountMinor", amountMinor)
-                        put("memo", memo)
-                        put("txId", "CONNECTED-OK")
+                        put("eventId", fields.eventId)
+                        put("bank", fields.bank)
+                        put("amountMinor", fields.amountMinor)
+                        put("memo", fields.memo)
+                        put("txId", fields.txId)
+                        put("test", fields.test)
+                        put("label", fields.label)
+                        put("hashtag", fields.hashtag)
                         put("timestamp", now)
                         put("sourcePackage", packageName)
                     }.toString()
@@ -3650,14 +3751,31 @@ Yêu cầu:
                     lastError = e.message
                 }
             }
+            if (recordInSimulation && sent > 0) {
+                com.bridgenotibank.app.sim.SimulationSessionStore.shared.record(
+                    com.bridgenotibank.app.sim.SimulationEvent(
+                        simId = com.bridgenotibank.app.sim.SimulationPolicy.newSimulationId(),
+                        simKey = com.bridgenotibank.app.sim.SimulationPolicy.newSimulationId(),
+                        scenario = com.bridgenotibank.app.sim.SimulationScenario.CHANNEL_TEST,
+                        bankLabel = bankLabel,
+                        amountMinor = amountMinor,
+                        memo = com.bridgenotibank.app.sim.TestChannelMessage.labeledMemo(memo),
+                        createdAtMs = System.currentTimeMillis(),
+                        alerted = false,
+                        note = "Đã gửi test qua ntfy tới $sent/${targets.size} máy đã ghép " +
+                            "[Test] #Test. Máy nhận báo có nhãn, không cộng tổng/lịch sử thật."
+                    )
+                )
+            }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
+                    if (recordInSimulation) renderSimulationHistory()
                     when {
                         sent == targets.size -> {
                             if (!silentSuccessToast) {
                                 Toast.makeText(
                                     this,
-                                    "✅ Đã gửi tin mẫu tới $sent máy đã ghép!",
+                                    "✅ Đã gửi [Test] #Test tới $sent máy đã ghép!",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }

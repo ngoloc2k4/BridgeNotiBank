@@ -64,7 +64,10 @@ enum class SimulationScenario {
     SECOND_CREDIT,
 
     /** Tin mẫu kết nối nhận tại máy này (không gửi qua mạng). */
-    LOCAL_RECEIVER_SAMPLE
+    LOCAL_RECEIVER_SAMPLE,
+
+    /** Tin test gửi qua kênh thật theo lựa chọn rõ ràng ([Test] #Test). */
+    CHANNEL_TEST
 }
 
 data class SimulationEvent(
