@@ -260,6 +260,61 @@ class SimulationLabTest {
     }
 
     @Test
+    fun `channel test message carries label hashtag and test flag`() {
+        val fields = TestChannelMessage.ntfyPayload("MB Bank", 50_000L, "Kiem tra duong truyen")
+        assertTrue(fields.eventId.startsWith("TEST-"))
+        assertTrue(fields.test)
+        assertEquals("[Test]", fields.label)
+        assertEquals("#Test", fields.hashtag)
+        assertTrue(fields.memo.startsWith("[Test]"))
+        assertTrue(fields.memo.endsWith("#Test"))
+        assertTrue(TestChannelMessage.isTestPayload(fields.eventId, fields.test))
+        // Cờ test một mình cũng đủ nhận diện, kể cả eventId lạ.
+        assertTrue(TestChannelMessage.isTestPayload("evt-la", true))
+        // Tin thật: không cờ, eventId thường -> không phải tin test.
+        assertTrue(!TestChannelMessage.isTestPayload("evt-real-1", false))
+
+        val telegram = TestChannelMessage.telegramText(
+            "MB Bank", "50.000 đ", "Kiem tra", "12:00:00 02/01/2027"
+        )
+        assertTrue(telegram.startsWith("[Test]"))
+        assertTrue(telegram.contains("#Test"))
+        assertTrue(TestChannelMessage.isLabeledTestText(telegram))
+    }
+
+    @Test
+    fun `telegram test reminder never replays real transaction`() {
+        val now = System.currentTimeMillis()
+        val candidate = com.bridgenotibank.app.sender.TelegramReminder.Candidate(
+            eventId = "evt-real-1",
+            amountMinor = 50_000L,
+            memo = "Kiem tra duong truyen",
+            bankLabel = "MB Bank",
+            observedAt = now
+        )
+        // Tin test trùng số tiền + memo + cả mã nhắc của giao dịch
+        // thật vẫn phải bị bỏ qua, không đọc lại giao dịch thật.
+        val testText = TestChannelMessage.telegramText(
+            "MB Bank", "50.000 đ", "Kiem tra duong truyen", "12:00"
+        ) + com.bridgenotibank.app.sender.TelegramReminder.refLineFor("evt-real-1")
+        assertEquals(
+            null,
+            com.bridgenotibank.app.sender.TelegramReminder.match(
+                testText, listOf(candidate), now
+            )
+        )
+        // Tin nhắc thật (không nhãn test) vẫn khớp như cũ.
+        val realText = "+50.000 đ từ MB Bank\nKiem tra duong truyen" +
+            com.bridgenotibank.app.sender.TelegramReminder.refLineFor("evt-real-1")
+        assertEquals(
+            candidate,
+            com.bridgenotibank.app.sender.TelegramReminder.match(
+                realText, listOf(candidate), now
+            )
+        )
+    }
+
+    @Test
     fun `parser check understands credit`() {
         val verdict = SimulationParserCheck.evaluate(
             "MB Bank: +500.000 VND. ND: TIEN HANG BAN 4. So du: 5.000.000 VND",

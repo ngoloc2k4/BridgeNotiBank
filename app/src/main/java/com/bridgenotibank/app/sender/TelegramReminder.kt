@@ -78,8 +78,13 @@ object TelegramReminder {
      * Trả null khi không khớp hoặc khớp mơ hồ (hơn một giao dịch).
      */
     fun match(text: String, candidates: List<Candidate>, nowMs: Long): Candidate? {
-        // Tin mẫu của nút gửi thử template không phải nhắc giao dịch.
-        if (normalize(text).contains("(test)")) return null
+        // Đợt 28: tin test qua kênh thật mang [Test]/#Test (và tin mẫu
+        // template cũ chứa "(test)") không phải nhắc giao dịch thật —
+        // bỏ qua kể cả khi trùng số tiền/memo/mã nhắc của giao dịch
+        // thật, không cộng và không đọc lại giao dịch thật.
+        if (com.bridgenotibank.app.sim.TestChannelMessage.isLabeledTestText(text)) {
+            return null
+        }
         val refCode = extractRefCode(text)
         if (refCode != null) {
             val byRef = candidates.filter { refCodeFor(it.eventId) == refCode }
