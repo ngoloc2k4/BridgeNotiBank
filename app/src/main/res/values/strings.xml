@@ -92,19 +92,19 @@
     <string name="setting_telegram_template_reset_btn">Khôi Phục Mẫu Mặc Định</string>
 
     <!-- Demo Lab Card in Settings -->
-    <string name="setting_demo_title">7. Dữ Liệu &amp; Phòng Thử Nghiệm</string>
-    <string name="setting_demo_desc">Giả lập các trường hợp thanh toán thực tế để kiểm tra âm thanh, hiển thị và mạng</string>
-    <string name="setting_demo_open_btn">Mở Phòng Thử Nghiệm (Demo Lab) ➔</string>
+    <string name="setting_demo_title">7. Khu Vực Test Giả Lập</string>
+    <string name="setting_demo_desc">Giả lập giao dịch, trùng/nhắc lại và parser — cách ly tuyệt đối với dữ liệu thật, không gửi ra kênh thật</string>
+    <string name="setting_demo_open_btn">Mở Khu Vực Test Giả Lập ➔</string>
     <string name="setting_clear_data_btn">Xóa Sạch Lịch Sử Giao Dịch</string>
 
     <!-- Demo Lab Dedicated Screen -->
-    <string name="demo_title">Phòng Thử Nghiệm &amp; Giả Lập</string>
+    <string name="demo_title">🧪 Khu Vực Test Giả Lập</string>
     <string name="demo_back_btn">← Quay Lại</string>
     <string name="demo_choose_bank">Ngân hàng thụ hưởng:</string>
     <string name="demo_amount_label">Số tiền nhận (VND):</string>
     <string name="demo_memo_label">Nội dung chuyển khoản (Memo):</string>
-    <string name="demo_trigger_btn">⚡ Bắn Giao Dịch Thử Nghiệm Ngay</string>
-    <string name="demo_clear_btn">Xóa Hết Dữ Liệu Test</string>
+    <string name="demo_trigger_btn">⚡ Giả Lập Giao Dịch Tiền Về Tại Máy Này</string>
+    <string name="demo_clear_btn">🧹 Xóa Sạch Dữ Liệu Giả Lập + Tin Mẫu Cũ</string>
 
     <!-- SENDER Screen -->
     <string name="sender_header_title">Máy Trạm SENDER</string>

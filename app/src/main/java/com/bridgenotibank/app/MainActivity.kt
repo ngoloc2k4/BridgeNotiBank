@@ -377,6 +377,15 @@ class MainActivity : Activity() {
     private lateinit var btnDemoTtsOnly: Button
     private lateinit var btnDemoSendNtfyTest: Button
     private lateinit var btnCleanDemoHistory: Button
+    // Đợt 27: khu vực test giả lập cách ly.
+    private lateinit var btnSimDuplicate: Button
+    private lateinit var btnSimReminder: Button
+    private lateinit var btnSimSecond: Button
+    private lateinit var edtSimParserText: EditText
+    private lateinit var btnSimParserCheck: Button
+    private lateinit var txtSimParserResult: TextView
+    private lateinit var txtSimStatus: TextView
+    private lateinit var simHistoryContainer: LinearLayout
     private var selectedDemoBank = "MB Bank"
 
     // Dashboard Quick Mock Views
@@ -833,6 +842,14 @@ class MainActivity : Activity() {
         btnDemoTtsOnly = findViewById(R.id.btnDemoTtsOnly)
         btnDemoSendNtfyTest = findViewById(R.id.btnDemoSendNtfyTest)
         btnCleanDemoHistory = findViewById(R.id.btnCleanDemoHistory)
+        btnSimDuplicate = findViewById(R.id.btnSimDuplicate)
+        btnSimReminder = findViewById(R.id.btnSimReminder)
+        btnSimSecond = findViewById(R.id.btnSimSecond)
+        edtSimParserText = findViewById(R.id.edtSimParserText)
+        btnSimParserCheck = findViewById(R.id.btnSimParserCheck)
+        txtSimParserResult = findViewById(R.id.txtSimParserResult)
+        txtSimStatus = findViewById(R.id.txtSimStatus)
+        simHistoryContainer = findViewById(R.id.simHistoryContainer)
 
         // Persistent Bottom Bar
         btnSoundToggle = findViewById(R.id.btnSoundToggle)
@@ -1221,27 +1238,79 @@ class MainActivity : Activity() {
         setupDemoBankButtons()
         setupDemoAmountChips()
         btnExecuteDemoTx.setOnClickListener { executeDemoTransaction() }
-        btnDemoChimeOnly.setOnClickListener { audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio) }
+        btnDemoChimeOnly.setOnClickListener {
+            if (isSimulationQuiet()) {
+                Toast.makeText(this, "🌙 Giờ yên lặng đang chặn tiếng giả lập", Toast.LENGTH_SHORT).show()
+            } else {
+                audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+            }
+        }
         btnDemoTtsOnly.setOnClickListener {
             val amount = edtDemoAmount.text.toString().toLongOrNull() ?: 250_000L
-            val spoken = VietnameseCurrencySpeller.toSpokenWords(amount)
-            Toast.makeText(this, "🔊 Đang đọc: Đã nhận $spoken từ $selectedDemoBank", Toast.LENGTH_SHORT).show()
-            ttsPlayer.speakCreditPayment(amount, selectedDemoBank, useAlarmStream = configStore.useAlarmAudio)
+            if (isSimulationQuiet()) {
+                Toast.makeText(this, "🌙 Giờ yên lặng đang chặn tiếng giả lập", Toast.LENGTH_SHORT).show()
+            } else {
+                val spoken = VietnameseCurrencySpeller.toSpokenWords(amount)
+                Toast.makeText(this, "🔊 [GIẢ LẬP] Đang đọc: Đã nhận $spoken từ $selectedDemoBank", Toast.LENGTH_SHORT).show()
+                ttsPlayer.speakCreditPayment(amount, "Giả lập $selectedDemoBank", useAlarmStream = configStore.useAlarmAudio)
+            }
         }
+        // Đợt 27: nút này trước đây gửi tin mẫu qua ntfy THẬT tới máy
+        // đã ghép — vi phạm cách ly của khu vực giả lập. Nay chỉ giả
+        // lập máy nhận báo tại máy này, không mạng, không máy ghép.
+        // Tin mẫu sau ghép nối thành công vẫn đi đường riêng của nó.
         btnDemoSendNtfyTest.setOnClickListener {
             val amount = edtDemoAmount.text.toString().toLongOrNull()?.takeIf { it > 0L } ?: 50_000L
-            sendNtfyConnectedSample(
-                amountMinor = amount,
-                bankLabel = selectedDemoBank,
-                memo = "Kết nối thành công! Kiểm tra hiển thị & giọng đọc TTS"
+            runSimulation(
+                scenario = com.bridgenotibank.app.sim.SimulationScenario.LOCAL_RECEIVER_SAMPLE,
+                bank = selectedDemoBank,
+                amount = amount,
+                memo = "Giả lập máy nhận: kiểm tra hiển thị & giọng đọc TTS tại máy này"
             )
         }
+        btnSimDuplicate.setOnClickListener {
+            val last = com.bridgenotibank.app.sim.SimulationSessionStore.shared.latestAlertedCredit()
+            if (last == null) {
+                Toast.makeText(this, "Chạy một giao dịch giả lập trước, rồi mới đăng lại trùng được", Toast.LENGTH_SHORT).show()
+            } else {
+                runSimulation(
+                    scenario = com.bridgenotibank.app.sim.SimulationScenario.DUPLICATE_REPOST,
+                    bank = last.bankLabel,
+                    amount = last.amountMinor,
+                    memo = last.memo,
+                    simKey = last.simKey
+                )
+            }
+        }
+        btnSimReminder.setOnClickListener {
+            val amount = edtDemoAmount.text.toString().toLongOrNull()?.takeIf { it > 0L } ?: 250_000L
+            runSimulation(
+                scenario = com.bridgenotibank.app.sim.SimulationScenario.REMINDER,
+                bank = selectedDemoBank,
+                amount = amount,
+                memo = "Thông báo nhắc lại giao dịch chưa đọc"
+            )
+        }
+        btnSimSecond.setOnClickListener {
+            val amount = edtDemoAmount.text.toString().toLongOrNull()?.takeIf { it > 0L } ?: 250_000L
+            runSimulation(
+                scenario = com.bridgenotibank.app.sim.SimulationScenario.SECOND_CREDIT,
+                bank = selectedDemoBank,
+                amount = amount,
+                memo = edtDemoMemo.text.toString().trim().ifEmpty { "GIAO DICH GIA LAP THU HAI" }
+            )
+        }
+        btnSimParserCheck.setOnClickListener { runSimulationParserCheck() }
         btnCleanDemoHistory.setOnClickListener {
-            val deleted = inboxRepository.deleteBySenderId("DEMO-STATION")
+            val clearedSession = com.bridgenotibank.app.sim.SimulationSessionStore.shared.clear()
+            val deletedLegacy = runCatching { inboxRepository.deleteTestEvents() }.getOrDefault(0)
             loadRealTransactionsFromDatabase()
+            renderSimulationHistory()
             Toast.makeText(
                 this,
-                if (deleted > 0) "Đã xóa $deleted giao dịch thử nghiệm (giữ nguyên giao dịch thật)" else "Không có giao dịch thử nghiệm để xóa",
+                "🧹 Đã xóa $clearedSession mục giả lập trong phiên" +
+                    if (deletedLegacy > 0) " và $deletedLegacy tin mẫu cũ trong lịch sử (giữ nguyên giao dịch thật)"
+                    else " (giữ nguyên giao dịch thật)",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -1442,10 +1511,7 @@ class MainActivity : Activity() {
     private fun openMessengerPopupFromRealData(autoExpand: Boolean) {
         // Đợt 24: popup từ dữ liệu thật không lấy tin mẫu DEMO mới nhất.
         val latest = runCatching {
-            inboxRepository.getRecentEvents(20).firstOrNull { ev ->
-                ev.senderId != "DEMO-STATION" && ev.sourcePackage != "com.bank.demo" &&
-                    !com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(ev.eventId)
-            }
+            inboxRepository.getRecentEvents(20, realOnly = true).firstOrNull()
         }.getOrNull()
         overlayController.showMessengerChatHead(
             amountMinor = latest?.amountMinor ?: 0L,
@@ -1859,6 +1925,7 @@ class MainActivity : Activity() {
         screenReceiver.visibility = View.GONE
         screenSetup.visibility = View.GONE
         screenDemoLab.visibility = View.VISIBLE
+        renderSimulationHistory()
     }
 
     private fun checkSystemPermissions() {
@@ -2796,7 +2863,10 @@ Yêu cầu:
         }
 
         val sampleTime = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault()).format(Date())
-        val formattedMsg = configStore.formatTelegramMessage(
+        // Đợt 27: tin mẫu cấu hình Telegram gắn nhãn giả lập rõ ràng,
+        // không trông như giao dịch thật trong chat.
+        val formattedMsg = "🧪 [GIẢ LẬP] Tin mẫu kiểm tra mẫu tin nhắn\n" +
+            configStore.formatTelegramMessage(
             amount = "250.000 đ",
             bank = "MB Bank",
             memo = "BAN 12 TO PHO DAC BIET (TEST)",
@@ -3011,7 +3081,9 @@ Yêu cầu:
             }
         }
 
-        val storedEvents = inboxRepository.getRecentEvents(100)
+        // Đợt 27: lịch sử thật loại hẳn dòng mẫu/giả lập cũ — demo
+        // không còn lẫn vào danh sách, hero card hay tìm kiếm thật.
+        val storedEvents = inboxRepository.getRecentEvents(100, realOnly = true)
         realTransactions.clear()
 
         val timeFormat = SimpleDateFormat("HH:mm dd/MM", Locale.getDefault())
@@ -3210,40 +3282,179 @@ Yêu cầu:
     }
 
     private fun executeDemoTransactionWith(bank: String, amount: Long, memo: String) {
-        val now = System.currentTimeMillis()
-        val eventId = "TX-" + UUID.randomUUID().toString().take(10).uppercase()
+        runSimulation(
+            scenario = com.bridgenotibank.app.sim.SimulationScenario.CREDIT,
+            bank = bank,
+            amount = amount,
+            memo = memo
+        )
+    }
 
-        val inboxEvent = InboxEvent(
-            recipientId = "POS-01",
-            eventId = eventId,
-            serverSequence = now,
-            senderId = "DEMO-STATION",
-            sourcePackage = "com.bank.demo",
+    /** Giờ yên lặng của mode hiện tại có đang chặn tiếng giả lập không. */
+    private fun isSimulationQuiet(): Boolean =
+        runCatching { quietHoursScheduler.isQuietNow(currentMode) }.getOrDefault(false)
+
+    /**
+     * Đợt 27: chạy một kịch bản giả lập cách ly tuyệt đối. Chỉ ghi
+     * vào bộ nhớ phiên test và phát báo tại máy này (thông báo/chuông/
+     * TTS/banner gắn nhãn [GIẢ LẬP], tôn trọng giờ yên lặng). Không
+     * persist inbox, không hàng đợi gửi, không ntfy/Telegram, không
+     * dedupe thật, không cursor — dữ liệu thật không đổi một byte.
+     */
+    private fun runSimulation(
+        scenario: com.bridgenotibank.app.sim.SimulationScenario,
+        bank: String,
+        amount: Long,
+        memo: String,
+        simKey: String = com.bridgenotibank.app.sim.SimulationPolicy.newSimulationId()
+    ) {
+        val quiet = isSimulationQuiet()
+        val wantsAlert = scenario !=
+            com.bridgenotibank.app.sim.SimulationScenario.REMINDER
+        val alerted = wantsAlert && !quiet
+        val note = when {
+            scenario == com.bridgenotibank.app.sim.SimulationScenario.REMINDER ->
+                "Thông báo nhắc lại: im lặng hoàn toàn, không báo, không cộng gì — đúng như Sender thật."
+            quiet ->
+                "Giờ yên lặng đang chặn tiếng: chỉ hiện thông báo im lặng [GIẢ LẬP]."
+            scenario == com.bridgenotibank.app.sim.SimulationScenario.DUPLICATE_REPOST ->
+                "Đăng lại trùng: bị nhận diện trùng trong phiên giả lập, không báo lần hai."
+            else ->
+                "Đã báo tại máy này. Không gửi đi, không vào lịch sử/tổng thật."
+        }
+        val event = com.bridgenotibank.app.sim.SimulationEvent(
+            simId = com.bridgenotibank.app.sim.SimulationPolicy.newSimulationId(),
+            simKey = simKey,
+            scenario = scenario,
             bankLabel = bank,
             amountMinor = amount,
-            accountMasked = "9988",
             memo = memo,
-            observedAt = now,
-            acceptedAt = now,
-            persistedAt = now,
-            // Đợt 25: demo chuông/TTS ngay tại chỗ, coi như đã alert.
-            alertedAt = now
+            createdAtMs = System.currentTimeMillis(),
+            alerted = alerted,
+            note = note
         )
-
-        inboxRepository.persistEvent(inboxEvent)
-        loadRealTransactionsFromDatabase()
-        announceTransaction(amount, bank)
-
-        if (overlayEnabled && !AppConfigStore.isAppInForeground) {
-            overlayController.showNewTransactionPopup(inboxEvent) {
-                audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+        when (val outcome =
+            com.bridgenotibank.app.sim.SimulationSessionStore.shared.record(event)) {
+            is com.bridgenotibank.app.sim.SimulationOutcome.Invalid -> {
+                Toast.makeText(this, "⚠️ ${outcome.reason}", Toast.LENGTH_LONG).show()
+                return
             }
+            is com.bridgenotibank.app.sim.SimulationOutcome.DuplicateBlocked -> {
+                Toast.makeText(
+                    this,
+                    "🔁 [GIẢ LẬP] Đăng lại trùng — không báo lần hai, không cộng thêm",
+                    Toast.LENGTH_SHORT
+                ).show()
+                renderSimulationHistory()
+                return
+            }
+            is com.bridgenotibank.app.sim.SimulationOutcome.Recorded -> Unit
         }
 
-        // Đợt 2: Demo/quick-mock không forward ra kênh thật
-        // (ntfy/Telegram/webhook). Chỉ chuông/TTS/popup local.
+        if (scenario == com.bridgenotibank.app.sim.SimulationScenario.REMINDER) {
+            Toast.makeText(
+                this,
+                "🔕 [GIẢ LẬP] Thông báo nhắc lại: im lặng, không gửi, không chuông",
+                Toast.LENGTH_SHORT
+            ).show()
+            renderSimulationHistory()
+            return
+        }
 
-        Toast.makeText(this, "⚡ Đã nhận: +${formatVnd(amount)} từ $bank", Toast.LENGTH_SHORT).show()
+        val displayEvent = event.toDisplayEvent()
+        val tingEnabled = configStore.tingtingEnabled
+        val ttsEnabled = configStore.ttsEnabled
+        runCatching {
+            when {
+                quiet -> overlayController.postFallbackNotification(displayEvent, silent = true)
+                tingEnabled || ttsEnabled ->
+                    overlayController.postFallbackNotification(displayEvent, headsUpSilent = true)
+                else -> overlayController.postFallbackNotification(displayEvent)
+            }
+        }
+        if (alerted) {
+            announceTransaction(amount, "Giả lập $bank")
+            if (overlayEnabled && !AppConfigStore.isAppInForeground) {
+                overlayController.showNewTransactionPopup(displayEvent) {
+                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
+                }
+            }
+            Toast.makeText(
+                this,
+                "🧪 [GIẢ LẬP] Đã nhận: +${formatVnd(amount)} từ $bank (chỉ tại máy này)",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(
+                this,
+                "🌙 [GIẢ LẬP] Giờ yên lặng đang chặn tiếng — chỉ hiện thông báo im lặng",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        renderSimulationHistory()
+        // Tính lại tổng thật để thấy rõ giả lập không làm nó đổi.
+        updatePosShiftTotal()
+    }
+
+    /** Đợt 27: kiểm parser bằng text dán vào — chỉ đọc, không lưu/gửi. */
+    private fun runSimulationParserCheck() {
+        val text = edtSimParserText.text.toString()
+        val pkg = BankNotificationParser.DEFAULT_BANK_APPS
+            .firstOrNull { it.bankLabel == selectedDemoBank }?.packageName
+            ?: "com.mbmobile"
+        val custom = runCatching { dbHelper.getCustomRegex(pkg) }.getOrNull()
+        val verdict = com.bridgenotibank.app.sim.SimulationParserCheck
+            .evaluate(text, pkg, custom)
+        txtSimParserResult.text = when (verdict) {
+            is com.bridgenotibank.app.sim.SimulationParserCheck.Verdict.Credit ->
+                "✅ App sẽ nhận là TIỀN VỀ: +${formatVnd(verdict.amountMinor)} từ " +
+                    "${verdict.bankLabel}. Nội dung: ${verdict.memo}" +
+                    if (verdict.txId.isNotBlank()) ". Mã GD: ${verdict.txId}" else "" +
+                    ". (Kiểm tra giả lập: không lưu, không gửi, không chuông.)"
+            is com.bridgenotibank.app.sim.SimulationParserCheck.Verdict.BlockedByOtpGate ->
+                "⛔ ${verdict.reason}"
+            is com.bridgenotibank.app.sim.SimulationParserCheck.Verdict.Ignored ->
+                "⏭️ ${verdict.reason}"
+        }
+    }
+
+    /** Danh sách phiên giả lập + trạng thái cách ly trong khu vực test. */
+    private fun renderSimulationHistory() {
+        if (!::simHistoryContainer.isInitialized) return
+        val store = com.bridgenotibank.app.sim.SimulationSessionStore.shared
+        val legacyCount = runCatching { inboxRepository.countTestEvents() }.getOrDefault(0)
+        txtSimStatus.text = buildString {
+            append("Phiên giả lập: ${store.size()} mục (chỉ trong bộ nhớ, thoát app là hết). ")
+            if (legacyCount > 0) {
+                append("Còn $legacyCount tin mẫu cũ của bản trước trong lịch sử — bấm nút xóa sạch ở dưới để dọn. ")
+            }
+            if (isSimulationQuiet()) {
+                append("🌙 Giờ yên lặng đang bật: tiếng giả lập bị chặn như giao dịch thật.")
+            }
+        }
+        simHistoryContainer.removeAllViews()
+        val items = store.list()
+        if (items.isEmpty()) {
+            simHistoryContainer.addView(TextView(this).apply {
+                text = "Chưa có mục giả lập nào trong phiên này."
+                setTextColor(getColor(R.color.color_text_secondary))
+                textSize = 12f
+            })
+            return
+        }
+        val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        for (item in items) {
+            simHistoryContainer.addView(TextView(this).apply {
+                text = "[GIẢ LẬP] ${timeFormat.format(Date(item.createdAtMs))} " +
+                    "${item.bankLabel} +${formatVnd(item.amountMinor)} • ${item.memo}
+" +
+                    (if (item.alerted) "🔔 Đã báo tại máy này. " else "🔕 Không phát tiếng. ") +
+                    item.note
+                setTextColor(getColor(R.color.color_text_primary))
+                textSize = 12f
+                setPadding(0, 6, 0, 6)
+            })
+        }
     }
 
     private fun checkBatteryOptimizationStatus() {
