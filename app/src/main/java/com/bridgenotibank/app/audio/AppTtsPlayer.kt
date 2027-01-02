@@ -169,6 +169,11 @@ class AppTtsPlayer(
 
     fun isReady(): Boolean = isReady.get()
 
+    /** Đợt 27: hàng đợi đọc có đang bận không — giả lập không chen/evict câu thật. */
+    fun isBusy(): Boolean =
+        synchronized(segmentQueue) { segmentQueue.isNotEmpty() } ||
+            pendingQueue.size() > 0
+
     fun isVietnameseSupported(): Boolean = isVietnamese
 
     /** Đợt 13: engine có dữ liệu giọng tiếng Anh không (cho UI cài đặt). */

@@ -213,6 +213,41 @@ class SimulationLabTest {
     }
 
     @Test
+    fun `export and count exclude legacy demo rows`() {
+        val now = System.currentTimeMillis()
+        repo.persistEvent(realEvent("evt-real-1", 300_000L, now))
+        repeat(3) { i ->
+            repo.persistEvent(
+                realEvent("TEST-OLD$i", 50_000L, now + i).copy(senderId = "DEMO-STATION")
+            )
+        }
+        val exported = repo.exportRealEvents()
+        assertEquals(1, exported.size)
+        assertEquals("evt-real-1", exported[0].eventId)
+        assertEquals(1, repo.countEvents("device-1"))
+    }
+
+    @Test
+    fun `generated raw sample cleanup keeps real raw notifications`() {
+        dbHelper.insertRawNotification(
+            packageName = "com.mbmobile", bankLabel = "MB Bank",
+            title = "Biến động số dư",
+            text = "TK 123456789 +250,000VND vao 12:30. ND: Khach chuyen tien mua hang. GD 883921",
+            bigText = "", postTime = 1_000L
+        )
+        dbHelper.insertRawNotification(
+            packageName = "com.mbmobile", bankLabel = "MB Bank",
+            title = "Biến động số dư",
+            text = "TK 999 +700,000VND vao 09:00. ND: TIEN THAT",
+            bigText = "", postTime = 2_000L
+        )
+        assertEquals(1, dbHelper.deleteGeneratedRawSamples())
+        val remaining = dbHelper.getRawNotifications("com.mbmobile", 10)
+        assertEquals(1, remaining.size)
+        assertTrue(remaining[0].text.contains("TIEN THAT"))
+    }
+
+    @Test
     fun `simulation identity recognised as not real data`() {
         val event = simEvent()
         val display = event.toDisplayEvent()

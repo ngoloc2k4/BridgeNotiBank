@@ -469,8 +469,9 @@ class NtfyReceiverService : Service() {
             // Đợt 27: tin mẫu TEST- (ghép nối) cách ly khỏi dữ liệu
             // thật — chỉ báo tại máy này trong phiên giả lập, KHÔNG
             // persist vào inbox thật, không vào lịch sử/tổng/prune,
-            // không broadcast nạp lại danh sách thật. Cursor vẫn tiến
-            // qua tin này như mọi tin stream để không replay.
+            // không broadcast nạp lại danh sách thật. Cursor replay
+            // cũng KHÔNG tiến vì tin mẫu (gửi noCache nên không
+            // replay từ cache; chống trùng trong phiên chặn báo lại).
             if (com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(eventId)) {
                 handleTestSampleMessage(
                     eventId = eventId,
@@ -478,7 +479,6 @@ class NtfyReceiverService : Service() {
                     amountMinor = amountMinor,
                     memo = obj.optString("memo", "")
                 )
-                advanceCursor(msg, generation, topic)
                 return true
             }
             val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
@@ -627,7 +627,7 @@ class NtfyReceiverService : Service() {
      * Đợt 27: báo tin mẫu kết nối tại máy nhận mà không chạm dữ liệu
      * thật. Chống trùng trong phiên giả lập theo eventId (tin mẫu
      * gửi noCache, trùng chỉ khi gửi lại); tôn trọng giờ yên lặng
-     * của mode hiện tại như coordinator thật; nhãn [DEMO] trên
+     * của mode hiện tại như coordinator thật; nhãn [GIẢ LẬP] trên
      * thông báo, TTS đọc kèm "tin mẫu" để không nhầm tiền thật.
      */
     private fun handleTestSampleMessage(

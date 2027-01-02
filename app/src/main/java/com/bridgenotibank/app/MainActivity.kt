@@ -1035,7 +1035,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnTtsPreview)?.setOnClickListener {
             // Nghe thử giao dịch mẫu theo đúng mẫu/ngôn ngữ đã chọn.
             ttsPlayer.speakCreditPayment(
-                500_000L, "MB Bank",
+                500_000L, "Giả lập MB Bank",
                 useAlarmStream = configStore.useAlarmAudio,
                 memo = "chuyen tien mau"
             )
@@ -1061,12 +1061,12 @@ class MainActivity : Activity() {
                     .setPositiveButton("Cài Google TTS") { _, _ -> openOrInstallGoogleTts() }
                     .setNegativeButton("Vẫn thử đọc") { _, _ ->
                         Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
-                        announceTransaction(250_000L, "MB Bank", forceAnnounce = true)
+                        announceTransaction(250_000L, "Giả lập MB Bank", forceAnnounce = true)
                     }
                     .show()
             } else {
                 Toast.makeText(this, "🔔 Chuông TingTing & 🔊 Giọng đọc TTS...", Toast.LENGTH_SHORT).show()
-                announceTransaction(250_000L, "MB Bank", forceAnnounce = true)
+                announceTransaction(250_000L, "Giả lập MB Bank", forceAnnounce = true)
             }
         }
         btnSoundToggle.setOnClickListener {
@@ -1302,8 +1302,13 @@ class MainActivity : Activity() {
         }
         btnSimParserCheck.setOnClickListener { runSimulationParserCheck() }
         btnCleanDemoHistory.setOnClickListener {
-            val clearedSession = com.bridgenotibank.app.sim.SimulationSessionStore.shared.clear()
+            val store = com.bridgenotibank.app.sim.SimulationSessionStore.shared
+            // Hủy thông báo giả lập còn trong khay trước khi xóa phiên.
+            store.list().forEach { overlayController.cancelNotificationForEvent(it.simId) }
+            val clearedSession = store.clear()
             val deletedLegacy = runCatching { inboxRepository.deleteTestEvents() }.getOrDefault(0)
+            runCatching { dbHelper.deleteGeneratedRawSamples() }
+            overlayController.resetToLatestRealEvent()
             loadRealTransactionsFromDatabase()
             renderSimulationHistory()
             Toast.makeText(
@@ -2461,6 +2466,9 @@ class MainActivity : Activity() {
 
         fun isBankEnabledCheck() = isBankEnabled(app.packageName)
 
+        // Đợt 27: tin mẫu regex giả lập, chỉ sống trong hộp thoại này.
+        var generatedSampleText: String? = null
+
         fun formatConfigJson(amt: String, memo: String, tx: String): String {
             val obj = JSONObject()
             obj.put("amountRegex", amt)
@@ -2597,20 +2605,15 @@ Yêu cầu:
         }
 
         btnGenerateSample.setOnClickListener {
-            val sampleTitle = "Biến động số dư"
-            val sampleBody = "TK 123456789 +250,000VND vao 12:30. ND: Khach chuyen tien mua hang. GD 883921"
-            dbHelper.insertRawNotification(
-                packageName = app.packageName,
-                bankLabel = app.bankLabel,
-                title = sampleTitle,
-                text = sampleBody,
-                bigText = sampleBody,
-                postTime = System.currentTimeMillis()
-            )
-            refreshHistoryList()
-            txtResult.text = "⚡ Đã tạo 1 tin mẫu thử nghiệm! Bấm 'Thử Nghiệm Ngay' để kiểm tra."
+            // Đợt 27: tin mẫu regex chỉ giữ trong bộ nhớ hộp thoại,
+            // KHÔNG ghi vào raw_notifications thật nữa — trước đây nó
+            // lẫn vào lịch sử/đếm/copy/prompt AI như thông báo thật
+            // của ngân hàng và che tin thật gần nhất khi test regex.
+            generatedSampleText =
+                "Biến động số dư\nTK 123456789 +250,000VND vao 12:30. ND: Khach chuyen tien mua hang. GD 883921"
+            txtResult.text = "🧪 Đã tạo tin mẫu giả lập (chỉ trong hộp thoại này, không lưu vào lịch sử thật). Bấm 'Thử Nghiệm Ngay' để kiểm tra."
             txtResult.setTextColor(Color.parseColor("#F59E0B"))
-            Toast.makeText(this, "Đã thêm 1 thông báo mẫu!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã tạo tin mẫu giả lập!", Toast.LENGTH_SHORT).show()
         }
 
         // 4. JSON Editor
@@ -2676,7 +2679,7 @@ Yêu cầu:
             }
             val (amtRegex, memoRegex, txRegex) = parsed
             val latestNotifs = dbHelper.getRawNotifications(app.packageName, 1)
-            val sampleText = if (latestNotifs.isNotEmpty()) {
+            val sampleText = generatedSampleText ?: if (latestNotifs.isNotEmpty()) {
                 val r = latestNotifs.first()
                 "${r.title}\n${r.text} ${r.bigText}".trim()
             } else {
@@ -3182,6 +3185,12 @@ Yêu cầu:
         if (listToRender.isEmpty()) {
             emptyStatePos.visibility = View.VISIBLE
             emptyStateReceiver.visibility = View.VISIBLE
+            // Đợt 27: reset hero khi danh sách rỗng — trước đây xóa
+            // lịch sử/tìm không thấy vẫn để hero giao dịch cũ (kể cả
+            // demo) hiện như giao dịch thật mới nhất.
+            txtPosHeroAmount.text = "+0 đ"
+            txtPosHeroBankTime.text = "Chưa có giao dịch thật"
+            txtPosHeroMemo.text = ""
             return
         }
 
@@ -3373,12 +3382,20 @@ Yêu cầu:
             }
         }
         if (alerted) {
-            announceTransaction(amount, "Giả lập $bank")
-            if (overlayEnabled && !AppConfigStore.isAppInForeground) {
-                overlayController.showNewTransactionPopup(displayEvent) {
-                    audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
-                }
+            // Đợt 27: giả lập không cắt chuông thật đang kêu, không
+            // chen/evict câu TTS thật trong hàng đợi — đang bận thì
+            // chỉ hiện thông báo [GIẢ LẬP], không phát tiếng.
+            if (audioPlayer.isPlaying() || ttsPlayer.isBusy()) {
+                Toast.makeText(
+                    this,
+                    "🧪 [GIẢ LẬP] Đang có chuông/TTS thật phát — giả lập chỉ hiện thông báo, không chen tiếng",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                announceTransaction(amount, "Giả lập $bank")
             }
+            // Không mở popup/bubble giả lập: tránh ghi đè overlay
+            // đang hiện giao dịch thật (thông báo đã đủ để test).
             Toast.makeText(
                 this,
                 "🧪 [GIẢ LẬP] Đã nhận: +${formatVnd(amount)} từ $bank (chỉ tại máy này)",
@@ -3516,18 +3533,24 @@ Yêu cầu:
     }
 
     private fun exportHistoryToCsv() {
-        val exportList = realTransactions.filterNot { it.isDemo }
+        // Đợt 27: xuất bằng query real-only riêng, không qua danh
+        // sách UI cap 100 dòng (dòng mẫu cũ từng đẩy giao dịch thật
+        // khỏi bản xuất).
+        val exportList = runCatching { inboxRepository.exportRealEvents() }
+            .getOrDefault(emptyList())
         if (exportList.isEmpty()) {
             Toast.makeText(this, "Chưa có giao dịch thật nào để xuất!", Toast.LENGTH_SHORT).show()
             return
         }
 
+        val timeFormat = SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.getDefault())
         val sb = StringBuilder()
         sb.append("Thời gian,Ngân hàng,Số tiền,Nội dung,Mã GD\n")
         for (tx in exportList) {
-            val cleanBank = tx.bank.replace(",", " ")
-            val cleanMemo = tx.memo.replace(",", " ").replace("\n", " ")
-            sb.append("\"${tx.time}\",\"${cleanBank}\",${tx.amount},\"${cleanMemo}\",\"${tx.id}\"\n")
+            val cleanBank = tx.bankLabel.replace(",", " ")
+            val cleanMemo = (tx.memo ?: "").replace(",", " ").replace("\n", " ")
+            val timeStr = timeFormat.format(Date(tx.observedAt))
+            sb.append("\"$timeStr\",\"${cleanBank}\",${tx.amountMinor},\"${cleanMemo}\",\"${tx.eventId}\"\n")
         }
 
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

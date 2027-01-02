@@ -223,13 +223,39 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun countEvents(recipientId: String): Int {
+    fun countEvents(recipientId: String, realOnly: Boolean = true): Int {
+        val realFilter = if (realOnly) " AND $REAL_ONLY_WHERE" else ""
         dbHelper.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM inbox WHERE recipient_id = ?",
+            "SELECT COUNT(*) FROM inbox WHERE recipient_id = ?$realFilter",
             arrayOf(recipientId.trim())
         ).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }
+    }
+
+    /**
+     * Đợt 27: xuất CSV giao dịch thật bằng query riêng real-only,
+     * không qua danh sách UI cap 100 dòng — dòng mẫu cũ không đẩy
+     * giao dịch thật khỏi bản xuất nữa.
+     */
+    @Synchronized
+    fun exportRealEvents(limit: Int = 5000): List<InboxEvent> {
+        val list = mutableListOf<InboxEvent>()
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
+                   bank_label, direction, amount_minor, currency, scale, account_masked,
+                   memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
+            FROM inbox
+            WHERE $REAL_ONLY_WHERE
+            ORDER BY observed_at DESC, rowid DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.coerceIn(1, 20000).toString())
+        ).use { c ->
+            while (c.moveToNext()) list.add(mapCursorToEvent(c))
+        }
+        return list
     }
 
     /**
