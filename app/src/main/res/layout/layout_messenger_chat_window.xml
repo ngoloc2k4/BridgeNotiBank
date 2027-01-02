@@ -21,7 +21,7 @@
         <TextView
             android:id="@+id/txtChatHeaderAvatar"
             android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_messenger_bubble"
             android:gravity="center"
             android:text="🏦"
@@ -38,10 +38,12 @@
                 android:id="@+id/txtChatHeaderTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-bold"
+                android:maxLines="1"
                 android:text="Vietcombank Thu Ngân"
                 android:textColor="#F9FAFB"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -62,9 +64,11 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="5dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="Trực tuyến • Báo tiền tự động"
-                    android:textColor="#10B981"
-                    android:textSize="11sp" />
+                    android:textColor="#34D399"
+                    android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -72,7 +76,7 @@
         <Button
             android:id="@+id/btnMessengerOpenApp"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_btn_primary"
             android:minWidth="0dp"
@@ -87,30 +91,30 @@
         <!-- Minimize Button (Collapse back to bubble) -->
         <Button
             android:id="@+id/btnMessengerMinimize"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_btn_secondary"
             android:minWidth="0dp"
             android:minHeight="0dp"
             android:padding="0dp"
             android:text="—"
-            android:textColor="#94A3B8"
-            android:textSize="12sp"
+            android:textColor="#CBD5E1"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <!-- Close Button (Dismiss) -->
         <Button
             android:id="@+id/btnMessengerClose"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/bg_btn_secondary"
             android:minWidth="0dp"
             android:minHeight="0dp"
             android:padding="0dp"
             android:text="✕"
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
+            android:textColor="#CBD5E1"
+            android:textSize="15sp" />
     </LinearLayout>
 
     <View
@@ -149,32 +153,38 @@
 
             <TextView
                 android:id="@+id/txtMessengerAmount"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
+                android:maxLines="1"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-black"
                 android:text="+500.000 đ"
-                android:textColor="#10B981"
-                android:textSize="24sp"
+                android:textColor="#34D399"
+                android:textSize="28sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/txtMessengerMemo"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
+                android:lineSpacingMultiplier="1.15"
+                android:maxLines="4"
                 android:text="📝 NGUYEN VAN A CHUYEN TIEN BAN 12 PHO BO"
                 android:textColor="#F1F5F9"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/txtMessengerTxIdAndTime"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
+                android:ellipsize="end"
+                android:maxLines="2"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:text="🔖 Mã GD: VCB99887766 • 14:32:05"
-                android:textColor="#94A3B8"
-                android:textSize="11sp" />
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -188,7 +198,7 @@
         <Button
             android:id="@+id/btnMessengerReplayChime"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
@@ -196,13 +206,13 @@
             android:text="🔔 Nghe Lại Chuông"
             android:textAllCaps="false"
             android:textColor="#10B981"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnMessengerCollapseToBubble"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
@@ -211,13 +221,13 @@
             android:text="💬 Thu Nhỏ"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnMessengerCloseAll"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:layout_weight="0.8"
             android:background="@drawable/bg_btn_secondary"
@@ -225,7 +235,7 @@
             android:text="🛑 Tắt Nổi"
             android:textAllCaps="false"
             android:textColor="#EF4444"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
