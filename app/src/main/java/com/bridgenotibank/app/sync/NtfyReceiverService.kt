@@ -466,6 +466,21 @@ class NtfyReceiverService : Service() {
                 advanceCursor(msg, generation, topic)
                 return true
             }
+            // Đợt 27: tin mẫu TEST- (ghép nối) cách ly khỏi dữ liệu
+            // thật — chỉ báo tại máy này trong phiên giả lập, KHÔNG
+            // persist vào inbox thật, không vào lịch sử/tổng/prune,
+            // không broadcast nạp lại danh sách thật. Cursor vẫn tiến
+            // qua tin này như mọi tin stream để không replay.
+            if (com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(eventId)) {
+                handleTestSampleMessage(
+                    eventId = eventId,
+                    bankLabel = bank,
+                    amountMinor = amountMinor,
+                    memo = obj.optString("memo", "")
+                )
+                advanceCursor(msg, generation, topic)
+                return true
+            }
             val memo = obj.optString("memo", "").takeIf { it.isNotBlank() }
             val txId = obj.optString("txId", "")
             val rawTimestamp = obj.optLong("timestamp", msg.time * 1000)
@@ -605,6 +620,89 @@ class NtfyReceiverService : Service() {
                 return true
             }
             return false
+        }
+    }
+
+    /**
+     * Đợt 27: báo tin mẫu kết nối tại máy nhận mà không chạm dữ liệu
+     * thật. Chống trùng trong phiên giả lập theo eventId (tin mẫu
+     * gửi noCache, trùng chỉ khi gửi lại); tôn trọng giờ yên lặng
+     * của mode hiện tại như coordinator thật; nhãn [DEMO] trên
+     * thông báo, TTS đọc kèm "tin mẫu" để không nhầm tiền thật.
+     */
+    private fun handleTestSampleMessage(
+        eventId: String,
+        bankLabel: String,
+        amountMinor: Long,
+        memo: String
+    ) {
+        val nowMs = System.currentTimeMillis()
+        val mode = configStore.activeMode
+        val quiet = mode != AppMode.STOPPED &&
+            runCatching { quietHoursScheduler.isQuietNow(mode, nowMs) }
+                .getOrDefault(false)
+        val simEvent = com.bridgenotibank.app.sim.SimulationEvent(
+            simId = eventId,
+            simKey = eventId,
+            scenario = com.bridgenotibank.app.sim.SimulationScenario.LOCAL_RECEIVER_SAMPLE,
+            bankLabel = bankLabel,
+            amountMinor = amountMinor,
+            memo = memo,
+            createdAtMs = nowMs,
+            alerted = !quiet,
+            note = if (quiet) {
+                "Tin mẫu kết nối — giờ yên lặng đang chặn tiếng."
+            } else {
+                "Tin mẫu kết nối — chỉ báo tại máy này, không vào lịch sử/tổng thật."
+            }
+        )
+        val outcome = com.bridgenotibank.app.sim.SimulationSessionStore.shared
+            .record(simEvent)
+        if (outcome is com.bridgenotibank.app.sim.SimulationOutcome.DuplicateBlocked) {
+            Log.i(TAG, "Tin mẫu trùng $eventId: không báo lại")
+            return
+        }
+        if (quiet) {
+            runCatching {
+                overlayController?.postFallbackNotification(
+                    simEvent.toDisplayEvent(), silent = true
+                )
+            }
+            return
+        }
+        val tingEnabled = runCatching {
+            dbHelper.isTingTingEnabled(mode)
+        }.getOrDefault(true)
+        val ttsEnabled = runCatching { dbHelper.isReceiverTtsEnabled() }
+            .getOrDefault(false)
+        runCatching {
+            if (tingEnabled || ttsEnabled) {
+                overlayController?.postFallbackNotification(
+                    simEvent.toDisplayEvent(), headsUpSilent = true
+                )
+            } else {
+                overlayController?.postFallbackNotification(simEvent.toDisplayEvent())
+            }
+        }
+        if (tingEnabled) {
+            runCatching {
+                audioPlayer.playForMode(
+                    mode = mode,
+                    enabledForMode = true,
+                    useAlarmStream = configStore.useAlarmAudio
+                )
+            }
+        }
+        if (ttsEnabled) {
+            runCatching {
+                ensureTtsPlayer().speakDirect(
+                    bankLabel = "Tin mẫu $bankLabel",
+                    amountMinor = amountMinor,
+                    memo = memo.ifBlank { null },
+                    timeMs = nowMs,
+                    useAlarmStream = configStore.useAlarmAudio
+                )
+            }
         }
     }
 
@@ -892,13 +990,8 @@ class NtfyReceiverService : Service() {
         val nowMs = System.currentTimeMillis()
         val oneHourMs = 60L * 60L * 1000L
         val recent = runCatching {
-            inboxRepo.getRecentEvents(10)
-                .filter { ev ->
-                    ev.senderId != "DEMO-STATION" &&
-                        !com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(ev.eventId) &&
-                        ev.sourcePackage != "com.bank.demo" &&
-                        (nowMs - ev.observedAt) in 0L..oneHourMs
-                }
+            inboxRepo.getRecentEvents(10, realOnly = true)
+                .filter { ev -> (nowMs - ev.observedAt) in 0L..oneHourMs }
                 .take(2)
         }.getOrDefault(emptyList())
 

@@ -224,7 +224,7 @@ open class PosOverlayController(
                 event.scale
             )
             // Đợt 24: banner tin mẫu mang nhãn [DEMO] như lịch sử.
-            val demoPrefix = if (isDemoEvent(event)) "[DEMO] " else ""
+            val demoPrefix = demoLabelPrefix(event)
             val titleText = "$demoPrefix${event.bankLabel}  $formatted"
             val subText = "#${event.serverSequence} • ${event.accountMasked} • Chạm để xem chi tiết"
 
@@ -465,7 +465,7 @@ open class PosOverlayController(
         // nhất bất kể demo: gửi thử xong bubble hiện số tiền mẫu như
         // tiền thật và che mất giao dịch thật trước đó.
         val latest = runCatching {
-            inboxRepo?.getRecentEvents(20)?.firstOrNull { !isDemoEvent(it) }
+            inboxRepo?.getRecentEvents(20, realOnly = true)?.firstOrNull()
         }.getOrNull() ?: return
         lastAmountMinor = latest.amountMinor
         lastBankLabel = latest.bankLabel
@@ -475,11 +475,20 @@ open class PosOverlayController(
         lastIsDemo = false
     }
 
-    /** Tin mẫu: senderId DEMO, eventId TEST- hoặc gói demo cũ. */
+    /** Tin mẫu/giả lập: mọi dấu hiệu không phải dữ liệu thật (đợt 27). */
     private fun isDemoEvent(event: InboxEvent): Boolean =
-        event.senderId == com.bridgenotibank.app.inbox.TestEventPolicy.DEMO_SENDER_ID ||
-            event.sourcePackage == "com.bank.demo" ||
-            com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(event.eventId)
+        com.bridgenotibank.app.inbox.TestEventPolicy.isTestRow(
+            event.eventId, event.senderId, event.sourcePackage
+        )
+
+    /** Nhãn bề mặt: giả lập đợt 27 ghi [GIẢ LẬP], mẫu cũ ghi [DEMO]. */
+    private fun demoLabelPrefix(event: InboxEvent): String = when {
+        com.bridgenotibank.app.sim.SimulationPolicy.isSimulationEvent(
+            event.eventId, event.senderId, event.sourcePackage
+        ) -> "[GIẢ LẬP] "
+        isDemoEvent(event) -> "[DEMO] "
+        else -> ""
+    }
 
     fun showNewTransactionPopup(
         event: InboxEvent,
@@ -970,7 +979,7 @@ open class PosOverlayController(
                 orientation = LinearLayout.VERTICAL
             }
 
-            val history = inboxRepo.getEvents(recipientId, 50)
+            val history = inboxRepo.getEvents(recipientId, 50, realOnly = true)
             if (history.isEmpty()) {
                 val emptyTv = TextView(context).apply {
                     text = "Chưa có giao dịch nào được lưu."
@@ -1055,7 +1064,7 @@ open class PosOverlayController(
             event.scale
         )
         // Đợt 24: thông báo tin mẫu ghi rõ [DEMO], không như tiền thật.
-        val demoPrefix = if (isDemoEvent(event)) "[DEMO] " else ""
+        val demoPrefix = demoLabelPrefix(event)
         // Đợt 24: tin im lặng (muộn/giờ yên lặng) gộp vào một thông
         // báo tóm tắt duy nhất thay vì mỗi tin một thông báo — replay
         // cũ sau reconnect không còn lũ thông báo trong khay.
