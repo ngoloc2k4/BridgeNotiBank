@@ -3463,8 +3463,7 @@ Yêu cầu:
         for (item in items) {
             simHistoryContainer.addView(TextView(this).apply {
                 text = "[GIẢ LẬP] ${timeFormat.format(Date(item.createdAtMs))} " +
-                    "${item.bankLabel} +${formatVnd(item.amountMinor)} • ${item.memo}
-" +
+                    "${item.bankLabel} +${formatVnd(item.amountMinor)} • ${item.memo}\n" +
                     (if (item.alerted) "🔔 Đã báo tại máy này. " else "🔕 Không phát tiếng. ") +
                     item.note
                 setTextColor(getColor(R.color.color_text_primary))

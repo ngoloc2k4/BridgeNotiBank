@@ -59,7 +59,7 @@ class TingTingAudioPlayer {
 
     /** Đợt 27: chuông có đang kêu không — giả lập không cắt chuông thật. */
     fun isPlaying(): Boolean = runCatching {
-        activeTrack?.playbackState == AudioTrack.PLAYSTATE_PLAYING
+        activeTrack?.playState == AudioTrack.PLAYSTATE_PLAYING
     }.getOrDefault(false)
 
     fun stopAll() {
