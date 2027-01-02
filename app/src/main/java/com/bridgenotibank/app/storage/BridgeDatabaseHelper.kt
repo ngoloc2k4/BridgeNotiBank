@@ -395,6 +395,22 @@ class BridgeDatabaseHelper(context: Context) :
         return out
     }
 
+    /**
+     * Đợt 27: xóa tin mẫu regex do nút "Tạo tin mẫu" của bản cũ ghi
+     * vào raw_notifications thật (nội dung mẫu cố định, nhận diện
+     * chính xác). Tin thật của ngân hàng không khớp mẫu này.
+     */
+    @Synchronized
+    fun deleteGeneratedRawSamples(): Int =
+        writableDatabase.delete(
+            "raw_notifications",
+            "title = ? AND text LIKE ?",
+            arrayOf(
+                "Biến động số dư",
+                "TK 123456789 +250,000VND vao 12:30. ND: Khach chuyen tien mua hang. GD 883921%"
+            )
+        )
+
     /** Đợt 3: xóa raw thông báo cũ hơn [cutoffMs], trả số dòng đã xóa. */
     @Synchronized
     fun pruneRawNotificationsOlderThan(cutoffMs: Long): Int {

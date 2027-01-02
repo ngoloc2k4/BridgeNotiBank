@@ -224,7 +224,7 @@ open class PosOverlayController(
                 event.scale
             )
             // Đợt 24: banner tin mẫu mang nhãn [DEMO] như lịch sử.
-            val demoPrefix = if (isDemoEvent(event)) "[DEMO] " else ""
+            val demoPrefix = demoLabelPrefix(event)
             val titleText = "$demoPrefix${event.bankLabel}  $formatted"
             val subText = "#${event.serverSequence} • ${event.accountMasked} • Chạm để xem chi tiết"
 
@@ -349,20 +349,21 @@ open class PosOverlayController(
             val dateStr = sdf.format(Date(event.observedAt))
 
             val tvHeader = TextView(context).apply {
-                text = "Chi Tiết Giao Dịch #${event.serverSequence}"
+                // Đợt 27: tier-2 cũng mang nhãn mẫu/giả lập như banner.
+                text = "${demoLabelPrefix(event)}Chi Tiết Giao Dịch #${event.serverSequence}"
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 setTypeface(typeface, Typeface.BOLD)
             }
             val tvAmount = TextView(context).apply {
-                text = formatted
+                text = "${demoLabelPrefix(event)}$formatted"
                 setTextColor(Color.parseColor("#38BDF8")) // Light Blue accent
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
                 setTypeface(typeface, Typeface.BOLD)
                 setPadding(0, dp(6), 0, dp(6))
             }
             val tvBank = TextView(context).apply {
-                text = "Ngân hàng: ${event.bankLabel}"
+                text = "Ngân hàng: ${demoLabelPrefix(event)}${event.bankLabel}"
                 setTextColor(Color.parseColor("#E2E8F0"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             }
@@ -465,7 +466,7 @@ open class PosOverlayController(
         // nhất bất kể demo: gửi thử xong bubble hiện số tiền mẫu như
         // tiền thật và che mất giao dịch thật trước đó.
         val latest = runCatching {
-            inboxRepo?.getRecentEvents(20)?.firstOrNull { !isDemoEvent(it) }
+            inboxRepo?.getRecentEvents(20, realOnly = true)?.firstOrNull()
         }.getOrNull() ?: return
         lastAmountMinor = latest.amountMinor
         lastBankLabel = latest.bankLabel
@@ -475,11 +476,30 @@ open class PosOverlayController(
         lastIsDemo = false
     }
 
-    /** Tin mẫu: senderId DEMO, eventId TEST- hoặc gói demo cũ. */
+    /** Đợt 27: hủy thông báo của một sự kiện (dọn giả lập khỏi khay). */
+    fun cancelNotificationForEvent(eventId: String) {
+        runCatching { notificationManager.cancel(notificationIdForEvent(eventId)) }
+    }
+
+    /** Đợt 27: đưa trạng thái bubble về giao dịch thật mới nhất. */
+    fun resetToLatestRealEvent() {
+        syncFromLatestRealEvent()
+    }
+
+    /** Tin mẫu/giả lập: mọi dấu hiệu không phải dữ liệu thật (đợt 27). */
     private fun isDemoEvent(event: InboxEvent): Boolean =
-        event.senderId == com.bridgenotibank.app.inbox.TestEventPolicy.DEMO_SENDER_ID ||
-            event.sourcePackage == "com.bank.demo" ||
-            com.bridgenotibank.app.inbox.TestEventPolicy.isTestEvent(event.eventId)
+        com.bridgenotibank.app.inbox.TestEventPolicy.isTestRow(
+            event.eventId, event.senderId, event.sourcePackage
+        )
+
+    /** Nhãn bề mặt: giả lập đợt 27 ghi [GIẢ LẬP], mẫu cũ ghi [DEMO]. */
+    private fun demoLabelPrefix(event: InboxEvent): String = when {
+        com.bridgenotibank.app.sim.SimulationPolicy.isSimulationEvent(
+            event.eventId, event.senderId, event.sourcePackage
+        ) -> "[GIẢ LẬP] "
+        isDemoEvent(event) -> "[DEMO] "
+        else -> ""
+    }
 
     fun showNewTransactionPopup(
         event: InboxEvent,
@@ -970,7 +990,7 @@ open class PosOverlayController(
                 orientation = LinearLayout.VERTICAL
             }
 
-            val history = inboxRepo.getEvents(recipientId, 50)
+            val history = inboxRepo.getEvents(recipientId, 50, realOnly = true)
             if (history.isEmpty()) {
                 val emptyTv = TextView(context).apply {
                     text = "Chưa có giao dịch nào được lưu."
@@ -1055,11 +1075,14 @@ open class PosOverlayController(
             event.scale
         )
         // Đợt 24: thông báo tin mẫu ghi rõ [DEMO], không như tiền thật.
-        val demoPrefix = if (isDemoEvent(event)) "[DEMO] " else ""
+        val demoPrefix = demoLabelPrefix(event)
         // Đợt 24: tin im lặng (muộn/giờ yên lặng) gộp vào một thông
         // báo tóm tắt duy nhất thay vì mỗi tin một thông báo — replay
         // cũ sau reconnect không còn lũ thông báo trong khay.
-        val silentCount = if (silent) {
+        // Đợt 27: tin mẫu/giả lập im lặng không cộng vào bộ đếm và
+        // không ghi đè tóm tắt im lặng dùng chung của giao dịch thật.
+        val silentDemo = silent && isDemoEvent(event)
+        val silentCount = if (silent && !silentDemo) {
             val nowMs = System.currentTimeMillis()
             sharedSilentCount = SilentNotificationPolicy.nextCount(
                 sharedSilentCount, sharedLastSilentMs, nowMs
@@ -1069,18 +1092,18 @@ open class PosOverlayController(
         } else {
             0
         }
-        val title = if (silent) {
-            SilentNotificationPolicy.summaryTitle(silentCount)
-        } else {
-            "$demoPrefix${event.bankLabel}: $formatted"
+        val title = when {
+            silentDemo -> "$demoPrefix${event.bankLabel}: $formatted (giờ yên lặng)"
+            silent -> SilentNotificationPolicy.summaryTitle(silentCount)
+            else -> "$demoPrefix${event.bankLabel}: $formatted"
         }
-        val body = if (silent) {
-            "Mới nhất: $demoPrefix${event.bankLabel} $formatted. " +
+        val body = when {
+            silentDemo -> "Dữ liệu giả lập/mẫu, không vào lịch sử hay tổng thật."
+            silent -> "Mới nhất: $demoPrefix${event.bankLabel} $formatted. " +
                 "Mở app xem lịch sử đầy đủ."
-        } else {
-            event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
+            else -> event.memo?.takeIf { it.isNotBlank() } ?: "Giao dịch mới #${event.eventId}"
         }
-        val notifId = if (silent) {
+        val notifId = if (silent && !silentDemo) {
             SilentNotificationPolicy.SUMMARY_NOTIFICATION_ID
         } else {
             notificationIdForEvent(event.eventId)

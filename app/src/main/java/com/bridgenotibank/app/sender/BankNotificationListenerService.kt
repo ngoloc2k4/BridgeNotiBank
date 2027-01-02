@@ -183,10 +183,8 @@ class BankNotificationListenerService : NotificationListenerService() {
             // (cùng ngân hàng + số tiền + memo/mã GD) kèm dấu hiệu đăng
             // lại. Giao dịch thật mới cùng tiền vẫn qua như thường.
             val matchesProcessed = runCatching {
-                inboxRepository.getRecentEvents(200).any { event ->
+                inboxRepository.getRecentEvents(200, realOnly = true).any { event ->
                     event.direction == "credit" &&
-                        event.senderId != "DEMO-STATION" &&
-                        event.sourcePackage != "com.bank.demo" &&
                         event.amountMinor == parsed.amountMinor &&
                         event.bankLabel.equals(parsed.bankLabel, ignoreCase = true) &&
                         (event.memo.orEmpty().equals(parsed.memo, ignoreCase = true) ||
@@ -354,12 +352,8 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (fullContent.isBlank()) return
 
         val candidates = runCatching {
-            inboxRepository.getRecentEvents(200)
-                .filter {
-                    it.direction == "credit" &&
-                        it.senderId != "DEMO-STATION" &&
-                        it.sourcePackage != "com.bank.demo"
-                }
+            inboxRepository.getRecentEvents(200, realOnly = true)
+                .filter { it.direction == "credit" }
                 .map {
                     TelegramReminder.Candidate(
                         eventId = it.eventId,

@@ -11,6 +11,27 @@ import com.bridgenotibank.app.storage.BridgeDatabaseHelper
  */
 class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
 
+    companion object {
+        /**
+         * Đợt 27: điều kiện SQL loại mọi dòng mẫu/giả lập khỏi dữ
+         * liệu thật (TEST-/SIM-, DEMO/SIM sender, gói demo/giả lập).
+         * Dòng mẫu cũ của các bản trước còn nằm trong inbox cũng bị
+         * loại khỏi lịch sử/tổng thật bằng điều kiện này.
+         */
+        const val REAL_ONLY_WHERE =
+            "sender_id NOT IN ('DEMO-STATION', 'SIM-STATION') " +
+                "AND event_id NOT LIKE 'TEST-%' " +
+                "AND event_id NOT LIKE 'SIM-%' " +
+                "AND source_package NOT IN ('com.bank.demo', 'com.bank.simulation')"
+
+        /** Ngược lại của [REAL_ONLY_WHERE]: chỉ dòng mẫu/giả lập. */
+        const val TEST_ONLY_WHERE =
+            "(sender_id IN ('DEMO-STATION', 'SIM-STATION') " +
+                "OR event_id LIKE 'TEST-%' " +
+                "OR event_id LIKE 'SIM-%' " +
+                "OR source_package IN ('com.bank.demo', 'com.bank.simulation'))"
+    }
+
     @Synchronized
     fun persistEvent(event: InboxEvent, nowMs: Long = System.currentTimeMillis()): Boolean {
         // Đợt 25: eventId đã thấy và dòng inbox đã bị prune (còn
@@ -141,8 +162,10 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     fun getEvents(
         recipientId: String,
         limit: Int = 50,
-        query: String? = null
+        query: String? = null,
+        realOnly: Boolean = false
     ): List<InboxEvent> {
+        val realFilter = if (realOnly) " AND $REAL_ONLY_WHERE" else ""
         val list = mutableListOf<InboxEvent>()
         val safeLimit = limit.coerceIn(1, 200)
 
@@ -154,7 +177,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                        bank_label, direction, amount_minor, currency, scale, account_masked,
                        memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
                 FROM inbox
-                WHERE recipient_id = ? AND (bank_label LIKE ? OR memo LIKE ? OR account_masked LIKE ?)
+                WHERE recipient_id = ? AND (bank_label LIKE ? OR memo LIKE ? OR account_masked LIKE ?)$realFilter
                 ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
                 LIMIT ?
                 """.trimIndent(),
@@ -167,7 +190,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                        bank_label, direction, amount_minor, currency, scale, account_masked,
                        memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
                 FROM inbox
-                WHERE recipient_id = ?
+                WHERE recipient_id = ?$realFilter
                 ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
                 LIMIT ?
                 """.trimIndent(),
@@ -200,13 +223,39 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun countEvents(recipientId: String): Int {
+    fun countEvents(recipientId: String, realOnly: Boolean = true): Int {
+        val realFilter = if (realOnly) " AND $REAL_ONLY_WHERE" else ""
         dbHelper.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM inbox WHERE recipient_id = ?",
+            "SELECT COUNT(*) FROM inbox WHERE recipient_id = ?$realFilter",
             arrayOf(recipientId.trim())
         ).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }
+    }
+
+    /**
+     * Đợt 27: xuất CSV giao dịch thật bằng query riêng real-only,
+     * không qua danh sách UI cap 100 dòng — dòng mẫu cũ không đẩy
+     * giao dịch thật khỏi bản xuất nữa.
+     */
+    @Synchronized
+    fun exportRealEvents(limit: Int = 5000): List<InboxEvent> {
+        val list = mutableListOf<InboxEvent>()
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
+                   bank_label, direction, amount_minor, currency, scale, account_masked,
+                   memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
+            FROM inbox
+            WHERE $REAL_ONLY_WHERE
+            ORDER BY observed_at DESC, rowid DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.coerceIn(1, 20000).toString())
+        ).use { c ->
+            while (c.moveToNext()) list.add(mapCursorToEvent(c))
+        }
+        return list
     }
 
     /**
@@ -319,15 +368,17 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
     }
 
     @Synchronized
-    fun getRecentEvents(limit: Int = 50): List<InboxEvent> {
+    fun getRecentEvents(limit: Int = 50, realOnly: Boolean = false): List<InboxEvent> {
         val list = mutableListOf<InboxEvent>()
         val safeLimit = limit.coerceIn(1, 200)
+        val realFilter = if (realOnly) "WHERE $REAL_ONLY_WHERE" else ""
         dbHelper.readableDatabase.rawQuery(
             """
             SELECT recipient_id, event_id, server_sequence, sender_id, source_package,
                    bank_label, direction, amount_minor, currency, scale, account_masked,
                    memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
             FROM inbox
+            $realFilter
             ORDER BY server_sequence DESC, persisted_at DESC, rowid DESC
             LIMIT ?
             """.trimIndent(),
@@ -386,6 +437,27 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
         )
     }
 
+    /**
+     * Đợt 27: đếm dòng mẫu/giả lập cũ còn nằm trong inbox thật
+     * (bản trước ghi demo vào inbox). Khu vực test giả lập hiện số
+     * này để người dùng dọn; giả lập mới không tạo thêm dòng nào.
+     */
+    @Synchronized
+    fun countTestEvents(): Int {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM inbox WHERE $TEST_ONLY_WHERE", null
+        ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    /**
+     * Đợt 27: xóa mọi dòng mẫu/giả lập cũ khỏi inbox, giữ nguyên
+     * giao dịch thật. Không ghi tombstone: tin mẫu gửi noCache nên
+     * không replay; tombstone cũ của chúng (nếu có) vô hại.
+     */
+    @Synchronized
+    fun deleteTestEvents(): Int =
+        dbHelper.writableDatabase.delete("inbox", TEST_ONLY_WHERE, null)
+
     /** Đếm giao dịch hôm nay bằng COUNT, không cap theo số dòng nạp lên UI. */
     @Synchronized
     fun countForwardedSince(startMs: Long): Int {
@@ -393,9 +465,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             """
             SELECT COUNT(*) FROM inbox
             WHERE observed_at >= ?
-              AND sender_id != 'DEMO-STATION'
-              AND event_id NOT LIKE 'TEST-%'
-              AND source_package != 'com.bank.demo'
+              AND $REAL_ONLY_WHERE
             """.trimIndent(),
             arrayOf(startMs.toString())
         ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -477,9 +547,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
             """
             SELECT COALESCE(SUM(amount_minor), 0), COUNT(*) FROM inbox
             WHERE observed_at >= ?
-              AND sender_id != 'DEMO-STATION'
-              AND event_id NOT LIKE 'TEST-%'
-              AND source_package != 'com.bank.demo'
+              AND $REAL_ONLY_WHERE
             """.trimIndent(),
             arrayOf(startMs.toString())
         ).use { c ->
@@ -506,7 +574,7 @@ class InboxRepository(private val dbHelper: BridgeDatabaseHelper) {
                    bank_label, direction, amount_minor, currency, scale, account_masked,
                    memo, observed_at, accepted_at, persisted_at, acked_at, alerted_at
             FROM inbox
-            WHERE alerted_at IS NULL AND persisted_at >= ?
+            WHERE alerted_at IS NULL AND persisted_at >= ? AND $REAL_ONLY_WHERE
             ORDER BY persisted_at DESC, rowid DESC
             LIMIT ?
             """.trimIndent(),

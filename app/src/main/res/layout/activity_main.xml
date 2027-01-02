@@ -854,7 +854,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:fontFamily="sans-serif-bold"
-                            android:text="⚡ BẮN TEST GIAO DỊCH NHANH (1-CHẠM)"
+                            android:text="🧪 TEST GIẢ LẬP NHANH (1-CHẠM)"
                             android:textColor="@color/color_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -875,7 +875,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Bấm để kích hoạt thông báo nhận tiền ngay: phát Ting-Ting, đọc TTS tiếng Việt, hiện bong bóng Messenger và cập nhật doanh thu."
+                        android:text="Giả lập tại máy này: chuông Ting-Ting, TTS, thông báo [GIẢ LẬP]. Cách ly với dữ liệu thật — không gửi đi, không vào lịch sử/tổng tiền thật."
                         android:textColor="@color/color_text_secondary"
                         android:textSize="12sp" />
 
@@ -1075,7 +1075,7 @@
                         android:background="@drawable/bg_shimmer_btn"
                         android:minHeight="0dp"
                         android:paddingHorizontal="16dp"
-                        android:text="⚡ Bắn Thử Giao Dịch Ngay"
+                        android:text="🧪 Vào Khu Vực Test Giả Lập"
                         android:textAllCaps="false"
                         android:textColor="@color/color_white"
                         android:textSize="13sp" />
@@ -1653,7 +1653,7 @@
                         android:background="@drawable/bg_shimmer_btn"
                         android:minHeight="0dp"
                         android:paddingHorizontal="16dp"
-                        android:text="⚡ Bắn Thử Giao Dịch Ngay"
+                        android:text="🧪 Vào Khu Vực Test Giả Lập"
                         android:textAllCaps="false"
                         android:textColor="@color/color_white"
                         android:textSize="13sp" />
@@ -4007,7 +4007,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Chế độ chạy, quyền thông báo/pin, chạy ngầm &amp; Demo Lab"
+                            android:text="Chế độ chạy, quyền thông báo/pin, chạy ngầm &amp; test giả lập"
                             android:textColor="@color/color_text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -4654,11 +4654,130 @@
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_btn_secondary"
                         android:minHeight="44dp"
-                        android:text="📡 Gửi Tin Mẫu Kết Nối Thành Công (ntfy + TTS)"
+                        android:text="📡 Giả lập máy nhận báo tại máy này (không gửi ntfy/Telegram)"
                         android:textAllCaps="false"
                         android:textColor="@color/color_inflow_green"
                         android:textSize="13sp"
                         android:textStyle="bold" />
+
+                    <!-- Đợt 27: kịch bản giả lập cách ly -->
+                    <TextView
+                        android:id="@+id/txtSimIsolationNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:padding="10dp"
+                        android:text="🧪 DỮ LIỆU GIẢ LẬP — CÁCH LY VỚI DỮ LIỆU THẬT: chỉ báo tại máy này, không gửi ntfy/Telegram, không chạm máy đã ghép, không vào lịch sử/tổng hôm nay/tổng ca, không ghi khóa chống trùng thật. Dữ liệu giả lập chỉ nằm trong bộ nhớ phiên test, xóa sạch hoặc thoát app là hết."
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSimDuplicate"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="44dp"
+                            android:text="Đăng lại trùng"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnSimReminder"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="2dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="44dp"
+                            android:text="Thông báo nhắc lại"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnSimSecond"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:minHeight="44dp"
+                            android:text="Giao dịch thứ hai"
+                            android:textAllCaps="false"
+                            android:textColor="@color/color_text_primary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="Kiểm tra parser: dán text thông báo ngân hàng"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/edtSimParserText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_input_field"
+                        android:gravity="top"
+                        android:hint="Ví dụ: MB Bank: +500.000 VND. ND: TIEN HANG. So du: 5.000.000 VND"
+                        android:inputType="textMultiLine"
+                        android:minLines="3"
+                        android:padding="12dp"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnSimParserCheck"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:minHeight="44dp"
+                        android:text="🔍 Xem app sẽ hiểu thế nào (không lưu, không gửi)"
+                        android:textAllCaps="false"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtSimParserResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text=""
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/txtSimStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:text=""
+                        android:textColor="@color/color_text_secondary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/simHistoryContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical" />
 
                     <Button
                         android:id="@+id/btnCleanDemoHistory"
