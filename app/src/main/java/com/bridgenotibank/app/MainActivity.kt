@@ -564,6 +564,10 @@ class MainActivity : Activity() {
         // Auto-hide floating bubble/overlay while the app is active in foreground
         overlayController.removeMessengerOverlay()
         overlayController.removeTier1Banner()
+        // Đợt 31: thẻ chi tiết nổi cũng gỡ khi vào app; nút Cửa Sổ
+        // Nổi đồng bộ lại vì popup có thể đã tắt nổi từ ngoài app.
+        overlayController.removeTier2DetailCard()
+        if (::btnToggleOverlay.isInitialized) updateOverlayToggleUi()
 
         checkSystemPermissions()
         refreshSenderTelemetry()
@@ -962,16 +966,19 @@ class MainActivity : Activity() {
         }
 
         btnToggleOverlay.setOnClickListener {
-            overlayEnabled = !overlayEnabled
+            // Đợt 31: đọc trạng thái thật từ config (popup ngoài app
+            // có thể đã tắt nổi) thay vì biến cũ trong activity.
+            overlayEnabled = !configStore.overlayEnabled
             configStore.overlayEnabled = overlayEnabled
-            btnToggleOverlay.text = if (overlayEnabled) "Cửa Sổ Nổi: BẬT" else "Cửa Sổ Nổi: TẮT"
-            btnToggleOverlay.setTextColor(getColor(if (overlayEnabled) R.color.color_inflow_green else R.color.color_danger))
+            updateOverlayToggleUi()
             if (!overlayEnabled) {
                 overlayController.removeMessengerOverlay()
                 overlayController.removeTier1Banner()
+                overlayController.removeTier2DetailCard()
             }
             Toast.makeText(this, if (overlayEnabled) "Đã bật cửa sổ nổi" else "Đã tắt cửa sổ nổi", Toast.LENGTH_SHORT).show()
         }
+        updateOverlayToggleUi()
 
         btnReplayChime.setOnClickListener {
             audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
@@ -1559,10 +1566,24 @@ class MainActivity : Activity() {
             txId = latest?.eventId ?: "---",
             observedAt = latest?.observedAt ?: 0L,
             autoExpand = autoExpand,
-            autoCollapseMs = if (autoExpand) PosOverlayController.AUTO_COLLAPSE_MS else 0L
+            autoCollapseMs = if (autoExpand) PosOverlayController.AUTO_COLLAPSE_MS else 0L,
+            // Đợt 31: số tiền/tài khoản theo đúng giao dịch thật mới nhất.
+            formattedAmount = latest?.let {
+                AmountFormatter.formatCredit(it.amountMinor.toString(), it.currency, it.scale)
+            },
+            accountMasked = latest?.accountMasked ?: ""
         ) {
             audioPlayer.playRaw(useAlarmStream = configStore.useAlarmAudio)
         }
+    }
+
+    /** Đợt 31: nút Cửa Sổ Nổi luôn hiện đúng trạng thái đã lưu. */
+    private fun updateOverlayToggleUi() {
+        overlayEnabled = configStore.overlayEnabled
+        btnToggleOverlay.text = if (overlayEnabled) "Cửa Sổ Nổi: BẬT" else "Cửa Sổ Nổi: TẮT"
+        btnToggleOverlay.setTextColor(
+            getColor(if (overlayEnabled) R.color.color_inflow_green else R.color.color_danger)
+        )
     }
 
     private fun setupChatPopupControls() {

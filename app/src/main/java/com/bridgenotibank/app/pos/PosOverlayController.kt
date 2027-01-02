@@ -63,9 +63,12 @@ object OverlayAttach {
  */
 // Đợt 24: open để test cổng overlayEnabled của PosCoordinator.
 open class PosOverlayController(
-    private val context: Context,
+    rawContext: Context,
     private val inboxRepo: InboxRepository? = null
 ) {
+    // Đợt 31: view/timer dùng chung ở companion sống theo process;
+    // chỉ giữ applicationContext để không giữ service/activity đã hủy.
+    private val context: Context = rawContext.applicationContext
     companion object {
         const val BANNER_TIMEOUT_MS: Long = 10_000L // 10s auto-dismiss
         const val AUTO_COLLAPSE_MS: Long = 5_000L // 5s auto-collapse popup to bubble
@@ -127,6 +130,15 @@ open class PosOverlayController(
         // Đợt 24: tin mẫu DEMO phải mang nhãn trên bubble/popup/banner,
         // không hiện như tiền thật; state dùng chung như các last* khác.
         private var sharedLastIsDemo: Boolean = false
+        // Đợt 31: nhãn đúng loại tin ([GIẢ LẬP]/[DEMO]/"") + số tiền đã
+        // định dạng theo currency/scale của giao dịch, badge chưa xem,
+        // và trạng thái hẹn tự đóng để thả tay hẹn lại được.
+        private var sharedLastLabelPrefix: String = ""
+        private var sharedLastFormattedAmount: String = ""
+        private var sharedLastAccountMasked: String = ""
+        private var sharedHasUnseenTx: Boolean = false
+        private var sharedAutoCollapseArmed: Boolean = false
+        private var sharedAutoCollapseMs: Long = 0L
         // Đợt 24: đếm tin im lặng cho thông báo tóm tắt gộp.
         private var sharedSilentCount: Int = 0
         private var sharedLastSilentMs: Long = 0L
@@ -185,6 +197,18 @@ open class PosOverlayController(
     private var lastIsDemo: Boolean
         get() = sharedLastIsDemo
         set(value) { sharedLastIsDemo = value }
+    private var lastLabelPrefix: String
+        get() = sharedLastLabelPrefix
+        set(value) { sharedLastLabelPrefix = value }
+    private var lastFormattedAmount: String
+        get() = sharedLastFormattedAmount
+        set(value) { sharedLastFormattedAmount = value }
+    private var lastAccountMasked: String
+        get() = sharedLastAccountMasked
+        set(value) { sharedLastAccountMasked = value }
+    private var hasUnseenTx: Boolean
+        get() = sharedHasUnseenTx
+        set(value) { sharedHasUnseenTx = value }
     private val hideSnippetRunnable = sharedHideSnippetRunnable
     private val autoCollapseRunnable = sharedAutoCollapseRunnable
 
@@ -250,9 +274,14 @@ open class PosOverlayController(
             // Create Tier-1 Banner (neutral dark slate background, no amount-based color coding)
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#1E293B")) // Neutral Slate
-                val padH = dp(14)
-                val padV = dp(10)
+                // Đợt 31: bo góc + viền nhẹ, không còn thanh vuông sát mép.
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E293B"))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#334155"))
+                }
+                val padH = dp(16)
+                val padV = dp(12)
                 setPadding(padH, padV, padH, padV)
                 elevation = dp(6).toFloat()
             }
@@ -260,13 +289,18 @@ open class PosOverlayController(
             val titleView = TextView(context).apply {
                 text = titleText
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                 setTypeface(typeface, Typeface.BOLD)
+                // Đợt 31: tên ngân hàng dài không đẩy banner cao vô hạn.
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             val subtitleView = TextView(context).apply {
                 text = subText
                 setTextColor(Color.parseColor("#CBD5E1"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
 
             container.addView(titleView)
@@ -287,7 +321,10 @@ open class PosOverlayController(
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(24)
+                // Đợt 31: chừa lề hai bên + dưới thanh trạng thái.
+                width = (context.resources.displayMetrics.widthPixels - dp(24))
+                    .coerceAtLeast(dp(200))
+                y = dp(36)
             }
 
             OverlayAttach.tryAttach(
@@ -358,8 +395,12 @@ open class PosOverlayController(
             val tvAmount = TextView(context).apply {
                 text = "${demoLabelPrefix(event)}$formatted"
                 setTextColor(Color.parseColor("#38BDF8")) // Light Blue accent
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    PopupDisplayPolicy.amountTextSizeSp(text.toString())
+                )
                 setTypeface(typeface, Typeface.BOLD)
+                maxLines = 1
                 setPadding(0, dp(6), 0, dp(6))
             }
             val tvBank = TextView(context).apply {
@@ -380,7 +421,10 @@ open class PosOverlayController(
             val tvMemo = TextView(context).apply {
                 text = if (!event.memo.isNullOrBlank()) "Nội dung: ${event.memo}" else "Nội dung: (trống)"
                 setTextColor(Color.parseColor("#CBD5E1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                // Đợt 31: nội dung rất dài không đẩy nút Đóng ra khỏi màn hình.
+                maxLines = 6
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(4), 0, dp(10))
             }
 
@@ -474,6 +518,11 @@ open class PosOverlayController(
         lastTxId = latest.eventId
         lastObservedAt = latest.observedAt
         lastIsDemo = false
+        lastLabelPrefix = ""
+        lastAccountMasked = latest.accountMasked
+        lastFormattedAmount = AmountFormatter.formatCredit(
+            latest.amountMinor.toString(), latest.currency, latest.scale
+        )
     }
 
     /** Đợt 27: hủy thông báo của một sự kiện (dọn giả lập khỏi khay). */
@@ -492,20 +541,28 @@ open class PosOverlayController(
             event.eventId, event.senderId, event.sourcePackage
         )
 
-    /** Nhãn bề mặt: giả lập đợt 27 ghi [GIẢ LẬP], mẫu cũ ghi [DEMO]. */
-    private fun demoLabelPrefix(event: InboxEvent): String = when {
-        com.bridgenotibank.app.sim.SimulationPolicy.isSimulationEvent(
-            event.eventId, event.senderId, event.sourcePackage
-        ) -> "[GIẢ LẬP] "
-        isDemoEvent(event) -> "[DEMO] "
-        else -> ""
-    }
+    /** Nhãn bề mặt: giả lập ghi [GIẢ LẬP], mẫu cũ ghi [DEMO], thật không nhãn. */
+    private fun demoLabelPrefix(event: InboxEvent): String =
+        PopupDisplayPolicy.labelPrefix(
+            isSimulation = com.bridgenotibank.app.sim.SimulationPolicy.isSimulationEvent(
+                event.eventId, event.senderId, event.sourcePackage
+            ),
+            isTest = isDemoEvent(event)
+        )
 
     fun showNewTransactionPopup(
         event: InboxEvent,
         onReplayAudio: (() -> Unit)? = null
     ) {
+        // Đợt 31: giao dịch mới không xếp chồng lên banner/thẻ chi
+        // tiết cũ; thiếu quyền overlay thì cập nhật thông báo thường
+        // (cùng notifId, không kêu lại) thay vì mất lặng.
         removeTier1Banner()
+        removeTier2DetailCard()
+        if (!canDrawOverlays()) {
+            postFallbackNotification(event, headsUpSilent = true)
+            return
+        }
         showMessengerChatHead(
             amountMinor = event.amountMinor,
             bankLabel = event.bankLabel,
@@ -515,7 +572,14 @@ open class PosOverlayController(
             autoExpand = true,
             autoCollapseMs = AUTO_COLLAPSE_MS,
             onReplayAudio = onReplayAudio,
-            isDemo = isDemoEvent(event)
+            isDemo = isDemoEvent(event),
+            labelPrefix = demoLabelPrefix(event),
+            formattedAmount = AmountFormatter.formatCredit(
+                event.amountMinor.toString(), event.currency, event.scale
+            ),
+            accountMasked = event.accountMasked,
+            isNewTransaction = true,
+            fallbackEvent = event
         )
     }
 
@@ -528,6 +592,13 @@ open class PosOverlayController(
         autoExpand: Boolean = false,
         autoCollapseMs: Long = 0L,
         isDemo: Boolean = false,
+        labelPrefix: String = if (isDemo) "[DEMO] " else "",
+        formattedAmount: String? = null,
+        accountMasked: String = "",
+        // Đợt 31: chỉ giao dịch vừa tới mới hiện snippet/badge; hiện
+        // bubble thụ động (rời app, mở tay) không báo lại tiền cũ.
+        isNewTransaction: Boolean = false,
+        fallbackEvent: InboxEvent? = null,
         // onReplayAudio ở cuối để trailing lambda ở caller cũ còn đúng.
         onReplayAudio: (() -> Unit)? = null
     ) {
@@ -541,8 +612,13 @@ open class PosOverlayController(
             lastMemo = memo
             lastTxId = txId
             lastIsDemo = isDemo
+            lastLabelPrefix = labelPrefix
+            lastAccountMasked = accountMasked
+            lastFormattedAmount = formattedAmount
+                ?: "+${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}"
             if (observedAt > 0L) lastObservedAt = observedAt
         }
+        if (isNewTransaction) hasUnseenTx = true
         if (onReplayAudio != null) {
             lastReplayAudio = onReplayAudio
         }
@@ -553,28 +629,29 @@ open class PosOverlayController(
             // mới; kẹp lại trong màn hình mỗi lần hiện.
             clampBubbleIntoScreen()
 
-            // Update bubble badge & mini preview snippet
+            // Đợt 31: badge chỉ khi có giao dịch chưa xem; snippet chỉ
+            // cho giao dịch vừa tới, không hiện lại tiền cũ khi rời app.
             messengerBubbleView?.let { root ->
                 val badge = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtBubbleBadge)
-                badge?.visibility = View.VISIBLE
+                badge?.visibility = if (
+                    PopupDisplayPolicy.shouldShowBadge(hasUnseenTx, isChatWindowExpanded)
+                ) View.VISIBLE else View.GONE
                 badge?.text = "₫"
 
                 val snippetCard = root.findViewById<View>(com.bridgenotibank.app.R.id.bubbleSnippetCard)
                 val txtAmount = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtSnippetAmount)
                 val txtBankMemo = root.findViewById<TextView>(com.bridgenotibank.app.R.id.txtSnippetBankMemo)
 
-                if (lastAmountMinor > 0L) {
-                    val formatted = com.bridgenotibank.app.util.CurrencyUtils.formatVnd(lastAmountMinor)
-                    // Đợt 24: snippet bubble tin mẫu ghi rõ [DEMO].
-                    val demoPrefix = if (lastIsDemo) "[DEMO] " else ""
-                    txtAmount?.text = "$demoPrefix+$formatted"
-                    txtBankMemo?.text = "$demoPrefix$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
+                if (PopupDisplayPolicy.shouldShowSnippet(isNewTransaction, lastAmountMinor)) {
+                    txtAmount?.text = "$lastLabelPrefix$lastFormattedAmount"
+                    txtBankMemo?.text = "$lastLabelPrefix$lastBankLabel • ${if (lastMemo.isNotBlank()) lastMemo else "Nhận tiền"}"
                     snippetCard?.visibility = View.VISIBLE
                     mainHandler.removeCallbacks(hideSnippetRunnable)
                     claimTimers()
                     mainHandler.postDelayed(hideSnippetRunnable, AUTO_COLLAPSE_MS)
                 } else {
                     snippetCard?.visibility = View.GONE
+                    mainHandler.removeCallbacks(hideSnippetRunnable)
                 }
             }
 
@@ -586,7 +663,8 @@ open class PosOverlayController(
                     txId = lastTxId,
                     observedAt = lastObservedAt,
                     autoCollapseMs = autoCollapseMs,
-                    onReplayAudio = lastReplayAudio
+                    onReplayAudio = lastReplayAudio,
+                    fallbackEvent = fallbackEvent
                 )
             }
         }
@@ -662,7 +740,10 @@ open class PosOverlayController(
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - initialTouchX
                     val dy = event.rawY - initialTouchY
-                    if (Math.hypot(dx.toDouble(), dy.toDouble()) > 10) {
+                    // Đợt 31: ngưỡng kéo theo touch slop hệ thống,
+                    // 10px cứng trên màn mật độ cao biến chạm thành kéo.
+                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                    if (Math.hypot(dx.toDouble(), dy.toDouble()) > slop) {
                         isDragging = true
                     }
                     // Đợt 24: kẹp trong màn hình, không kéo mất bubble
@@ -694,7 +775,8 @@ open class PosOverlayController(
                 MotionEvent.ACTION_UP -> {
                     val dx = event.rawX - initialTouchX
                     val dy = event.rawY - initialTouchY
-                    if (!isDragging || Math.hypot(dx.toDouble(), dy.toDouble()) < 10) {
+                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                    if (!isDragging || Math.hypot(dx.toDouble(), dy.toDouble()) < slop) {
                         toggleMessengerChatWindow()
                     } else {
                         val screenWidth = context.resources.displayMetrics.widthPixels
@@ -729,7 +811,11 @@ open class PosOverlayController(
         if (isChatWindowExpanded) {
             collapseMessengerChatWindow()
         } else {
-            syncFromLatestRealEvent()
+            // Đợt 31: chạm bubble/snippet mở đúng giao dịch đang hiện;
+            // chỉ đồng bộ giao dịch thật mới nhất khi chưa có gì hiện.
+            // Trước đây luôn đồng bộ lại nên snippet [GIẢ LẬP] chạm vào
+            // lại mở giao dịch thật cũ khác hẳn.
+            if (lastAmountMinor <= 0L) syncFromLatestRealEvent()
             expandMessengerChatWindow(
                 lastAmountMinor,
                 lastBankLabel,
@@ -749,9 +835,15 @@ open class PosOverlayController(
         txId: String = lastTxId,
         observedAt: Long = lastObservedAt,
         autoCollapseMs: Long = 0L,
-        onReplayAudio: (() -> Unit)? = null
+        onReplayAudio: (() -> Unit)? = null,
+        fallbackEvent: InboxEvent? = null
     ) {
-        if (!canDrawOverlays()) return
+        if (!canDrawOverlays()) {
+            // Đợt 31: quyền overlay mất giữa chừng thì thông báo
+            // thường thay popup, không mất lặng.
+            fallbackEvent?.let { postFallbackNotification(it, headsUpSilent = true) }
+            return
+        }
         if (onReplayAudio != null) {
             lastReplayAudio = onReplayAudio
         }
@@ -772,7 +864,7 @@ open class PosOverlayController(
                 val windowRoot = inflater.inflate(com.bridgenotibank.app.R.layout.layout_messenger_chat_window, null)
 
                 val screenW = context.resources.displayMetrics.widthPixels
-                val popupWidth = (screenW * 0.84).toInt().coerceAtMost(dp(340))
+                val popupWidth = PopupDisplayPolicy.popupWidthPx(screenW, dp(340), dp(12))
                 val defaultX = ((screenW - popupWidth) / 2).coerceAtLeast(dp(12))
                 val defaultY = dp(80)
                 val params = WindowManager.LayoutParams(
@@ -810,10 +902,25 @@ open class PosOverlayController(
                     collapseMessengerChatWindow()
                 }
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerCloseAll)?.setOnClickListener {
+                    // Đợt 31: "Tắt Nổi" tắt thật cửa sổ nổi (trước đây
+                    // chỉ gỡ view, giao dịch sau/rời app lại hiện).
+                    // Bật lại trong Cài đặt > Cửa Sổ Nổi; thông báo
+                    // thường + chuông vẫn hoạt động.
+                    runCatching {
+                        com.bridgenotibank.app.AppConfigStore(context).overlayEnabled = false
+                    }
                     removeMessengerOverlay()
+                    runCatching {
+                        android.widget.Toast.makeText(
+                            context,
+                            "Đã tắt cửa sổ nổi — bật lại trong Cài đặt",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
                 windowRoot.findViewById<Button>(com.bridgenotibank.app.R.id.btnMessengerReplayChime)?.setOnClickListener {
                     lastReplayAudio?.invoke()
+                    rearmAutoCollapse()
                 }
 
                 OverlayAttach.tryAttach(
@@ -825,37 +932,72 @@ open class PosOverlayController(
                     onFailed = {
                         messengerChatWindowView = null
                         chatWindowLayoutParams = null
+                        // Đợt 31: gắn popup lỗi (quyền bị thu hồi...)
+                        // thì thông báo thường thay thế, cùng notifId
+                        // không kêu lại.
+                        fallbackEvent?.let {
+                            postFallbackNotification(it, headsUpSilent = true)
+                        }
                     }
                 )
+            } else {
+                // Đợt 31: popup đang hiện mà xoay màn hình/đổi kích
+                // thước thì bề rộng + tọa độ cũ có thể tràn mép mới
+                // (nút đóng bị cắt). Kẹp lại mỗi lần hiện giao dịch.
+                reclampChatWindow()
             }
 
             messengerChatWindowView?.let { v ->
-                // Đợt 24: popup tin mẫu ghi rõ [DEMO] ở tiêu đề + số tiền.
-                val demoPrefix = if (lastIsDemo) "[DEMO] " else ""
-                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtChatHeaderTitle)?.text = "$demoPrefix$bankLabel Thu Ngân"
-                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtIncomingMsgAvatar)?.text = bankLabel.take(3).uppercase()
+                // Đợt 31: nhãn đúng loại tin ([GIẢ LẬP]/[DEMO]) và số
+                // tiền theo currency/scale của giao dịch; cỡ chữ giảm
+                // theo độ dài để số tiền lớn luôn nằm một dòng.
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtChatHeaderTitle)?.text =
+                    "$lastLabelPrefix$bankLabel Thu Ngân"
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtIncomingMsgAvatar)?.text =
+                    bankLabel.take(3).uppercase()
 
-                val formatted = if (amountMinor > 0L) {
-                    "${if (lastIsDemo) "[DEMO] " else ""}+${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}"
-                } else {
-                    "0 đ"
+                val formatted = when {
+                    amountMinor > 0L && lastFormattedAmount.isNotBlank() ->
+                        "$lastLabelPrefix$lastFormattedAmount"
+                    amountMinor > 0L ->
+                        "$lastLabelPrefix+${com.bridgenotibank.app.util.CurrencyUtils.formatVnd(amountMinor)}"
+                    else -> "0 đ"
                 }
-                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerAmount)?.text = formatted
+                v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerAmount)?.apply {
+                    text = formatted
+                    setTextSize(
+                        TypedValue.COMPLEX_UNIT_SP,
+                        PopupDisplayPolicy.amountTextSizeSp(formatted)
+                    )
+                }
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerMemo)?.text =
                     if (memo.isNotBlank()) "📝 $memo" else "📝 Chuyển khoản thanh toán"
 
-                val sdf = SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault())
-                val timeStr = sdf.format(Date(if (observedAt > 0L) observedAt else System.currentTimeMillis()))
+                val sdf = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.getDefault())
+                val timeStr = if (observedAt > 0L) sdf.format(Date(observedAt)) else "—"
+                val accountPart = if (lastAccountMasked.isNotBlank()) {
+                    " • TK $lastAccountMasked"
+                } else {
+                    ""
+                }
                 v.findViewById<TextView>(com.bridgenotibank.app.R.id.txtMessengerTxIdAndTime)?.text =
-                    "🔖 Mã GD: $txId • $timeStr"
+                    "🕐 $timeStr$accountPart\n🔖 Mã GD: ${PopupDisplayPolicy.shortTxId(txId)}"
             }
 
             // Đợt 9: chỉ coi là đang mở khi view gắn thật; addView lỗi
             // thì lần giao dịch sau expand lại từ đầu.
             isChatWindowExpanded = messengerChatWindowView != null
-            if (isChatWindowExpanded && autoCollapseMs > 0L) {
+            sharedAutoCollapseArmed = isChatWindowExpanded && autoCollapseMs > 0L
+            sharedAutoCollapseMs = autoCollapseMs
+            if (sharedAutoCollapseArmed) {
                 claimTimers()
                 mainHandler.postDelayed(autoCollapseRunnable, autoCollapseMs)
+            }
+            // Mở tay (không hẹn tự đóng) = người dùng đang xem: hết
+            // chưa xem. Tự mở theo giao dịch mới thì giữ chưa xem để
+            // thu nhỏ xong badge nhắc lại.
+            if (isChatWindowExpanded && autoCollapseMs <= 0L) {
+                hasUnseenTx = false
             }
         }
     }
@@ -888,14 +1030,49 @@ open class PosOverlayController(
                     runCatching { windowManager.updateViewLayout(windowRoot, params) }
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    // Đợt 24: cử chỉ bị hủy — giữ vị trí đã kẹp, lưu lại.
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // Đợt 31: thả tay/hủy cử chỉ thì hẹn tự đóng lại
+                    // nếu popup đang hẹn; trước đây chạm một lần là
+                    // hủy hẹn vĩnh viễn, popup kẹt trên màn hình.
                     savedPopupX = params.x
                     savedPopupY = params.y
+                    rearmAutoCollapse()
                     true
                 }
                 else -> false
             }
+        }
+    }
+
+    /** Hẹn lại tự đóng popup sau tương tác, nếu đang trong chế độ hẹn. */
+    private fun rearmAutoCollapse() {
+        val delay = PopupDisplayPolicy.rearmDelayMs(
+            sharedAutoCollapseArmed, sharedAutoCollapseMs
+        ) ?: return
+        if (!isChatWindowExpanded) return
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        claimTimers()
+        mainHandler.postDelayed(autoCollapseRunnable, delay)
+    }
+
+    /** Kẹp popup đang hiện vào màn hình hiện tại (xoay/đổi kích thước). */
+    private fun reclampChatWindow() {
+        val root = messengerChatWindowView ?: return
+        val params = chatWindowLayoutParams ?: return
+        val metrics = context.resources.displayMetrics
+        val width = PopupDisplayPolicy.popupWidthPx(
+            metrics.widthPixels, dp(340), dp(12)
+        )
+        val height = if (root.height > 0) root.height else dp(280)
+        val clampedX = OverlayClampPolicy.clamp(params.x, metrics.widthPixels - width)
+        val clampedY = OverlayClampPolicy.clamp(params.y, metrics.heightPixels - height)
+        if (params.width != width || clampedX != params.x || clampedY != params.y) {
+            params.width = width
+            params.x = clampedX
+            params.y = clampedY
+            savedPopupX = clampedX
+            savedPopupY = clampedY
+            runCatching { windowManager.updateViewLayout(root, params) }
         }
     }
 
@@ -912,26 +1089,43 @@ open class PosOverlayController(
     }
 
     fun collapseMessengerChatWindow() {
-        mainHandler.post {
-            mainHandler.removeCallbacks(autoCollapseRunnable)
-            messengerChatWindowView?.let { v ->
-                runCatching { windowManager.removeView(v) }
-            }
-            messengerChatWindowView = null
-            isChatWindowExpanded = false
+        mainHandler.post { collapseMessengerChatWindowInternal() }
+    }
+
+    /** Chỉ gọi trên main thread. */
+    private fun collapseMessengerChatWindowInternal() {
+        mainHandler.removeCallbacks(autoCollapseRunnable)
+        sharedAutoCollapseArmed = false
+        messengerChatWindowView?.let { v ->
+            runCatching { windowManager.removeView(v) }
         }
+        messengerChatWindowView = null
+        chatWindowLayoutParams = null
+        isChatWindowExpanded = false
+        // Đợt 31: thu nhỏ xong badge chưa xem hiện lại trên bubble
+        // (trước đây mở popup tắt badge, thu nhỏ không trả lại).
+        messengerBubbleView
+            ?.findViewById<TextView>(com.bridgenotibank.app.R.id.txtBubbleBadge)
+            ?.visibility = if (
+                PopupDisplayPolicy.shouldShowBadge(hasUnseenTx, popupExpanded = false)
+            ) View.VISIBLE else View.GONE
     }
 
     fun removeMessengerOverlay() {
         mainHandler.post {
-            mainHandler.removeCallbacks(autoCollapseRunnable)
-            collapseMessengerChatWindow()
+            // Đợt 31: gỡ đồng bộ trong một runnable; trước đây collapse
+            // post thêm runnable nên popup còn treo một nhịp sau khi
+            // bubble đã mất và dễ chen với lần hiện kế tiếp.
+            collapseMessengerChatWindowInternal()
             messengerBubbleView?.let { b ->
                 runCatching { windowManager.removeView(b) }
             }
             messengerBubbleView = null
             bubbleLayoutParams = null
             mainHandler.removeCallbacks(hideSnippetRunnable)
+            // Không giữ lambda chuông của service/activity đã hủy.
+            lastReplayAudio = null
+            if (timerOwner === this) timerOwner = null
         }
     }
 

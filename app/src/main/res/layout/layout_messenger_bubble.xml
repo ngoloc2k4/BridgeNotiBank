@@ -58,8 +58,8 @@
             <!-- Close / Dismiss Badge (Top-Start) -->
             <TextView
                 android:id="@+id/btnDismissBubble"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_gravity="top|start"
                 android:background="@drawable/bg_messenger_badge"
                 android:backgroundTint="#EF4444"
@@ -87,11 +87,14 @@
             <TextView
                 android:id="@+id/txtSnippetAmount"
                 android:layout_width="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="210dp"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-black"
                 android:text="+500.000 đ"
-                android:textColor="#10B981"
-                android:textSize="14sp"
+                android:textColor="#34D399"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -100,9 +103,10 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:maxWidth="210dp"
                 android:text="Vietcombank • Nhận tiền"
                 android:textColor="#E2E8F0"
-                android:textSize="11sp" />
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
