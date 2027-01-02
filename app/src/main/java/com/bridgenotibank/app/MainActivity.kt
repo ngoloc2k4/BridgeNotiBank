@@ -1207,10 +1207,7 @@ class MainActivity : Activity() {
 
         btnPosGoToPairing.setOnClickListener {
             selectNavTab(NavTab.SETTINGS)
-            val containerCategorySync = findViewById<LinearLayout>(R.id.containerCategorySync)
-            val iconChevronSync = findViewById<ImageView>(R.id.iconChevronSync)
-            containerCategorySync.visibility = View.VISIBLE
-            iconChevronSync.rotation = 90f
+            openSettingsPage(R.id.containerCategorySync)
             edtPairingCode.requestFocus()
         }
 
@@ -2107,32 +2104,67 @@ class MainActivity : Activity() {
         return set
     }
 
+    // Cài đặt tách page: bấm một mục mở riêng page đó, không
+    // mở rộng/thu hẹp accordion nữa.
+    private var openSettingsPageContainerId: Int? = null
+
+    private fun settingsCategories() = listOf(
+        Triple(R.id.headerCategoryBankApps, R.id.containerCategoryBankApps, R.id.iconChevronBankApps),
+        Triple(R.id.headerCategoryAudio, R.id.containerCategoryAudio, R.id.iconChevronAudio),
+        Triple(R.id.headerCategoryQuietHours, R.id.containerCategoryQuietHours, R.id.iconChevronQuietHours),
+        Triple(R.id.headerCategorySync, R.id.containerCategorySync, R.id.iconChevronSync),
+        Triple(R.id.headerCategoryTelegram, R.id.containerCategoryTelegram, R.id.iconChevronTelegram),
+        Triple(R.id.headerCategorySystem, R.id.containerCategorySystem, R.id.iconChevronSystem),
+        Triple(R.id.headerCategoryManagement, R.id.containerCategoryManagement, R.id.iconChevronManagement)
+    )
+
     private fun setupSettingsAccordion() {
-        val categories = listOf(
-            Triple(R.id.headerCategoryBankApps, R.id.containerCategoryBankApps, R.id.iconChevronBankApps),
-            Triple(R.id.headerCategoryAudio, R.id.containerCategoryAudio, R.id.iconChevronAudio),
-            Triple(R.id.headerCategoryQuietHours, R.id.containerCategoryQuietHours, R.id.iconChevronQuietHours),
-            Triple(R.id.headerCategorySync, R.id.containerCategorySync, R.id.iconChevronSync),
-            Triple(R.id.headerCategoryTelegram, R.id.containerCategoryTelegram, R.id.iconChevronTelegram),
-            Triple(R.id.headerCategorySystem, R.id.containerCategorySystem, R.id.iconChevronSystem),
-            Triple(R.id.headerCategoryManagement, R.id.containerCategoryManagement, R.id.iconChevronManagement)
-        )
-
-        for ((headerId, containerId, iconId) in categories) {
-            val header = findViewById<View>(headerId) ?: continue
-            val container = findViewById<View>(containerId) ?: continue
-            val icon = findViewById<ImageView>(iconId) ?: continue
-
-            header.setOnClickListener {
-                val isCurrentlyVisible = container.visibility == View.VISIBLE
-                if (isCurrentlyVisible) {
-                    container.visibility = View.GONE
-                    icon.setImageResource(R.drawable.ic_chevron_right)
-                } else {
-                    container.visibility = View.VISIBLE
-                    icon.setImageResource(R.drawable.ic_chevron_down)
-                }
+        for ((headerId, containerId, iconId) in settingsCategories()) {
+            findViewById<View>(containerId)?.visibility = View.GONE
+            findViewById<ImageView>(iconId)
+                ?.setImageResource(R.drawable.ic_chevron_right)
+            findViewById<View>(headerId)?.setOnClickListener {
+                openSettingsPage(containerId)
             }
+        }
+        findViewById<Button>(R.id.btnSettingsPageBack)
+            ?.setOnClickListener { closeSettingsPage() }
+    }
+
+    private fun openSettingsPage(containerId: Int) {
+        openSettingsPageContainerId = containerId
+        for ((headerId, cid, _) in settingsCategories()) {
+            findViewById<View>(headerId)?.visibility =
+                if (cid == containerId) View.VISIBLE else View.GONE
+            findViewById<View>(cid)?.visibility =
+                if (cid == containerId) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.btnSettingsPageBack)?.visibility =
+            View.VISIBLE
+    }
+
+    private fun closeSettingsPage() {
+        openSettingsPageContainerId = null
+        for ((headerId, cid, _) in settingsCategories()) {
+            findViewById<View>(cid)?.visibility = View.GONE
+            // Mục theo chế độ máy: Sender mới thấy BankApps/Telegram.
+            val modeHidden = currentMode != AppMode.SENDER &&
+                (headerId == R.id.headerCategoryBankApps ||
+                    headerId == R.id.headerCategoryTelegram)
+            findViewById<View>(headerId)?.visibility =
+                if (modeHidden) View.GONE else View.VISIBLE
+        }
+        findViewById<View>(R.id.btnSettingsPageBack)?.visibility =
+            View.GONE
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (openSettingsPageContainerId != null) {
+            closeSettingsPage()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
         }
     }
 
@@ -3933,17 +3965,21 @@ Yêu cầu:
         if (currentMode == AppMode.SENDER) {
             cardSettingsSenderSection.visibility = View.VISIBLE
             cardSettingsReceiverSection.visibility = View.GONE
-            findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.VISIBLE
-            findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.VISIBLE
+            if (openSettingsPageContainerId == null) {
+                findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.VISIBLE
+                findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.VISIBLE
+            }
         } else {
             cardSettingsSenderSection.visibility = View.GONE
             cardSettingsReceiverSection.visibility = View.VISIBLE
             // Đợt 4: hiện card máy chủ ntfy ở RECEIVER/POS để dùng server tự host.
             findViewById<View>(R.id.cardReceiverNtfyServer)?.visibility = View.VISIBLE
-            findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.GONE
-            findViewById<View>(R.id.containerCategoryBankApps)?.visibility = View.GONE
-            findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.GONE
-            findViewById<View>(R.id.containerCategoryTelegram)?.visibility = View.GONE
+            if (openSettingsPageContainerId == null) {
+                findViewById<View>(R.id.headerCategoryBankApps)?.visibility = View.GONE
+                findViewById<View>(R.id.containerCategoryBankApps)?.visibility = View.GONE
+                findViewById<View>(R.id.headerCategoryTelegram)?.visibility = View.GONE
+                findViewById<View>(R.id.containerCategoryTelegram)?.visibility = View.GONE
+            }
         }
 
         // 2. Populate Sender Machine Information & Channel Status
@@ -4680,8 +4716,7 @@ Yêu cầu:
 
     private fun expandSettingsCategory(containerId: Int, iconId: Int, scrollToId: Int) {
         selectNavTab(NavTab.SETTINGS)
-        findViewById<View>(containerId)?.visibility = View.VISIBLE
-        findViewById<ImageView>(iconId)?.setImageResource(R.drawable.ic_chevron_down)
+        openSettingsPage(containerId)
         val target = findViewById<View>(scrollToId) ?: return
         target.post {
             target.requestRectangleOnScreen(

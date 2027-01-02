@@ -1967,6 +1967,19 @@
                     android:textColor="@color/color_text_primary"
                     android:textSize="18sp"
                     android:textStyle="bold" />
+                <Button
+                    android:id="@+id/btnSettingsPageBack"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:minHeight="0dp"
+                    android:text="← Quay lại danh sách cài đặt"
+                    android:textAllCaps="false"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
 
 
                 <!-- ============================================== -->
